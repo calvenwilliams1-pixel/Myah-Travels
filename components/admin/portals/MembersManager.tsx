@@ -92,6 +92,80 @@ function LinkStatus({ member }: { member: MemberRow }) {
   );
 }
 
+function MemberCheckbox({
+  member,
+  checked,
+  onToggle,
+}: {
+  member: MemberRow;
+  checked: boolean;
+  onToggle: (id: number, checked: boolean) => void;
+}) {
+  return (
+    <label className="inline-flex items-center justify-center p-2 -m-2 cursor-pointer">
+      <input
+        type="checkbox"
+        name="memberIds"
+        value={member.id}
+        form="send-selected-form"
+        autoComplete="off"
+        aria-label={`Select ${member.name || member.email}`}
+        disabled={member.status === "banned"}
+        checked={checked}
+        onChange={(e) => onToggle(member.id, e.target.checked)}
+        className="h-4 w-4 rounded border-gray-300 accent-[var(--color-primary)] disabled:opacity-40"
+      />
+    </label>
+  );
+}
+
+function MemberActions({
+  member,
+  portalId,
+  removeAction,
+  unbanAction,
+}: {
+  member: MemberRow;
+  portalId: number;
+  removeAction: (formData: FormData) => void | Promise<void>;
+  unbanAction: (formData: FormData) => void | Promise<void>;
+}) {
+  const banned = member.status === "banned";
+  return (
+    <div className="flex gap-2">
+      {banned ? (
+        <form action={unbanAction}>
+          <input type="hidden" name="portalId" value={portalId} />
+          <input type="hidden" name="memberId" value={member.id} />
+          <Button variant="secondary" size="sm" type="submit">Unban</Button>
+        </form>
+      ) : (
+        <BanMemberButton portalId={portalId} memberId={member.id} />
+      )}
+      <form action={removeAction}>
+        <input type="hidden" name="portalId" value={portalId} />
+        <input type="hidden" name="memberId" value={member.id} />
+        <Button variant="danger" size="sm" type="submit">Remove</Button>
+      </form>
+    </div>
+  );
+}
+
+function MemberName({ member }: { member: MemberRow }) {
+  if (member.personId) {
+    return (
+      <a
+        href={`/admin/clients/people/${member.personId}`}
+        className="hover:text-primary hover:underline"
+        title="Open client page"
+      >
+        {member.name || "—"}
+      </a>
+    );
+  }
+  return <>{member.name || "—"}</>;
+}
+
 function SendSelectedButton({ count }: { count: number }) {
   const { pending } = useFormStatus();
   return (
@@ -140,6 +214,66 @@ export default function MembersManager({
 
   return (
     <div>
+      {/* Phone view: one card per member, no sideways scroll. The
+          checkboxes carry the same form association as the table's,
+          and the send action dedupes ids, so having both in the
+          DOM is harmless. */}
+      <div className="sm:hidden">
+        {members.length === 0 ? (
+          <p className="text-sm text-gray-500 py-4">No members yet.</p>
+        ) : (
+          <>
+            <label className="flex items-center gap-2 text-sm text-gray-700 pb-3 cursor-pointer">
+              <input
+                type="checkbox"
+                aria-label="Select all members"
+                autoComplete="off"
+                ref={(el) => {
+                  if (el) el.indeterminate = selected.size > 0 && !allSelected;
+                }}
+                checked={allSelected}
+                onChange={(e) => toggleAll(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 accent-[var(--color-primary)]"
+              />
+              Select all
+            </label>
+            <div className="space-y-3">
+              {members.map((m) => (
+                <div key={m.id} className="border border-gray-200 rounded-lg bg-white p-3">
+                  <div className="flex items-start gap-3">
+                    <div className="pt-0.5">
+                      <MemberCheckbox
+                        member={m}
+                        checked={selected.has(m.id)}
+                        onToggle={toggle}
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-medium text-gray-900">
+                          <MemberName member={m} />
+                        </span>
+                        <LinkStatus member={m} />
+                      </div>
+                      <p className="text-sm text-gray-600 break-all mt-0.5">{m.email}</p>
+                      <div className="mt-3">
+                        <MemberActions
+                          member={m}
+                          portalId={portalId}
+                          removeAction={removeAction}
+                          unbanAction={unbanAction}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="hidden sm:block">
       <Table
         columns={[
           {
@@ -157,36 +291,16 @@ export default function MembersManager({
               />
             ),
             accessor: (m: MemberRow) => (
-              <label className="inline-flex items-center justify-center p-2 -m-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  name="memberIds"
-                  value={m.id}
-                  form="send-selected-form"
-                  autoComplete="off"
-                  aria-label={`Select ${m.name || m.email}`}
-                  disabled={m.status === "banned"}
-                  checked={selected.has(m.id)}
-                  onChange={(e) => toggle(m.id, e.target.checked)}
-                  className="h-4 w-4 rounded border-gray-300 accent-[var(--color-primary)] disabled:opacity-40"
-                />
-              </label>
+              <MemberCheckbox
+                member={m}
+                checked={selected.has(m.id)}
+                onToggle={toggle}
+              />
             ),
           },
           {
             header: "Name",
-            accessor: (m: MemberRow) =>
-              m.personId ? (
-                <a
-                  href={`/admin/clients/people/${m.personId}`}
-                  className="hover:text-primary hover:underline"
-                  title="Open client page"
-                >
-                  {m.name || "—"}
-                </a>
-              ) : (
-                m.name || "—"
-              ),
+            accessor: (m: MemberRow) => <MemberName member={m} />,
           },
           { header: "Email", accessor: (m: MemberRow) => m.email },
           {
@@ -195,33 +309,21 @@ export default function MembersManager({
           },
           {
             header: "Actions",
-            accessor: (m: MemberRow) => {
-              const banned = m.status === "banned";
-              return (
-                <div className="flex gap-2">
-                  {banned ? (
-                    <form action={unbanAction}>
-                      <input type="hidden" name="portalId" value={portalId} />
-                      <input type="hidden" name="memberId" value={m.id} />
-                      <Button variant="secondary" size="sm" type="submit">Unban</Button>
-                    </form>
-                  ) : (
-                    <BanMemberButton portalId={portalId} memberId={m.id} />
-                  )}
-                  <form action={removeAction}>
-                    <input type="hidden" name="portalId" value={portalId} />
-                    <input type="hidden" name="memberId" value={m.id} />
-                    <Button variant="danger" size="sm" type="submit">Remove</Button>
-                  </form>
-                </div>
-              );
-            },
+            accessor: (m: MemberRow) => (
+              <MemberActions
+                member={m}
+                portalId={portalId}
+                removeAction={removeAction}
+                unbanAction={unbanAction}
+              />
+            ),
           },
         ]}
         data={members}
         keyExtractor={(m) => m.id}
         emptyMessage="No members yet."
       />
+      </div>
 
       {members.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 mt-4">
