@@ -36,14 +36,14 @@ function describeSendSummary(
   }
   for (const c of summary.cooldown) {
     parts.push(
-      `Skipped ${nameOf(c.memberId)} — a link went out ${c.secondsAgo} seconds ago. Check the inbox first.`
+      `Skipped ${nameOf(c.memberId)}. A link went out ${c.secondsAgo} seconds ago. Check the inbox first.`
     );
   }
   for (const id of summary.suppressed) {
-    parts.push(`Didn't send to ${nameOf(id)} — that email is on the do-not-send list.`);
+    parts.push(`Didn't send to ${nameOf(id)}. That email is on the do-not-send list.`);
   }
   for (const id of summary.failed) {
-    parts.push(`Couldn't send to ${nameOf(id)} — please try again.`);
+    parts.push(`Couldn't send to ${nameOf(id)}. Please try again.`);
   }
   return parts.join(" ") || "No links were sent.";
 }
@@ -135,7 +135,7 @@ export async function addMemberAction(formData: FormData) {
   if (!sendInvite) {
     redirect(
       `/admin/portals/${portalId}?success=${encodeURIComponent(
-        `Added ${email}. No invite sent yet — send it when the portal is ready.`
+        `Added ${email}. No invite sent yet. Send it when the portal is ready.`
       )}`
     );
   }
