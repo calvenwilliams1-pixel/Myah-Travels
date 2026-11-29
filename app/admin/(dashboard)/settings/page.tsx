@@ -199,7 +199,7 @@ export default async function SettingsPage() {
           <Input name="title" placeholder="Certification Title" required />
           <Input name="organization" placeholder="Organization" />
           <Input name="yearEarned" placeholder="Year" />
-          <Button type="submit" variant="secondary">Add</Button>
+          <Button type="submit">Add</Button>
         </form>
 
         {certs.length > 0 ? (

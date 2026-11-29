@@ -20,7 +20,7 @@ export function Button({
   
   const variants = {
     primary: "bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-dark)] focus:ring-[var(--color-primary)]",
-    secondary: "bg-amber-500 text-white hover:bg-amber-600 focus:ring-amber-400",
+    secondary: "bg-white text-[var(--color-primary)] border border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white focus:ring-[var(--color-primary)]",
     danger: "bg-red-600 text-white hover:bg-red-700 focus:ring-red-500",
     ghost: "bg-transparent text-gray-700 hover:bg-gray-100 focus:ring-gray-400 border border-gray-300",
     solid: "bg-gray-900 text-white hover:bg-gray-800 focus:ring-gray-700",

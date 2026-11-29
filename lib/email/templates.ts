@@ -235,9 +235,12 @@ export function magicLinkEmail(
                   Access Portal
                 </a>
               </div>
-              <p style="color: #aaaaaa; font-size: 12px; line-height: 1.6; text-align: center; margin: 0 0 26px;">
+              <p style="color: #aaaaaa; font-size: 12px; line-height: 1.6; text-align: center; margin: 0 0 18px;">
                 ${render(copy.fallbackHint)}<br>
                 <a href="${magicLinkUrl}" style="color: ${brand}; word-break: break-all;">${magicLinkUrl}</a>
+              </p>
+              <p style="color: #999999; font-size: 13px; line-height: 1.6; text-align: center; margin: 0 0 10px;">
+                Received more than one of these emails? Please use the newest one. Older links stop working when a new one is sent.
               </p>
               ${expiryParagraph}
             </td>

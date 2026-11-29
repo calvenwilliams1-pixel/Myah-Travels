@@ -67,8 +67,22 @@ export default function AddMemberForm({ portalId, action }: AddMemberFormProps) 
             onChange={(e) => setName(e.target.value)}
           />
         </div>
-        <Button type="submit" variant="secondary" className="shrink-0">Add</Button>
+        <Button type="submit" className="shrink-0">Add</Button>
       </div>
+      <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          name="sendInvite"
+          defaultChecked
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 accent-[var(--color-primary)]"
+        />
+        <span>
+          Send invite now
+          <span className="block text-xs text-gray-500">
+            Untick to add them now and send the invite later, when the portal is ready.
+          </span>
+        </span>
+      </label>
       <div aria-live="polite" className="text-xs">
         {lookupPending && <p className="text-gray-500">Looking up...</p>}
         {!lookupPending && lookupMessage && (

@@ -16,6 +16,9 @@ import {
   portalSessionCookieName,
   isPortalSessionCookieName,
   LEGACY_PORTAL_SESSION_COOKIE,
+  sendMagicLinkToMember,
+  sendMagicLinksToMembers,
+  getMemberLinkInfo,
 } from "./index";
 import { addLibraryItem, softDeleteLibraryItem } from "@/lib/content-library";
 import {
@@ -168,5 +171,108 @@ describe("library attachments on the wall", () => {
     const ghost = resolved.find((i) => i.contentLibraryId === lib.id);
     expect(ghost?.isMissing).toBe(true);
     expect(ghost?.resolvedFilePath).toBeNull();
+  });
+});
+
+describe("guarded magic link sends", () => {
+  const portalIds: number[] = [];
+  const emails: string[] = [];
+
+  afterAll(async () => {
+    const { emailQueue } = await import("@/drizzle/schema/email-queue");
+    for (const email of emails) {
+      await db.delete(emailQueue).where(eq(emailQueue.toEmail, email));
+    }
+    for (const portalId of portalIds) {
+      await db.delete(portalSessions).where(eq(portalSessions.portalId, portalId));
+      await db.delete(portalMagicLinks).where(eq(portalMagicLinks.portalId, portalId));
+      await db.delete(portalMembers).where(eq(portalMembers.portalId, portalId));
+      await db.delete(portals).where(eq(portals.id, portalId));
+    }
+  });
+
+  async function setupMember() {
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const [portal] = await createPortal({ name: `Guard Test ${stamp}` });
+    portalIds.push(portal.id);
+    const email = `guard-${stamp}@example.com`;
+    emails.push(email);
+    const [member] = await addPortalMember(portal.id, email);
+    return { portal, member };
+  }
+
+  it("sends a link and reports it in link info as sent, unopened", async () => {
+    const { portal, member } = await setupMember();
+    const result = await sendMagicLinkToMember(portal.id, member.id);
+    expect(result.status).toBe("sent");
+
+    const info = await getMemberLinkInfo(portal.id);
+    expect(info.get(member.id)?.hasLink).toBe(true);
+    expect(info.get(member.id)?.lastSentAt).not.toBeNull();
+    expect(info.get(member.id)?.openedAt).toBeNull();
+  });
+
+  it("blocks a resend inside the cooldown (the 4-second incident)", async () => {
+    const { portal, member } = await setupMember();
+    expect((await sendMagicLinkToMember(portal.id, member.id)).status).toBe("sent");
+
+    const second = await sendMagicLinkToMember(portal.id, member.id);
+    expect(second.status).toBe("cooldown");
+
+    // The first link was NOT revoked — the client's email still works.
+    const links = await db.select().from(portalMagicLinks)
+      .where(eq(portalMagicLinks.memberId, member.id));
+    expect(links).toHaveLength(1);
+    expect(links[0].revokedAt).toBeNull();
+  });
+
+  it("allows a resend after the cooldown and revokes the old link", async () => {
+    const { portal, member } = await setupMember();
+    await sendMagicLinkToMember(portal.id, member.id);
+
+    // Backdate the live link past the cooldown.
+    const past = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+    await db.update(portalMagicLinks)
+      .set({ createdAt: past })
+      .where(eq(portalMagicLinks.memberId, member.id));
+
+    const second = await sendMagicLinkToMember(portal.id, member.id);
+    expect(second.status).toBe("sent");
+
+    const links = await db.select().from(portalMagicLinks)
+      .where(eq(portalMagicLinks.memberId, member.id));
+    expect(links).toHaveLength(2);
+    expect(links.filter((l) => !l.revokedAt)).toHaveLength(1);
+  });
+
+  it("send to selected only touches the selected members", async () => {
+    const { portal, member } = await setupMember();
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const otherEmail = `guard-${stamp}@example.com`;
+    emails.push(otherEmail);
+    const [other] = await addPortalMember(portal.id, otherEmail);
+
+    const summary = await sendMagicLinksToMembers(portal.id, [member.id]);
+    expect(summary.sent).toEqual([member.id]);
+    expect(summary.failed).toEqual([]);
+
+    const info = await getMemberLinkInfo(portal.id);
+    expect(info.get(member.id)?.hasLink).toBe(true);
+    expect(info.get(other.id)).toBeUndefined();
+  });
+
+  it("an added member with no send has no link (build-first flow)", async () => {
+    const { portal, member } = await setupMember();
+    const info = await getMemberLinkInfo(portal.id);
+    expect(info.get(member.id)).toBeUndefined();
+  });
+
+  it("link info reports openedAt after the client uses the link", async () => {
+    const { portal, member } = await setupMember();
+    const token = await generateMagicLink(portal.id, member.id);
+    await consumeMagicLink(token!);
+
+    const info = await getMemberLinkInfo(portal.id);
+    expect(info.get(member.id)?.openedAt).not.toBeNull();
   });
 });
