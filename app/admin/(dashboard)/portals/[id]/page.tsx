@@ -1,27 +1,43 @@
 import React from "react";
 import Link from "next/link";
-import { getPortalById, getPortalMembers } from "@/lib/portal";
+import { getPortalById, getPortalMembers, getMemberLinkInfo } from "@/lib/portal";
 import { requireAuth } from "@/lib/auth";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import { Table } from "@/components/ui/Table";
-import { addMemberAction, removeMemberAction, sendMagicLinksAction, archivePortalAction, deletePortalAction, unbanMemberAction } from "../actions";
-import BanMemberButton from "../BanMemberButton";
+import { addMemberAction, removeMemberAction, sendMagicLinksAction, sendSelectedMagicLinksAction, archivePortalAction, deletePortalAction, unbanMemberAction } from "../actions";
 import AddMemberForm from "@/components/admin/portals/AddMemberForm";
+import MembersManager from "@/components/admin/portals/MembersManager";
 import PortalTabs from "@/components/admin/portals/PortalTabs";
 
 export const dynamic = "force-dynamic";
 
-export default async function PortalDetailPage({ params }: { params: { id: string } }) {
+export default async function PortalDetailPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams?: { success?: string; error?: string };
+}) {
   await requireAuth();
 
   const portal = await getPortalById(Number(params.id));
   const members = await getPortalMembers(Number(params.id));
+  const linkInfo = await getMemberLinkInfo(Number(params.id));
 
   if (!portal) {
     return <div>Portal not found</div>;
   }
+
+  const memberRows = members.map((m) => ({
+    id: m.id,
+    name: m.name,
+    email: m.email,
+    status: m.status,
+    banReason: m.banReason,
+    personId: m.personId,
+    link: linkInfo.get(m.id) ?? null,
+  }));
 
   return (
     <div className="space-y-6">
@@ -74,80 +90,28 @@ export default async function PortalDetailPage({ params }: { params: { id: strin
 
       <PortalTabs portalId={portal.id} />
 
+      {searchParams?.success && (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+          {searchParams.success}
+        </div>
+      )}
+      {searchParams?.error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {searchParams.error}
+        </div>
+      )}
+
       <Card>
         <h3 className="font-semibold mb-4">Members ({members.length})</h3>
         <AddMemberForm portalId={portal.id} action={addMemberAction} />
-        <form action={sendMagicLinksAction} className="mb-4">
-          <input type="hidden" name="portalId" value={portal.id} />
-          <Button type="submit">Send Magic Links</Button>
-        </form>
-        {members.length > 0 && (
-          <Table
-            columns={[
-              {
-                header: "Name",
-                accessor: (m: any) =>
-                  m.personId ? (
-                    <a
-                      href={`/admin/clients/people/${m.personId}`}
-                      className="hover:text-primary hover:underline"
-                      title="Open client page"
-                    >
-                      {m.name || "—"}
-                    </a>
-                  ) : (
-                    m.name || "—"
-                  ),
-              },
-              { header: "Email", accessor: (m: any) => m.email },
-              {
-                header: "Status",
-                accessor: (m: any) => {
-                  const banned = m.status === "banned";
-                  return (
-                    <span
-                      title={banned && m.banReason ? `Reason: ${m.banReason}` : undefined}
-                      className={`text-xs px-2 py-1 rounded ${
-                        banned
-                          ? "bg-red-100 text-red-700"
-                          : "bg-green-100 text-green-700"
-                      }`}
-                    >
-                      {banned ? "Banned" : "Active"}
-                    </span>
-                  );
-                },
-              },
-              {
-                header: "Actions",
-                accessor: (m: any) => {
-                  const banned = m.status === "banned";
-                  return (
-                    <div className="flex gap-2">
-                      {banned ? (
-                        <form action={unbanMemberAction}>
-                          <input type="hidden" name="portalId" value={portal.id} />
-                          <input type="hidden" name="memberId" value={m.id} />
-                          <Button variant="secondary" size="sm" type="submit">Unban</Button>
-                        </form>
-                      ) : (
-                        <BanMemberButton portalId={portal.id} memberId={m.id} />
-                      )}
-                      <form action={removeMemberAction}>
-                        <input type="hidden" name="portalId" value={portal.id} />
-                        <input type="hidden" name="memberId" value={m.id} />
-                        <Button variant="danger" size="sm" type="submit">Remove</Button>
-                      </form>
-                    </div>
-                  );
-                },
-              },
-            ]}
-            data={members}
-            keyExtractor={(m) => m.id}
-            emptyMessage="No members yet."
-          />
-        )}
+        <MembersManager
+          portalId={portal.id}
+          members={memberRows}
+          sendSelectedAction={sendSelectedMagicLinksAction}
+          sendAllAction={sendMagicLinksAction}
+          removeAction={removeMemberAction}
+          unbanAction={unbanMemberAction}
+        />
       </Card>
 
     </div>

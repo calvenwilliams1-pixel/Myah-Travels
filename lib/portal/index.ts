@@ -485,24 +485,115 @@ export async function consumeMagicLink(token: string) {
  * member's previous link. Checking later (at queue time) would leave the
  * client with no working link and no email telling them anything.
  */
+// ============================================
+// SENDING MAGIC LINKS (guarded, per-member)
+// ============================================
+
+export type SendMagicLinkResult =
+  | { status: "sent" }
+  | { status: "cooldown"; secondsAgo: number }
+  | { status: "suppressed" }
+  | { status: "failed" };
+
+export interface SendLinksSummary {
+  sent: number[];
+  cooldown: { memberId: number; secondsAgo: number }[];
+  suppressed: number[];
+  failed: number[];
+}
+
+/**
+ * A fresh link revokes the member's earlier links, so an accidental
+ * double-send (auto-invite on add, then a manual resend seconds
+ * later) kills the first email's link before the client can open
+ * it — the 2026-11-29 incident. Refuse a resend while the current
+ * unopened link is younger than this. Tokens are hashed at rest, so
+ * the same link can never be re-sent; refusing is the only safe
+ * option.
+ */
+export const MAGIC_LINK_RESEND_COOLDOWN_SECONDS = 60;
+
+/** SQLite CURRENT_TIMESTAMP is UTC "YYYY-MM-DD HH:MM:SS" (no zone);
+ * app-written stamps are ISO with Z. Treat zone-less as UTC. */
+function parseDbTimestamp(value: string): Date {
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  return new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : iso + "Z");
+}
+
+export interface MemberLinkInfo {
+  memberId: number;
+  /** ISO timestamp of the current live link's creation, if any. */
+  lastSentAt: string | null;
+  /** ISO timestamp of the current link's first use, if opened. */
+  openedAt: string | null;
+  hasLink: boolean;
+}
+
+/** Latest live (unrevoked) link per member of a portal. */
+export async function getMemberLinkInfo(
+  portalId: number
+): Promise<Map<number, MemberLinkInfo>> {
+  const links = await db.select().from(portalMagicLinks)
+    .where(and(
+      eq(portalMagicLinks.portalId, portalId),
+      isNull(portalMagicLinks.revokedAt)
+    ))
+    .orderBy(desc(portalMagicLinks.id));
+  const map = new Map<number, MemberLinkInfo>();
+  for (const link of links) {
+    if (!map.has(link.memberId)) {
+      map.set(link.memberId, {
+        memberId: link.memberId,
+        lastSentAt: link.createdAt
+          ? parseDbTimestamp(link.createdAt).toISOString()
+          : null,
+        openedAt: link.usedAt ?? null,
+        hasLink: true,
+      });
+    }
+  }
+  return map;
+}
+
 export async function sendMagicLinkToMember(
   portalId: number,
   memberId: number
-): Promise<boolean> {
+): Promise<SendMagicLinkResult> {
   const portal = await getPortalById(portalId);
-  if (!portal) return false;
+  if (!portal) return { status: "failed" };
 
   const members = await getPortalMembers(portalId);
   const member = members.find((m) => m.id === memberId);
-  if (!member) return false;
+  if (!member) return { status: "failed" };
 
   if (await isEmailSuppressed(member.email)) {
     console.log(`Magic link email suppressed, link not regenerated: ${member.email}`);
-    return false;
+    return { status: "suppressed" };
+  }
+
+  // Cooldown: don't revoke a link the client hasn't had a fair
+  // chance to open. Only an unopened live link blocks a resend —
+  // once opened, the client holds a session and a fresh link is
+  // for next time.
+  const live = await db.select().from(portalMagicLinks)
+    .where(and(
+      eq(portalMagicLinks.memberId, member.id),
+      isNull(portalMagicLinks.revokedAt)
+    ))
+    .orderBy(desc(portalMagicLinks.id))
+    .limit(1);
+  if (live.length > 0 && !live[0].usedAt && live[0].createdAt) {
+    const ageMs = Date.now() - parseDbTimestamp(live[0].createdAt).getTime();
+    if (ageMs < MAGIC_LINK_RESEND_COOLDOWN_SECONDS * 1000) {
+      return {
+        status: "cooldown",
+        secondsAgo: Math.max(0, Math.floor(ageMs / 1000)),
+      };
+    }
   }
 
   const token = await generateMagicLink(portalId, member.id);
-  if (!token) return false;
+  if (!token) return { status: "failed" };
 
   const linkUrl = `${process.env.SITE_URL || "http://localhost:3000"}/portal/access/${token}`;
   // Promo portal links never expire — the email says so instead of
@@ -520,19 +611,56 @@ export async function sendMagicLinkToMember(
     instagramUrl: identity.instagramUrl,
     youtubeUrl: identity.youtubeUrl,
   });
-  const id = await queueEmail({
-    toEmail: member.email,
-    subject: email.subject,
-    body: email.html,
-  });
-  return id !== null;
+  let id: number | null = null;
+  try {
+    id = await queueEmail({
+      toEmail: member.email,
+      subject: email.subject,
+      body: email.html,
+    });
+  } catch (err) {
+    console.error("Failed to queue magic link email:", err);
+  }
+  if (id === null) {
+    // The email never went out, so the fresh link must not stand:
+    // remove it so the member shows "not sent yet" and an
+    // immediate retry isn't blocked by the cooldown. (The prior
+    // link was already revoked by generateMagicLink — the member
+    // simply has no live link until a send succeeds.)
+    await db.delete(portalMagicLinks)
+      .where(eq(portalMagicLinks.token, hashToken(token)));
+    return { status: "failed" };
+  }
+  return { status: "sent" };
 }
 
-export async function sendMagicLinkEmails(portalId: number) {
-  const members = await getPortalMembers(portalId);
-  for (const member of members) {
-    await sendMagicLinkToMember(portalId, member.id);
+/** Send fresh links to a chosen subset of a portal's members. */
+export async function sendMagicLinksToMembers(
+  portalId: number,
+  memberIds: number[]
+): Promise<SendLinksSummary> {
+  const summary: SendLinksSummary = {
+    sent: [],
+    cooldown: [],
+    suppressed: [],
+    failed: [],
+  };
+  for (const memberId of [...new Set(memberIds)]) {
+    const result = await sendMagicLinkToMember(portalId, memberId);
+    if (result.status === "sent") summary.sent.push(memberId);
+    else if (result.status === "cooldown") {
+      summary.cooldown.push({ memberId, secondsAgo: result.secondsAgo });
+    } else if (result.status === "suppressed") summary.suppressed.push(memberId);
+    else summary.failed.push(memberId);
   }
+  return summary;
+}
+
+export async function sendMagicLinkEmails(
+  portalId: number
+): Promise<SendLinksSummary> {
+  const members = await getPortalMembers(portalId);
+  return sendMagicLinksToMembers(portalId, members.map((m) => m.id));
 }
 
 // ============================================

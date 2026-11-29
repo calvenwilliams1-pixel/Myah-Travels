@@ -115,7 +115,7 @@ export default async function ClientDetailPage({
             />
           </label>
 
-          <Button type="submit" variant="secondary">Update Client</Button>
+          <Button type="submit">Update Client</Button>
         </form>
       </Card>
 

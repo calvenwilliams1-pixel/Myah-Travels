@@ -11,12 +11,52 @@ import {
   restorePortal,
   addPortalMember,
   removePortalMember,
+  getPortalMembers,
   sendMagicLinkEmails,
+  sendMagicLinksToMembers,
   sendMagicLinkToMember,
   banMember,
   unbanMember,
+  type SendLinksSummary,
 } from "@/lib/portal";
 import { logActivity } from "@/lib/logging";
+
+/** One plain-words sentence (or two) describing a batch send. */
+function describeSendSummary(
+  summary: SendLinksSummary,
+  members: { id: number; name: string | null; email: string }[]
+): string {
+  const nameOf = (id: number) => {
+    const m = members.find((x) => x.id === id);
+    return m?.name?.trim() || m?.email || "a member";
+  };
+  const parts: string[] = [];
+  if (summary.sent.length > 0) {
+    parts.push(`Sent a new link to ${summary.sent.map(nameOf).join(", ")}.`);
+  }
+  for (const c of summary.cooldown) {
+    parts.push(
+      `Skipped ${nameOf(c.memberId)} — a link went out ${c.secondsAgo} seconds ago. Check the inbox first.`
+    );
+  }
+  for (const id of summary.suppressed) {
+    parts.push(`Didn't send to ${nameOf(id)} — that email is on the do-not-send list.`);
+  }
+  for (const id of summary.failed) {
+    parts.push(`Couldn't send to ${nameOf(id)} — please try again.`);
+  }
+  return parts.join(" ") || "No links were sent.";
+}
+
+function sendResultRedirect(
+  portalId: number,
+  summary: SendLinksSummary,
+  members: { id: number; name: string | null; email: string }[]
+): never {
+  const message = describeSendSummary(summary, members);
+  const key = summary.sent.length > 0 ? "success" : "error";
+  redirect(`/admin/portals/${portalId}?${key}=${encodeURIComponent(message)}`);
+}
 
 export async function createPortalAction(formData: FormData) {
   const user = await requireAuth();
@@ -70,11 +110,13 @@ export async function addMemberAction(formData: FormData) {
 
   const added = await addPortalMember(portalId, email, name || undefined);
 
-  // The client gets their access link as soon as they're added — there is
-  // no separate Send step to forget. Best-effort: a queue problem must not
-  // fail the member add itself.
+  // The client gets their access link as soon as they're added —
+  // unless the admin unticked "Send invite now" to build the
+  // portal first and send when it's ready. Best-effort: a queue
+  // problem must not fail the member add itself.
+  const sendInvite = formData.get("sendInvite") !== null;
   const newMember = added[0];
-  if (newMember?.id) {
+  if (sendInvite && newMember?.id) {
     try {
       await sendMagicLinkToMember(portalId, newMember.id);
     } catch (err) {
@@ -87,8 +129,16 @@ export async function addMemberAction(formData: FormData) {
     actionType: "create",
     entityType: "portal_member",
     entityId: portalId,
-    details: `Added member: ${email}`,
+    details: `Added member: ${email}${sendInvite ? "" : " (invite not sent yet)"}`,
   });
+
+  if (!sendInvite) {
+    redirect(
+      `/admin/portals/${portalId}?success=${encodeURIComponent(
+        `Added ${email}. No invite sent yet — send it when the portal is ready.`
+      )}`
+    );
+  }
 
   redirect(`/admin/portals/${portalId}`);
 }
@@ -115,17 +165,46 @@ export async function sendMagicLinksAction(formData: FormData) {
   const user = await requireAuth();
   const portalId = Number(formData.get("portalId"));
 
-  await sendMagicLinkEmails(portalId);
+  const members = await getPortalMembers(portalId);
+  const summary = await sendMagicLinkEmails(portalId);
 
   await logActivity({
     userId: Number(user.id),
     actionType: "email_sent",
     entityType: "portal",
     entityId: portalId,
-    details: "Sent magic links to all members",
+    details: `Sent magic links to all members (${summary.sent.length} sent, ${summary.cooldown.length} skipped by cooldown, ${summary.failed.length} failed)`,
   });
 
-  redirect(`/admin/portals/${portalId}`);
+  sendResultRedirect(portalId, summary, members);
+}
+
+export async function sendSelectedMagicLinksAction(formData: FormData) {
+  const user = await requireAuth();
+  const portalId = Number(formData.get("portalId"));
+  const memberIds = formData
+    .getAll("memberIds")
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n > 0);
+
+  if (!portalId || memberIds.length === 0) {
+    redirect(
+      `/admin/portals/${portalId}?error=${encodeURIComponent("Tick at least one member first.")}`
+    );
+  }
+
+  const members = await getPortalMembers(portalId);
+  const summary = await sendMagicLinksToMembers(portalId, memberIds);
+
+  await logActivity({
+    userId: Number(user.id),
+    actionType: "email_sent",
+    entityType: "portal",
+    entityId: portalId,
+    details: `Sent magic links to selected members (${summary.sent.length} sent, ${summary.cooldown.length} skipped by cooldown, ${summary.failed.length} failed)`,
+  });
+
+  sendResultRedirect(portalId, summary, members);
 }
 
 export async function banMemberAction(formData: FormData) {
