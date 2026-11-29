@@ -8,7 +8,7 @@ import {
   portalDocuments,
   portalFaqs,
 } from "@/drizzle/schema";
-import { eq, and, isNull, isNotNull, desc } from "drizzle-orm";
+import { eq, and, isNull, isNotNull, desc, ne } from "drizzle-orm";
 import crypto from "crypto";
 import { queueEmail, queueBulkEmails, isEmailSuppressed } from "@/lib/email";
 import { magicLinkEmail, portalNoticeEmail, globalAnnouncementEmail } from "@/lib/email/templates";
@@ -386,22 +386,23 @@ export async function generateMagicLink(
   const belongsToPortal = await isMemberOfPortal(memberId, portalId);
   if (!belongsToPortal) return null;
 
-  // A fresh link supersedes ALL of the member's earlier links,
-  // including ones already clicked — links are reusable, so without
-  // this a resend (e.g. because a link went to the wrong inbox) would
-  // leave the old one working alongside the new one.
-  await db.update(portalMagicLinks)
-    .set({ revokedAt: new Date().toISOString() })
-    .where(and(
-      eq(portalMagicLinks.memberId, memberId),
-      isNull(portalMagicLinks.revokedAt)
-    ));
+  const token = await createMagicLinkRow(portal, memberId, ipAddress, userAgent);
+  await revokeOtherMagicLinks(memberId, token);
+  return token;
+}
 
+/** Insert a fresh link row without touching the member's other links. */
+async function createMagicLinkRow(
+  portal: { id: number; returnDate?: string | null; isPromo?: boolean | null },
+  memberId: number,
+  ipAddress?: string,
+  userAgent?: string
+): Promise<string> {
   const token = crypto.randomBytes(32).toString("base64url");
   const expiresAt = getMagicLinkExpiry(portal).toISOString();
 
   await db.insert(portalMagicLinks).values({
-    portalId,
+    portalId: portal.id,
     memberId,
     token: hashToken(token),
     expiresAt,
@@ -410,6 +411,31 @@ export async function generateMagicLink(
   });
 
   return token;
+}
+
+/**
+ * Revoke all of the member's live links except the given one. A fresh
+ * link supersedes ALL earlier links, including ones already clicked —
+ * links are reusable, so without this a resend (e.g. because a link
+ * went to the wrong inbox) would leave the old one working alongside
+ * the new one.
+ *
+ * Note: revoking links does not end sessions already created from
+ * them — a client mid-trip keeps access when a fresh link is sent
+ * for another device. Ban is the remedy that kills sessions
+ * immediately (see banMember).
+ */
+async function revokeOtherMagicLinks(
+  memberId: number,
+  keepToken: string
+): Promise<void> {
+  await db.update(portalMagicLinks)
+    .set({ revokedAt: new Date().toISOString() })
+    .where(and(
+      eq(portalMagicLinks.memberId, memberId),
+      isNull(portalMagicLinks.revokedAt),
+      ne(portalMagicLinks.token, hashToken(keepToken))
+    ));
 }
 
 export async function validateMagicLink(token: string) {
@@ -526,6 +552,8 @@ export interface MemberLinkInfo {
   lastSentAt: string | null;
   /** ISO timestamp of the current link's first use, if opened. */
   openedAt: string | null;
+  /** ISO timestamp when the current link stops working. */
+  expiresAt: string | null;
   hasLink: boolean;
 }
 
@@ -548,6 +576,7 @@ export async function getMemberLinkInfo(
           ? parseDbTimestamp(link.createdAt).toISOString()
           : null,
         openedAt: link.usedAt ?? null,
+        expiresAt: link.expiresAt ?? null,
         hasLink: true,
       });
     }
@@ -565,35 +594,51 @@ export async function sendMagicLinkToMember(
   const members = await getPortalMembers(portalId);
   const member = members.find((m) => m.id === memberId);
   if (!member) return { status: "failed" };
+  // Banned members get no links (ban already revoked theirs).
+  if (member.status !== "active") return { status: "failed" };
 
   if (await isEmailSuppressed(member.email)) {
     console.log(`Magic link email suppressed, link not regenerated: ${member.email}`);
     return { status: "suppressed" };
   }
 
-  // Cooldown: don't revoke a link the client hasn't had a fair
+  // Cooldown check + fresh link insert in ONE transaction, so two
+  // near-simultaneous sends can't both slip past the cooldown.
+  // Cooldown rule: don't revoke a link the client hasn't had a fair
   // chance to open. Only an unopened live link blocks a resend —
   // once opened, the client holds a session and a fresh link is
   // for next time.
-  const live = await db.select().from(portalMagicLinks)
-    .where(and(
-      eq(portalMagicLinks.memberId, member.id),
-      isNull(portalMagicLinks.revokedAt)
-    ))
-    .orderBy(desc(portalMagicLinks.id))
-    .limit(1);
-  if (live.length > 0 && !live[0].usedAt && live[0].createdAt) {
-    const ageMs = Date.now() - parseDbTimestamp(live[0].createdAt).getTime();
-    if (ageMs < MAGIC_LINK_RESEND_COOLDOWN_SECONDS * 1000) {
-      return {
-        status: "cooldown",
-        secondsAgo: Math.max(0, Math.floor(ageMs / 1000)),
-      };
+  const expiresAt = getMagicLinkExpiry(portal).toISOString();
+  const token = crypto.randomBytes(32).toString("base64url");
+  let cooldownSeconds: number | null = null;
+  db.transaction((tx) => {
+    const live = tx.select().from(portalMagicLinks)
+      .where(and(
+        eq(portalMagicLinks.memberId, member.id),
+        isNull(portalMagicLinks.revokedAt)
+      ))
+      .orderBy(desc(portalMagicLinks.id))
+      .limit(1)
+      .all();
+    if (live.length > 0 && !live[0].usedAt && live[0].createdAt) {
+      const ageMs = Date.now() - parseDbTimestamp(live[0].createdAt).getTime();
+      if (ageMs < MAGIC_LINK_RESEND_COOLDOWN_SECONDS * 1000) {
+        cooldownSeconds = Math.max(0, Math.floor(ageMs / 1000));
+        return;
+      }
     }
+    tx.insert(portalMagicLinks).values({
+      portalId,
+      memberId: member.id,
+      token: hashToken(token),
+      expiresAt,
+      ipAddress: null,
+      userAgent: null,
+    }).run();
+  });
+  if (cooldownSeconds !== null) {
+    return { status: "cooldown", secondsAgo: cooldownSeconds };
   }
-
-  const token = await generateMagicLink(portalId, member.id);
-  if (!token) return { status: "failed" };
 
   const linkUrl = `${process.env.SITE_URL || "http://localhost:3000"}/portal/access/${token}`;
   // Promo portal links never expire — the email says so instead of
@@ -623,14 +668,18 @@ export async function sendMagicLinkToMember(
   }
   if (id === null) {
     // The email never went out, so the fresh link must not stand:
-    // remove it so the member shows "not sent yet" and an
-    // immediate retry isn't blocked by the cooldown. (The prior
-    // link was already revoked by generateMagicLink — the member
-    // simply has no live link until a send succeeds.)
+    // remove it so the member's status stays honest and an
+    // immediate retry isn't blocked by the cooldown. The member's
+    // previous link was NOT revoked (revocation happens only after
+    // a successful queue accept, below), so a failed resend never
+    // strands a client whose old link still works.
     await db.delete(portalMagicLinks)
       .where(eq(portalMagicLinks.token, hashToken(token)));
     return { status: "failed" };
   }
+  // The email is queued: only now does the new link supersede the
+  // member's earlier links.
+  await revokeOtherMagicLinks(member.id, token);
   return { status: "sent" };
 }
 
@@ -645,7 +694,14 @@ export async function sendMagicLinksToMembers(
     suppressed: [],
     failed: [],
   };
+  // Banned members are excluded silently: they get no links, and
+  // the admin doesn't need a failure line for someone they banned.
+  const members = await getPortalMembers(portalId);
+  const activeIds = new Set(
+    members.filter((m) => m.status === "active").map((m) => m.id)
+  );
   for (const memberId of [...new Set(memberIds)]) {
+    if (!activeIds.has(memberId)) continue;
     const result = await sendMagicLinkToMember(portalId, memberId);
     if (result.status === "sent") summary.sent.push(memberId);
     else if (result.status === "cooldown") {

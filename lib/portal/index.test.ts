@@ -19,6 +19,8 @@ import {
   sendMagicLinkToMember,
   sendMagicLinksToMembers,
   getMemberLinkInfo,
+  banMember,
+  unbanMember,
 } from "./index";
 import { addLibraryItem, softDeleteLibraryItem } from "@/lib/content-library";
 import {
@@ -274,5 +276,66 @@ describe("guarded magic link sends", () => {
 
     const info = await getMemberLinkInfo(portal.id);
     expect(info.get(member.id)?.openedAt).not.toBeNull();
+  });
+});
+
+describe("guarded sends: timestamps and ban cycle", () => {
+  const portalIds: number[] = [];
+  const emails: string[] = [];
+
+  afterAll(async () => {
+    const { emailQueue } = await import("@/drizzle/schema/email-queue");
+    for (const email of emails) {
+      await db.delete(emailQueue).where(eq(emailQueue.toEmail, email));
+    }
+    for (const portalId of portalIds) {
+      await db.delete(portalSessions).where(eq(portalSessions.portalId, portalId));
+      await db.delete(portalMagicLinks).where(eq(portalMagicLinks.portalId, portalId));
+      await db.delete(portalMembers).where(eq(portalMembers.portalId, portalId));
+      await db.delete(portals).where(eq(portals.id, portalId));
+    }
+  });
+
+  async function setupMember() {
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const [portal] = await createPortal({ name: `Guard2 Test ${stamp}` });
+    portalIds.push(portal.id);
+    const email = `guard2-${stamp}@example.com`;
+    emails.push(email);
+    const [member] = await addPortalMember(portal.id, email);
+    return { portal, member };
+  }
+
+  it("cooldown reads SQLite zone-less timestamps as UTC", async () => {
+    const { portal, member } = await setupMember();
+    await sendMagicLinkToMember(portal.id, member.id);
+
+    // Rewrite createdAt the way SQLite CURRENT_TIMESTAMP writes it:
+    // "YYYY-MM-DD HH:MM:SS" in UTC, no zone marker, 30 seconds ago.
+    // If this were parsed as local time on a non-UTC host, the
+    // cooldown would misfire by hours.
+    const zoneLess = new Date(Date.now() - 30 * 1000)
+      .toISOString()
+      .replace("T", " ")
+      .slice(0, 19);
+    await db.update(portalMagicLinks)
+      .set({ createdAt: zoneLess })
+      .where(eq(portalMagicLinks.memberId, member.id));
+
+    const second = await sendMagicLinkToMember(portal.id, member.id);
+    expect(second.status).toBe("cooldown");
+  });
+
+  it("ban then unban then send works inside 60 seconds", async () => {
+    const { portal, member } = await setupMember();
+    await sendMagicLinkToMember(portal.id, member.id);
+
+    await banMember(member.id);
+    await unbanMember(member.id);
+
+    // Ban revoked the unused link, so there is no live link for the
+    // cooldown to protect: the send goes through.
+    const result = await sendMagicLinkToMember(portal.id, member.id);
+    expect(result.status).toBe("sent");
   });
 });
