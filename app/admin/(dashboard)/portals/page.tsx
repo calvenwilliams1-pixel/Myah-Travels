@@ -30,7 +30,7 @@ export default async function PortalsPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-2xl font-semibold">
             {showDeleted ? "Deleted Portals" : "Client Portals"}
@@ -42,18 +42,18 @@ export default async function PortalsPage({
             </p>
           )}
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           {showDeleted ? (
             <Link href="/admin/portals">
-              <Button variant="ghost">← Back to Active</Button>
+              <Button variant="ghost" className="whitespace-nowrap">← Back to Active</Button>
             </Link>
           ) : (
             <>
               <Link href="/admin/portals?show=deleted">
-                <Button variant="ghost">View Deleted</Button>
+                <Button variant="ghost" className="whitespace-nowrap">View Deleted</Button>
               </Link>
               <Link href="/admin/portals/new">
-                <Button>+ New Portal</Button>
+                <Button className="whitespace-nowrap">+ New Portal</Button>
               </Link>
             </>
           )}
@@ -99,6 +99,99 @@ export default async function PortalsPage({
         ))}
 
       <Card padding="none">
+        {/* Phone view: one row-card per portal instead of the
+            sideways-scrolling table. */}
+        <div className="sm:hidden">
+          {portals.length === 0 ? (
+            <p className="text-sm text-gray-500 text-center py-8">
+              {showDeleted ? "No deleted portals." : "No portals yet."}
+            </p>
+          ) : (
+            portals.map((portal: any) => (
+              <div
+                key={portal.id}
+                className={`border-b border-gray-100 last:border-0 p-4 ${
+                  !showDeleted && !portal.isActive ? "bg-gray-50 opacity-80" : ""
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  {showDeleted ? (
+                    <span className="font-medium text-gray-700">{portal.name}</span>
+                  ) : (
+                    <span>
+                      <Link
+                        href={`/admin/portals/${portal.id}`}
+                        className="font-medium hover:text-primary"
+                      >
+                        {portal.name}
+                      </Link>
+                      {portal.isPromo && (
+                        <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent-dark">
+                          Promo
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {!showDeleted && (
+                    <span
+                      className={`px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap ${
+                        portal.isActive
+                          ? "bg-success/10 text-success"
+                          : "bg-gray-100 text-gray-600"
+                      }`}
+                    >
+                      {portal.isActive ? "Active" : "Archived"}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-gray-500 mt-1">
+                  Departure: {portal.departureDate || "—"} · Return:{" "}
+                  {portal.returnDate || "—"}
+                  {showDeleted &&
+                    ` · Deleted: ${
+                      portal.deletedAt
+                        ? new Date(portal.deletedAt).toLocaleDateString()
+                        : "—"
+                    }`}
+                </p>
+                <div className="flex items-center gap-3 mt-2">
+                  {showDeleted ? (
+                    <form action={restorePortalAction}>
+                      <input type="hidden" name="portalId" value={portal.id} />
+                      <Button variant="secondary" size="sm" type="submit">
+                        Restore
+                      </Button>
+                    </form>
+                  ) : (
+                    <>
+                      <Link
+                        href={`/admin/portals/${portal.id}/preview`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Preview wall"
+                        aria-label="Preview wall"
+                        className="text-gray-500 hover:text-primary text-base"
+                      >
+                        👁
+                      </Link>
+                      <form action={deletePortalAction} className="inline">
+                        <input type="hidden" name="portalId" value={portal.id} />
+                        <ConfirmSubmitButton
+                          confirmMessage={`Delete portal "${portal.name}"? It can be restored from the Deleted view.`}
+                          title="Delete portal"
+                          className="text-gray-500 hover:text-red-600 text-base"
+                        >
+                          🗑
+                        </ConfirmSubmitButton>
+                      </form>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="hidden sm:block">
         <Table
           columns={
             showDeleted
@@ -224,6 +317,7 @@ export default async function PortalsPage({
             showDeleted ? "No deleted portals." : "No portals yet."
           }
         />
+        </div>
       </Card>
     </div>
   );

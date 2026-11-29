@@ -82,16 +82,16 @@ export default function PortalEditPage() {
   return (
     <div className="space-y-6">
       <PortalTabs portalId={portalId} />
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-2xl font-semibold">Edit Portal</h2>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <a href={`/admin/portals/${portalId}/preview`} target="_blank" rel="noopener noreferrer">
-            <Button variant="ghost">Preview Wall ↗</Button>
+            <Button variant="ghost" className="whitespace-nowrap">Preview Wall ↗</Button>
           </a>
-          <Button variant="secondary" onClick={() => setShowAttachModal(true)}>
+          <Button variant="secondary" className="whitespace-nowrap" onClick={() => setShowAttachModal(true)}>
             + Attach from Library
           </Button>
-          <Button variant="secondary" onClick={() => setShowSpecificModal(true)}>
+          <Button variant="secondary" className="whitespace-nowrap" onClick={() => setShowSpecificModal(true)}>
             + Portal-Specific Content
           </Button>
         </div>
