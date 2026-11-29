@@ -4,7 +4,6 @@ import React, { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
-import ConfirmSubmitButton from "@/components/ui/ConfirmSubmitButton";
 import BanMemberButton from "@/app/admin/(dashboard)/portals/BanMemberButton";
 
 export interface MemberRow {
@@ -17,6 +16,7 @@ export interface MemberRow {
   link: {
     lastSentAt: string | null;
     openedAt: string | null;
+    expiresAt: string | null;
     hasLink: boolean;
   } | null;
 }
@@ -47,6 +47,19 @@ function LinkStatus({ member }: { member: MemberRow }) {
         className="text-xs px-2 py-1 rounded bg-red-100 text-red-700 whitespace-nowrap"
       >
         Banned
+      </span>
+    );
+  }
+  const expired =
+    member.link?.expiresAt != null &&
+    new Date(member.link.expiresAt).getTime() < Date.now();
+  if (expired) {
+    return (
+      <span className="inline-flex flex-col">
+        <span className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-800 whitespace-nowrap w-fit">
+          Link expired
+        </span>
+        <span className="text-xs text-gray-500 mt-1">send a new one</span>
       </span>
     );
   }
@@ -97,6 +110,7 @@ export default function MembersManager({
   unbanAction,
 }: MembersManagerProps) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [showEveryone, setShowEveryone] = useState(false);
 
   const selectable = useMemo(
     () => members.filter((m) => m.status !== "banned"),
@@ -104,6 +118,12 @@ export default function MembersManager({
   );
   const allSelected =
     selectable.length > 0 && selectable.every((m) => selected.has(m.id));
+
+  const everyoneNames = useMemo(() => {
+    const names = selectable.map((m) => m.name?.trim() || m.email);
+    if (names.length <= 8) return names.join(", ");
+    return `${names.slice(0, 8).join(", ")} and ${names.length - 8} more`;
+  }, [selectable]);
 
   function toggle(id: number, checked: boolean) {
     setSelected((prev) => {
@@ -127,23 +147,30 @@ export default function MembersManager({
               <input
                 type="checkbox"
                 aria-label="Select all members"
+                autoComplete="off"
+                ref={(el) => {
+                  if (el) el.indeterminate = selected.size > 0 && !allSelected;
+                }}
                 checked={allSelected}
                 onChange={(e) => toggleAll(e.target.checked)}
                 className="h-4 w-4 rounded border-gray-300 accent-[var(--color-primary)]"
               />
             ),
             accessor: (m: MemberRow) => (
-              <input
-                type="checkbox"
-                name="memberIds"
-                value={m.id}
-                form="send-selected-form"
-                aria-label={`Select ${m.name || m.email}`}
-                disabled={m.status === "banned"}
-                checked={selected.has(m.id)}
-                onChange={(e) => toggle(m.id, e.target.checked)}
-                className="h-4 w-4 rounded border-gray-300 accent-[var(--color-primary)] disabled:opacity-40"
-              />
+              <label className="inline-flex items-center justify-center p-2 -m-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="memberIds"
+                  value={m.id}
+                  form="send-selected-form"
+                  autoComplete="off"
+                  aria-label={`Select ${m.name || m.email}`}
+                  disabled={m.status === "banned"}
+                  checked={selected.has(m.id)}
+                  onChange={(e) => toggle(m.id, e.target.checked)}
+                  className="h-4 w-4 rounded border-gray-300 accent-[var(--color-primary)] disabled:opacity-40"
+                />
+              </label>
             ),
           },
           {
@@ -202,19 +229,59 @@ export default function MembersManager({
             <input type="hidden" name="portalId" value={portalId} />
             <SendSelectedButton count={selected.size} />
           </form>
-          <form action={sendAllAction}>
-            <input type="hidden" name="portalId" value={portalId} />
-            <ConfirmSubmitButton
-              confirmMessage={`Send a new link to all ${members.length} members? Their old links will stop working.`}
-              className="inline-flex items-center justify-center font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-base bg-white text-[var(--color-primary)] border border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white focus:ring-[var(--color-primary)]"
-            >
-              Send to everyone
-            </ConfirmSubmitButton>
-          </form>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setShowEveryone(true)}
+          >
+            Send to everyone
+          </Button>
           <p className="text-xs text-gray-500">
-            Tick members to send only to them. Sending a new link replaces that
-            member&apos;s old one.
+            Tick members to send only to them. A new link replaces that
+            member&apos;s old one, and their old link stops working.
           </p>
+        </div>
+      )}
+
+      {showEveryone && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="send-everyone-title"
+          onClick={() => setShowEveryone(false)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-xl max-w-sm w-full p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 id="send-everyone-title" className="font-semibold text-base mb-2">
+              Send a new link to everyone?
+            </h4>
+            <p className="text-sm text-gray-600 mb-1">
+              {selectable.length}{" "}
+              {selectable.length === 1 ? "member" : "members"} will get a new
+              link by email:
+            </p>
+            <p className="text-sm text-gray-800 mb-3">{everyoneNames}</p>
+            <p className="text-sm text-gray-600 mb-4">
+              Their old links will stop working.
+            </p>
+            <div className="flex gap-3 justify-end">
+              <Button
+                type="button"
+                variant="ghost"
+                autoFocus
+                onClick={() => setShowEveryone(false)}
+              >
+                Cancel
+              </Button>
+              <form action={sendAllAction}>
+                <input type="hidden" name="portalId" value={portalId} />
+                <Button type="submit">Send to everyone</Button>
+              </form>
+            </div>
+          </div>
         </div>
       )}
     </div>

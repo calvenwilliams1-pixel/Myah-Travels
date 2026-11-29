@@ -17,7 +17,7 @@ export default async function PortalDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams?: { success?: string; error?: string };
+  searchParams?: { success?: string; notice?: string; error?: string };
 }) {
   await requireAuth();
 
@@ -91,12 +91,17 @@ export default async function PortalDetailPage({
       <PortalTabs portalId={portal.id} />
 
       {searchParams?.success && (
-        <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+        <div role="status" className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
           {searchParams.success}
         </div>
       )}
+      {searchParams?.notice && (
+        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {searchParams.notice}
+        </div>
+      )}
       {searchParams?.error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {searchParams.error}
         </div>
       )}

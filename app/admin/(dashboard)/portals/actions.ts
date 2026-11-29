@@ -54,7 +54,12 @@ function sendResultRedirect(
   members: { id: number; name: string | null; email: string }[]
 ): never {
   const message = describeSendSummary(summary, members);
-  const key = summary.sent.length > 0 ? "success" : "error";
+  // Mixed outcomes get the amber "notice" banner, not green: a
+  // green banner with a "skipped" sentence trains the admin to
+  // stop reading after the first half.
+  const partial =
+    summary.cooldown.length + summary.suppressed.length + summary.failed.length > 0;
+  const key = summary.sent.length === 0 ? "error" : partial ? "notice" : "success";
   redirect(`/admin/portals/${portalId}?${key}=${encodeURIComponent(message)}`);
 }
 
