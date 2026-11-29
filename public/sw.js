@@ -33,6 +33,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
+  // Explicit bypass: /api/m/* responses are never cached or replayed.
+  if (new URL(request.url).pathname.startsWith("/api/m/")) return;
   if (request.mode !== "navigate") return;
   event.respondWith(
     fetch(request).catch(async () => {

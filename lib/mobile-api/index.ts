@@ -1,0 +1,576 @@
+import { createHash } from "crypto";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import {
+  idempotencyKeys,
+  itineraries,
+  itineraryDays,
+  itinerarySections,
+  itinerarySegments,
+} from "@/drizzle/schema";
+import { addDaysToISODate } from "@/lib/itineraries/dates";
+import { getSegmentsForDay } from "@/lib/itineraries";
+
+/**
+ * Companion app REST composites (/api/m/*), Phase 2a.
+ *
+ * Writes are idempotent: the phone sends an Idempotency-Key, the
+ * server executes inside one synchronous SQLite transaction and
+ * stores the response, so a retry after a timeout replays the
+ * original result instead of duplicating. Only 2xx responses are
+ * stored — a validation failure leaves no row, so a corrected body
+ * can reuse the same key.
+ */
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export class MobileApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public fields?: Record<string, string>
+  ) {
+    super(message);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Canonical hashing
+// ---------------------------------------------------------------------
+
+function normalizeValue(value: unknown): unknown {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? null : trimmed;
+  }
+  if (Array.isArray(value)) return value.map(normalizeValue);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = normalizeValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function canonicalJson(value: unknown): string {
+  const normalized = normalizeValue(value);
+  const sort = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sort);
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+        out[k] = sort((v as Record<string, unknown>)[k]);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(sort(normalized));
+}
+
+export function hashBody(body: unknown): string {
+  return createHash("sha256").update(canonicalJson(body)).digest("hex");
+}
+
+// ---------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isRealDate(s: string): boolean {
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+  );
+}
+
+const nullableTime = z
+  .string()
+  .regex(TIME_RE, "Use a time like 09:30.")
+  .nullable()
+  .optional();
+
+export const createSegmentSchema = z
+  .object({
+    date: z.string().regex(DATE_RE, "Pick a day on the trip."),
+    type: z.enum(["activity", "travel", "meal", "free_day"]),
+    title: z.string().trim().max(120, "Keep the name under 120 characters.").optional(),
+    startTime: nullableTime,
+    endTime: nullableTime,
+    location: z
+      .string()
+      .trim()
+      .max(200, "Keep the location under 200 characters.")
+      .nullable()
+      .optional(),
+    description: z
+      .string()
+      .trim()
+      .max(2000, "Keep the note under 2000 characters.")
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (!isRealDate(v.date)) {
+      ctx.addIssue({ code: "custom", path: ["date"], message: "That date doesn't exist." });
+    }
+    if (v.type !== "free_day" && (!v.title || v.title.trim() === "")) {
+      ctx.addIssue({ code: "custom", path: ["title"], message: "Please give it a name." });
+    }
+    if (v.type === "free_day" && (v.startTime || v.endTime)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["startTime"],
+        message: "A free day doesn't have times.",
+      });
+    }
+    if (v.endTime && !v.startTime) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endTime"],
+        message: "Add a start time first.",
+      });
+    }
+    if (v.startTime && v.endTime && v.endTime <= v.startTime) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endTime"],
+        message: "The end time has to be after the start time.",
+      });
+    }
+  });
+
+export type CreateSegmentInput = z.infer<typeof createSegmentSchema>;
+
+export function parseCreateSegment(body: unknown): CreateSegmentInput {
+  const parsed = createSegmentSchema.safeParse(body);
+  if (!parsed.success) {
+    const fields: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const key = String(issue.path[0] ?? "body");
+      if (!fields[key]) fields[key] = issue.message;
+    }
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      Object.values(fields)[0] ?? "Please check what you entered.",
+      fields
+    );
+  }
+  const v = parsed.data;
+  return {
+    ...v,
+    title: v.type === "free_day" && (!v.title || v.title.trim() === "") ? "Free day" : v.title?.trim(),
+    startTime: v.startTime ?? null,
+    endTime: v.endTime ?? null,
+    location: v.location?.trim() ? v.location.trim() : null,
+    description: v.description?.trim() ? v.description.trim() : null,
+  };
+}
+
+// ---------------------------------------------------------------------
+// Idempotent execution
+// ---------------------------------------------------------------------
+
+export interface IdempotentResult {
+  status: number;
+  payload: unknown;
+  replayed: boolean;
+}
+
+export function withIdempotency(args: {
+  key: string;
+  endpoint: string;
+  userId: number;
+  body: unknown;
+  execute: (tx: Tx) => { status: number; payload: unknown };
+}): IdempotentResult {
+  const requestHash = hashBody(args.body);
+  // BEGIN IMMEDIATE: take the write lock up front. A deferred
+  // transaction that reads then writes can hit SQLITE_BUSY_SNAPSHOT
+  // (which busy_timeout does not retry) when another writer commits
+  // in between.
+  return db.transaction(
+    (tx) => {
+    const existing = tx
+      .select()
+      .from(idempotencyKeys)
+      .where(
+        and(
+          eq(idempotencyKeys.key, args.key),
+          eq(idempotencyKeys.endpoint, args.endpoint)
+        )
+      )
+      .get();
+
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        throw new MobileApiError(
+          409,
+          "idempotency_conflict",
+          "Something went wrong saving. Please try again."
+        );
+      }
+      return {
+        status: existing.status ?? 200,
+        payload: existing.responseJson ? JSON.parse(existing.responseJson) : null,
+        replayed: true,
+      };
+    }
+
+    const result = args.execute(tx);
+
+    if (result.status >= 200 && result.status < 300) {
+      tx.insert(idempotencyKeys)
+        .values({
+          key: args.key,
+          endpoint: args.endpoint,
+          requestHash,
+          userId: args.userId,
+          responseJson: JSON.stringify(result.payload),
+          status: result.status,
+        })
+        .run();
+      // Opportunistic purge: keys older than 7 days, batched.
+      tx.run(
+        sql`DELETE FROM idempotency_keys WHERE rowid IN (SELECT rowid FROM idempotency_keys WHERE created_at < datetime('now', '-7 days') LIMIT 100)`
+      );
+    }
+
+    return { ...result, replayed: false };
+    },
+    { behavior: "immediate" }
+  );
+}
+
+// ---------------------------------------------------------------------
+// Day find-or-create + segment ordering (mirrors desktop semantics)
+// ---------------------------------------------------------------------
+
+type DayRow = typeof itineraryDays.$inferSelect;
+type SegmentRow = typeof itinerarySegments.$inferSelect;
+
+function sortSegments(segments: SegmentRow[], orderMode: string): SegmentRow[] {
+  const byTime = (a: SegmentRow, b: SegmentRow) => {
+    if (a.startTime === b.startTime) return (a.position ?? 0) - (b.position ?? 0);
+    if (a.startTime === null) return -1;
+    if (b.startTime === null) return 1;
+    return a.startTime < b.startTime ? -1 : 1;
+  };
+  if (orderMode === "manual") {
+    return [...segments].sort((a, b) => {
+      const am = a.manualPosition;
+      const bm = b.manualPosition;
+      if (am === bm) return byTime(a, b);
+      if (am === null || am === undefined) return -1;
+      if (bm === null || bm === undefined) return 1;
+      return am - bm;
+    });
+  }
+  return [...segments].sort(byTime);
+}
+
+function findOrCreateDay(
+  tx: Tx,
+  itineraryId: number,
+  date: string
+): { day: DayRow; created: boolean } {
+  const sections = tx
+    .select()
+    .from(itinerarySections)
+    .where(eq(itinerarySections.itineraryId, itineraryId))
+    .orderBy(asc(itinerarySections.position))
+    .all();
+  if (sections.length === 0) {
+    throw new MobileApiError(
+      422,
+      "no_sections",
+      "This trip isn't set up yet. Add its first section on desktop."
+    );
+  }
+  const sectionIds = sections.map((s) => s.id);
+
+  const existing = tx
+    .select()
+    .from(itineraryDays)
+    .where(and(eq(itineraryDays.date, date), inArray(itineraryDays.sectionId, sectionIds)))
+    .get();
+  if (existing) return { day: existing, created: false };
+
+  // Range guard: when the trip's dates are known, refuse stray days.
+  const allDays = tx
+    .select()
+    .from(itineraryDays)
+    .where(inArray(itineraryDays.sectionId, sectionIds))
+    .all();
+  const bounds = [
+    ...sections.flatMap((s) => [s.startDate, s.endDate]),
+    ...allDays.map((d) => d.date),
+  ].filter((d): d is string => !!d);
+  if (bounds.length > 0) {
+    const min = bounds.reduce((a, b) => (a < b ? a : b));
+    const max = bounds.reduce((a, b) => (a > b ? a : b));
+    if (date < min || date > max) {
+      throw new MobileApiError(
+        422,
+        "date_out_of_range",
+        "That day isn't part of this trip."
+      );
+    }
+  }
+
+  const section =
+    sections.find(
+      (s) => s.startDate && s.endDate && s.startDate <= date && date <= s.endDate
+    ) ?? sections[sections.length - 1];
+  const dayNumber = allDays.filter((d) => d.date < date).length + 1;
+
+  const day = tx
+    .insert(itineraryDays)
+    .values({ sectionId: section.id, date, dayNumber })
+    .returning()
+    .get();
+  return { day, created: true };
+}
+
+function readRevision(tx: Tx, itineraryId: number): number {
+  const row = tx
+    .select({ revision: itineraries.revision })
+    .from(itineraries)
+    .where(eq(itineraries.id, itineraryId))
+    .get();
+  return row?.revision ?? 1;
+}
+
+// ---------------------------------------------------------------------
+// Composites
+// ---------------------------------------------------------------------
+
+export function createSegmentComposite(
+  tx: Tx,
+  itineraryId: number,
+  input: CreateSegmentInput
+): { status: number; payload: unknown } {
+  const itinerary = tx
+    .select()
+    .from(itineraries)
+    .where(eq(itineraries.id, itineraryId))
+    .get();
+  if (!itinerary || itinerary.deletedAt) {
+    throw new MobileApiError(404, "itinerary_not_found", "This trip could not be found.");
+  }
+
+  const { day, created } = findOrCreateDay(tx, itineraryId, input.date);
+
+  const maxRow = tx
+    .select({ max: sql<number>`COALESCE(MAX(position), 0)` })
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.dayId, day.id))
+    .get();
+
+  const segment = tx
+    .insert(itinerarySegments)
+    .values({
+      dayId: day.id,
+      type: input.type,
+      title: input.title ?? "Free day",
+      startTime: input.startTime ?? null,
+      endTime: input.endTime ?? null,
+      location: input.location ?? null,
+      instructions: input.description ?? null,
+      position: (maxRow?.max ?? 0) + 1000,
+    })
+    .returning()
+    .get();
+
+  const daySegments = tx
+    .select()
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.dayId, day.id))
+    .all();
+
+  return {
+    status: 201,
+    payload: {
+      segment: {
+        id: segment.id,
+        dayId: segment.dayId,
+        date: day.date,
+        type: segment.type,
+        title: segment.title,
+        startTime: segment.startTime,
+        endTime: segment.endTime,
+        location: segment.location,
+        description: segment.instructions,
+        position: segment.position,
+      },
+      day: { id: day.id, date: day.date, created },
+      dayOrder: sortSegments(daySegments, day.orderMode).map((s) => s.id),
+      itineraryRevision: readRevision(tx, itineraryId),
+    },
+  };
+}
+
+export function deleteSegmentComposite(
+  tx: Tx,
+  itineraryId: number,
+  segmentId: number
+): { status: number; payload: unknown } {
+  const itinerary = tx
+    .select()
+    .from(itineraries)
+    .where(eq(itineraries.id, itineraryId))
+    .get();
+  if (!itinerary || itinerary.deletedAt) {
+    throw new MobileApiError(404, "itinerary_not_found", "This trip could not be found.");
+  }
+
+  const segment = tx
+    .select()
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.id, segmentId))
+    .get();
+  if (!segment) {
+    // Already gone: undo converges instead of erroring.
+    return {
+      status: 200,
+      payload: { deleted: false, itineraryRevision: readRevision(tx, itineraryId) },
+    };
+  }
+
+  const day = tx
+    .select()
+    .from(itineraryDays)
+    .where(eq(itineraryDays.id, segment.dayId))
+    .get();
+  const section = day
+    ? tx
+        .select()
+        .from(itinerarySections)
+        .where(eq(itinerarySections.id, day.sectionId))
+        .get()
+    : null;
+  if (!section || section.itineraryId !== itineraryId) {
+    throw new MobileApiError(404, "segment_not_found", "That item could not be found.");
+  }
+
+  tx.delete(itinerarySegments).where(eq(itinerarySegments.id, segmentId)).run();
+  return {
+    status: 200,
+    payload: { deleted: true, itineraryRevision: readRevision(tx, itineraryId) },
+  };
+}
+
+// ---------------------------------------------------------------------
+// GET payload for the day picker
+// ---------------------------------------------------------------------
+
+export interface MobileSegment {
+  id: number;
+  type: string;
+  title: string;
+  startTime: string | null;
+  endTime: string | null;
+  location: string | null;
+  description: string | null;
+  position: number | null;
+}
+
+export interface MobileDay {
+  date: string;
+  dayId: number | null;
+  title: string | null;
+  dayNumber: number | null;
+  segments: MobileSegment[];
+}
+
+export interface MobileItineraryPayload {
+  itinerary: { id: number; title: string; revision: number };
+  days: MobileDay[];
+}
+
+export async function getItineraryForMobile(
+  itineraryId: number
+): Promise<MobileItineraryPayload> {
+  const itineraryRows = await db
+    .select()
+    .from(itineraries)
+    .where(eq(itineraries.id, itineraryId))
+    .limit(1);
+  const itinerary = itineraryRows[0];
+  if (!itinerary || itinerary.deletedAt) {
+    throw new MobileApiError(404, "itinerary_not_found", "This trip could not be found.");
+  }
+
+  const sections = await db
+    .select()
+    .from(itinerarySections)
+    .where(eq(itinerarySections.itineraryId, itineraryId))
+    .orderBy(asc(itinerarySections.position));
+  const sectionIds = sections.map((s) => s.id);
+  const dayRows =
+    sectionIds.length > 0
+      ? await db
+          .select()
+          .from(itineraryDays)
+          .where(inArray(itineraryDays.sectionId, sectionIds))
+          .orderBy(asc(itineraryDays.date))
+      : [];
+
+  const dayByDate = new Map(dayRows.map((d) => [d.date, d]));
+  const bounds = [
+    ...sections.flatMap((s) => [s.startDate, s.endDate]),
+    ...dayRows.map((d) => d.date),
+  ].filter((d): d is string => !!d);
+
+  let dates: string[];
+  if (bounds.length > 0) {
+    const min = bounds.reduce((a, b) => (a < b ? a : b));
+    const max = bounds.reduce((a, b) => (a > b ? a : b));
+    dates = [];
+    let cur: string | null = min;
+    for (let i = 0; i < 400 && cur && cur <= max; i++) {
+      dates.push(cur);
+      cur = addDaysToISODate(cur, 1);
+    }
+  } else {
+    dates = dayRows.map((d) => d.date);
+  }
+
+  const days: MobileDay[] = [];
+  for (const date of dates) {
+    const day = dayByDate.get(date);
+    const segments: MobileSegment[] = day
+      ? (await getSegmentsForDay(day.id)).map((s: SegmentRow) => ({
+          id: s.id,
+          type: s.type,
+          title: s.title,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          location: s.location,
+          description: s.instructions,
+          position: s.position,
+        }))
+      : [];
+    days.push({
+      date,
+      dayId: day?.id ?? null,
+      title: day?.title ?? null,
+      dayNumber: day?.dayNumber ?? null,
+      segments,
+    });
+  }
+
+  return {
+    itinerary: { id: itinerary.id, title: itinerary.title, revision: itinerary.revision },
+    days,
+  };
+}

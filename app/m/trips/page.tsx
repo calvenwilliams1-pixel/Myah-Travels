@@ -1,4 +1,5 @@
 import React from "react";
+import Link from "next/link";
 import { getTripsOverview } from "@/lib/tracking";
 
 export const dynamic = "force-dynamic";
@@ -23,9 +24,10 @@ export default async function MobileTripsPage() {
       ) : (
         <div className="space-y-3">
           {trips.map((trip) => (
-            <div
+            <Link
               key={trip.id}
-              className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm"
+              href={`/m/trips/${trip.id}`}
+              className="block bg-white border border-gray-200 rounded-lg p-4 shadow-sm hover:border-gray-300"
             >
               <h2 className="font-semibold text-gray-900">{trip.title}</h2>
               {trip.portalName && (
@@ -41,7 +43,7 @@ export default async function MobileTripsPage() {
                   <p>Updated since they last looked</p>
                 )}
               </div>
-            </div>
+            </Link>
           ))}
         </div>
       )}

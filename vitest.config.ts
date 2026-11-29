@@ -3,6 +3,10 @@ import path from "path";
 
 export default defineConfig({
   test: {
+    // Test files share one SQLite file and create/delete real rows;
+    // parallel forks collide on the write lock (SQLITE_BUSY_SNAPSHOT
+    // is not retried by busy_timeout). Run files sequentially.
+    fileParallelism: false,
     environment: "jsdom",
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
