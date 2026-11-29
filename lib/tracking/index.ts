@@ -1,6 +1,12 @@
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, isNotNull, or } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { itineraries, portalItems, portalItemViews, portals } from "@/drizzle/schema";
+import {
+  itineraries,
+  portalItems,
+  portalItemViews,
+  portalMembers,
+  portals,
+} from "@/drizzle/schema";
 import { parseDbTimestamp } from "@/lib/portal";
 
 /**
@@ -184,4 +190,115 @@ export async function getMemberViewSummary(
     map.set(v.memberId, cur);
   }
   return map;
+}
+
+export interface PortalActivitySummary {
+  membersTotal: number;
+  membersVisited: number;
+  documentsOpened: number;
+  documentsTotal: number;
+  /** ISO timestamp of the most recent tracked view, if any. */
+  lastActivityAt: string | null;
+}
+
+/** Portal-level rollup for the companion app's portal cards. */
+export async function getPortalActivitySummary(
+  portalId: number
+): Promise<PortalActivitySummary> {
+  const members = await db
+    .select({ id: portalMembers.id })
+    .from(portalMembers)
+    .where(eq(portalMembers.portalId, portalId));
+  const views = await db
+    .select()
+    .from(portalItemViews)
+    .where(eq(portalItemViews.portalId, portalId));
+  const docItems = await db
+    .select({ id: portalItems.id })
+    .from(portalItems)
+    .where(
+      and(
+        eq(portalItems.portalId, portalId),
+        or(
+          isNotNull(portalItems.filePath),
+          isNotNull(portalItems.contentLibraryId)
+        )
+      )
+    );
+
+  const visitedMembers = new Set<number>();
+  let documentsOpened = 0;
+  let lastActivityAt: string | null = null;
+  for (const v of views) {
+    if (v.itemKind === "wall") visitedMembers.add(v.memberId);
+    if (v.itemKind === "document") documentsOpened += 1;
+    if (v.lastViewedAt) {
+      const iso = parseDbTimestamp(v.lastViewedAt).toISOString();
+      if (!lastActivityAt || iso > lastActivityAt) lastActivityAt = iso;
+    }
+  }
+
+  return {
+    membersTotal: members.length,
+    membersVisited: visitedMembers.size,
+    documentsOpened,
+    documentsTotal: docItems.length,
+    lastActivityAt,
+  };
+}
+
+export interface TripOverview {
+  id: number;
+  title: string;
+  portalId: number | null;
+  portalName: string | null;
+  revision: number;
+  /** True when the itinerary changed after a client last viewed it. */
+  updatedSinceView: boolean;
+  /** ISO timestamp of the most recent client view, if any. */
+  lastViewedAt: string | null;
+}
+
+/** Itinerary list for the companion app's Trips tab. */
+export async function getTripsOverview(): Promise<TripOverview[]> {
+  const rows = await db
+    .select({
+      id: itineraries.id,
+      title: itineraries.title,
+      portalId: itineraries.portalId,
+      portalName: portals.name,
+      revision: itineraries.revision,
+    })
+    .from(itineraries)
+    .leftJoin(portals, eq(itineraries.portalId, portals.id))
+    .orderBy(desc(itineraries.id));
+
+  const itinViews = await db
+    .select()
+    .from(portalItemViews)
+    .where(eq(portalItemViews.itemKind, "itinerary"));
+
+  return rows.map((r) => {
+    const views = itinViews.filter((v) => v.itemId === r.id);
+    let updatedSinceView = false;
+    let lastViewedAt: string | null = null;
+    for (const v of views) {
+      if (v.lastSeenVersion !== null && r.revision > v.lastSeenVersion) {
+        updatedSinceView = true;
+      }
+      if (v.lastViewedAt) {
+        const iso = parseDbTimestamp(v.lastViewedAt).toISOString();
+        if (!lastViewedAt || iso > lastViewedAt) lastViewedAt = iso;
+      }
+    }
+    return {
+      id: r.id,
+      title: r.title,
+      portalId: r.portalId,
+      portalName: r.portalName,
+      revision: r.revision,
+      updatedSinceView,
+      lastViewedAt,
+    };
+  });
 }

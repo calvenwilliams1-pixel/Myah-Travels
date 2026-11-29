@@ -9,8 +9,15 @@ import { randomBytes, createHash } from "crypto";
 
 const adapter = new DrizzleSQLiteAdapter(db, sessions as any, users as any);
 
+// Preview and production share one hostname (different ports), and
+// cookies are host-scoped, not port-scoped. Preview gets suffixed
+// cookie names so signing into one never signs you out of the
+// other. Production names are unchanged: existing sessions stay valid.
+export const COOKIE_SUFFIX = process.env.APP_ENV === "preview" ? "_preview" : "";
+
 export const lucia = new Lucia(adapter, {
   sessionCookie: {
+    name: `auth_session${COOKIE_SUFFIX}`,
     attributes: {
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
@@ -99,7 +106,7 @@ export async function destroySession(): Promise<void> {
 // an httpOnly cookie; POST /api/auth/verify-totp exchanges the pending record
 // for a real session once the code checks out. In-memory, matching the rate
 // limiter in lib/security — the deployment is a single Node process.
-export const TOTP_PENDING_COOKIE = "totp_pending";
+export const TOTP_PENDING_COOKIE = `totp_pending${COOKIE_SUFFIX}`;
 const TOTP_PENDING_TTL_MS = 5 * 60 * 1000;
 const TOTP_PENDING_MAX_ATTEMPTS = 5;
 
@@ -174,7 +181,7 @@ export async function clearPendingTotp(): Promise<void> {
 // (the password is still required every login). The cookie holds a random
 // token; the DB stores only its SHA-256 hash, mirroring portal sessions.
 // Changing the password revokes every trusted device for the user.
-export const TRUSTED_DEVICE_COOKIE = "trusted_device";
+export const TRUSTED_DEVICE_COOKIE = `trusted_device${COOKIE_SUFFIX}`;
 const TRUSTED_DEVICE_TTL_DAYS = 30;
 
 function hashDeviceToken(token: string): string {

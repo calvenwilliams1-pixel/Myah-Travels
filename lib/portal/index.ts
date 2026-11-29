@@ -333,11 +333,14 @@ export function hashToken(raw: string): string {
 export const LEGACY_PORTAL_SESSION_COOKIE = "portal_session";
 
 export function portalSessionCookieName(portalId: number): string {
-  return `portal_session_${portalId}`;
+  // Preview shares the production hostname (different port); suffix
+  // keeps preview client sessions from colliding with real ones.
+  const suffix = process.env.APP_ENV === "preview" ? "_preview" : "";
+  return `portal_session_${portalId}${suffix}`;
 }
 
 export function isPortalSessionCookieName(name: string): boolean {
-  return name === LEGACY_PORTAL_SESSION_COOKIE || /^portal_session_\d+$/.test(name);
+  return name === LEGACY_PORTAL_SESSION_COOKIE || /^portal_session_\d+(_preview)?$/.test(name);
 }
 
 /**
