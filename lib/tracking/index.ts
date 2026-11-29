@@ -1,0 +1,187 @@
+import { and, eq, isNotNull, or } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { itineraries, portalItems, portalItemViews, portals } from "@/drizzle/schema";
+import { parseDbTimestamp } from "@/lib/portal";
+
+/**
+ * Read-tracking (companion plan, 2026-11-29).
+ *
+ * One row per member per tracked item. A repeat view inside the
+ * dedupe window updates lastViewedAt only; outside it, viewCount
+ * increments too. The admin shows dates, not counts — the count is
+ * a rough "how often" signal, the dates are what Myah acts on.
+ *
+ * Promo portal views are never recorded: casual browsing of the
+ * public deals portal would drown the real client signal.
+ */
+
+export const VIEW_DEDUPE_MINUTES = 30;
+
+export type TrackedItemKind = "document" | "itinerary" | "wall";
+
+export interface RecordViewArgs {
+  portalId: number;
+  memberId: number;
+  itemKind: TrackedItemKind;
+  itemId: number;
+  /** Injectable clock for tests; defaults to the real now. */
+  now?: Date;
+}
+
+/**
+ * Record one view. Returns false (and writes nothing) when the
+ * portal is the promo portal or the item does not belong to the
+ * portal — callers treat false as "not tracked", never an error.
+ */
+export async function recordView(args: RecordViewArgs): Promise<boolean> {
+  const now = args.now ?? new Date();
+
+  const portalRows = await db
+    .select({ isPromo: portals.isPromo })
+    .from(portals)
+    .where(eq(portals.id, args.portalId))
+    .limit(1);
+  if (portalRows.length === 0 || portalRows[0].isPromo) return false;
+
+  let revision: number | undefined;
+  if (args.itemKind === "document") {
+    const item = await db
+      .select({ id: portalItems.id })
+      .from(portalItems)
+      .where(
+        and(
+          eq(portalItems.id, args.itemId),
+          eq(portalItems.portalId, args.portalId)
+        )
+      )
+      .limit(1);
+    if (item.length === 0) return false;
+  } else if (args.itemKind === "itinerary") {
+    const itin = await db
+      .select({ id: itineraries.id, revision: itineraries.revision })
+      .from(itineraries)
+      .where(
+        and(
+          eq(itineraries.id, args.itemId),
+          eq(itineraries.portalId, args.portalId)
+        )
+      )
+      .limit(1);
+    if (itin.length === 0) return false;
+    revision = itin[0].revision;
+  } else {
+    // Wall views are keyed by the portal id itself.
+    if (args.itemId !== args.portalId) return false;
+  }
+
+  const nowIso = now.toISOString();
+  const existing = await db
+    .select()
+    .from(portalItemViews)
+    .where(
+      and(
+        eq(portalItemViews.memberId, args.memberId),
+        eq(portalItemViews.itemKind, args.itemKind),
+        eq(portalItemViews.itemId, args.itemId)
+      )
+    )
+    .limit(1);
+
+  if (existing.length === 0) {
+    await db.insert(portalItemViews).values({
+      portalId: args.portalId,
+      memberId: args.memberId,
+      itemKind: args.itemKind,
+      itemId: args.itemId,
+      firstViewedAt: nowIso,
+      lastViewedAt: nowIso,
+      viewCount: 1,
+      lastSeenVersion: revision ?? null,
+    });
+    return true;
+  }
+
+  const row = existing[0];
+  const last = row.lastViewedAt ? parseDbTimestamp(row.lastViewedAt) : null;
+  const withinWindow =
+    last !== null &&
+    now.getTime() - last.getTime() < VIEW_DEDUPE_MINUTES * 60_000;
+
+  await db
+    .update(portalItemViews)
+    .set({
+      lastViewedAt: nowIso,
+      viewCount: withinWindow ? row.viewCount : row.viewCount + 1,
+      ...(revision !== undefined ? { lastSeenVersion: revision } : {}),
+    })
+    .where(eq(portalItemViews.id, row.id));
+  return true;
+}
+
+export interface MemberViewSummary {
+  /** ISO timestamp of the member's last wall visit, if any. */
+  lastVisitedAt: string | null;
+  documentsOpened: number;
+  documentsTotal: number;
+  itineraryUpdatedSinceView: boolean;
+}
+
+/** Per-member view summary for the admin Members list. */
+export async function getMemberViewSummary(
+  portalId: number
+): Promise<Map<number, MemberViewSummary>> {
+  const views = await db
+    .select()
+    .from(portalItemViews)
+    .where(eq(portalItemViews.portalId, portalId));
+
+  const docItems = await db
+    .select({ id: portalItems.id })
+    .from(portalItems)
+    .where(
+      and(
+        eq(portalItems.portalId, portalId),
+        or(
+          isNotNull(portalItems.filePath),
+          isNotNull(portalItems.contentLibraryId)
+        )
+      )
+    );
+  const documentsTotal = docItems.length;
+
+  const itinRows = await db
+    .select({ id: itineraries.id, revision: itineraries.revision })
+    .from(itineraries)
+    .where(eq(itineraries.portalId, portalId));
+  const revisionById = new Map(itinRows.map((r) => [r.id, r.revision]));
+
+  const map = new Map<number, MemberViewSummary>();
+  for (const v of views) {
+    const cur =
+      map.get(v.memberId) ??
+      ({
+        lastVisitedAt: null,
+        documentsOpened: 0,
+        documentsTotal,
+        itineraryUpdatedSinceView: false,
+      } satisfies MemberViewSummary);
+    if (v.itemKind === "wall") {
+      cur.lastVisitedAt = v.lastViewedAt
+        ? parseDbTimestamp(v.lastViewedAt).toISOString()
+        : null;
+    } else if (v.itemKind === "document") {
+      cur.documentsOpened += 1;
+    } else if (v.itemKind === "itinerary") {
+      const rev = revisionById.get(v.itemId);
+      if (
+        rev !== undefined &&
+        v.lastSeenVersion !== null &&
+        rev > v.lastSeenVersion
+      ) {
+        cur.itineraryUpdatedSinceView = true;
+      }
+    }
+    map.set(v.memberId, cur);
+  }
+  return map;
+}

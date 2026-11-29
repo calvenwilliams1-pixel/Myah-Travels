@@ -50,6 +50,9 @@ export default function WallItemRenderer({
 }: WallItemProps) {
   const { resolvedType, resolvedTitle, resolvedDescription, resolvedCategory, resolvedFilePath, resolvedTextContent } = item;
   const icon = getIcon(resolvedCategory, resolvedType);
+  // Read-tracking beacons fire for real clients only, never while
+  // Myah previews the wall as admin.
+  const trackItemId = mode === "client" ? item.id : undefined;
 
   if (resolvedType === "pdf") {
     // "pdf" is the uploaded-document type generally: PDFs and plain
@@ -73,7 +76,7 @@ export default function WallItemRenderer({
         {fileUrl && (
           <div className="flex items-center gap-4">
             {embeddable && (
-              <DocumentViewer title={resolvedTitle} url={fileUrl} kind="embed" triggerLabel="View" />
+              <DocumentViewer title={resolvedTitle} url={fileUrl} kind="embed" triggerLabel="View" trackItemId={trackItemId} />
             )}
             <a
               href={fileUrl}
@@ -108,7 +111,7 @@ export default function WallItemRenderer({
             <p className="text-sm text-gray-600 mt-1">{resolvedDescription}</p>
           )}
           {fileUrl && (
-            <DocumentViewer title={resolvedTitle} url={fileUrl} kind="image" triggerLabel="Enlarge" />
+            <DocumentViewer title={resolvedTitle} url={fileUrl} kind="image" triggerLabel="Enlarge" trackItemId={trackItemId} />
           )}
         </div>
       </div>

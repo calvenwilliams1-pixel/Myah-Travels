@@ -5,6 +5,7 @@ import { validatePortalSession, getPortalBySlug, portalSessionCookieName, LEGACY
 import { getFullItinerary } from "@/lib/itineraries";
 import { logActivity } from "@/lib/logging";
 import ItineraryView from "@/components/portal/itinerary/ItineraryView";
+import ViewTracker from "@/components/portal/ViewTracker";
 import { getAllSettings } from "@/lib/settings";
 import { getWording } from "@/lib/wording";
 
@@ -47,15 +48,18 @@ export default async function ClientItineraryPage({
   });
 
   return (
-    <ItineraryView
-      itinerary={itinerary}
-      portalSlug={params.portalSlug}
-      coverImage={portal.heroImage}
-      sitePalette={{
-        primary: settings.primary_color || "#4a7c59",
-        accent: settings.accent_color || "#6b9ac4",
-      }}
-    />
+    <>
+      <ViewTracker itemKind="itinerary" itemId={itinerary.id} />
+      <ItineraryView
+        itinerary={itinerary}
+        portalSlug={params.portalSlug}
+        coverImage={portal.heroImage}
+        sitePalette={{
+          primary: settings.primary_color || "#4a7c59",
+          accent: settings.accent_color || "#6b9ac4",
+        }}
+      />
+    </>
   );
 }
 

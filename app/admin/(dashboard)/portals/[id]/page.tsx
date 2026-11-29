@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { getPortalById, getPortalMembers, getMemberLinkInfo } from "@/lib/portal";
+import { getMemberViewSummary } from "@/lib/tracking";
 import { requireAuth } from "@/lib/auth";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
@@ -24,6 +25,7 @@ export default async function PortalDetailPage({
   const portal = await getPortalById(Number(params.id));
   const members = await getPortalMembers(Number(params.id));
   const linkInfo = await getMemberLinkInfo(Number(params.id));
+  const viewInfo = await getMemberViewSummary(Number(params.id));
 
   if (!portal) {
     return <div>Portal not found</div>;
@@ -37,6 +39,7 @@ export default async function PortalDetailPage({
     banReason: m.banReason,
     personId: m.personId,
     link: linkInfo.get(m.id) ?? null,
+    views: viewInfo.get(m.id) ?? null,
   }));
 
   return (

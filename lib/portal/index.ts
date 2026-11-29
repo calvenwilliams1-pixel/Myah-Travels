@@ -541,7 +541,7 @@ export const MAGIC_LINK_RESEND_COOLDOWN_SECONDS = 60;
 
 /** SQLite CURRENT_TIMESTAMP is UTC "YYYY-MM-DD HH:MM:SS" (no zone);
  * app-written stamps are ISO with Z. Treat zone-less as UTC. */
-function parseDbTimestamp(value: string): Date {
+export function parseDbTimestamp(value: string): Date {
   const iso = value.includes("T") ? value : value.replace(" ", "T");
   return new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : iso + "Z");
 }

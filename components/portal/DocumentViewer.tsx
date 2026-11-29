@@ -9,6 +9,12 @@ interface DocumentViewerProps {
   /** pdf/txt render embedded; image renders blown up. */
   kind: "embed" | "image";
   triggerLabel?: string;
+  /**
+   * When set (client portal only, never admin preview), opening the
+   * viewer records a document view for read-tracking. The server
+   * resolves the member from the portal session cookie.
+   */
+  trackItemId?: number;
 }
 
 /**
@@ -17,18 +23,26 @@ interface DocumentViewerProps {
  * embedded PDF view is the browser's own (scroll, zoom and its own
  * print), and the header adds explicit Print and Download actions.
  */
-export default function DocumentViewer({ title, url, kind, triggerLabel = "View" }: DocumentViewerProps) {
+export default function DocumentViewer({ title, url, kind, triggerLabel = "View", trackItemId }: DocumentViewerProps) {
   const [open, setOpen] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    if (trackItemId !== undefined) {
+      fetch("/api/portal/track-view", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemKind: "document", itemId: trackItemId }),
+        keepalive: true,
+      }).catch(() => {});
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open ]);
+  }, [open, trackItemId]);
 
   function handlePrint() {
     if (kind === "embed" && frameRef.current?.contentWindow) {

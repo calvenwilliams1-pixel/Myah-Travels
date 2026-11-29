@@ -13,6 +13,11 @@ export const itineraries = sqliteTable(
     fontPairing: text("font_pairing"),
     timezone: text("timezone"),
     isArchived: integer("is_archived", { mode: "boolean" }).notNull().default(false),
+    // Monotonic content version for read-tracking ("updated since
+    // they last looked"). Bumped by SQLite triggers on every child
+    // table write — see drizzle/migrations/0036_read_tracking.sql.
+    // Never set this from app code.
+    revision: integer("revision").notNull().default(1),
     createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at"),
     deletedAt: text("deleted_at"),

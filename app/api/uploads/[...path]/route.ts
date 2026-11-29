@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
 import { validatePortalSession, isPortalSessionCookieName } from "@/lib/portal";
+import { recordView } from "@/lib/tracking";
 import { db } from "@/lib/db";
 import { portalItems, contentLibrary, media, portalMembers, posts, guides, reviews } from "@/drizzle/schema";
 import { eq, and, like, or, isNull, sql } from "drizzle-orm";
@@ -51,13 +52,18 @@ export async function GET(
   // Auth 2 — portal sessions (may be needed for portal docs). A
   // browser can hold one session per portal; any of them may be the
   // one that owns the requested file.
-  const portalIdsForSession: number[] = [];
+  const portalSessions: { portalId: number; memberId: number }[] = [];
   if (!isAdmin) {
     const cookieStore = await cookies();
     for (const cookie of cookieStore.getAll()) {
       if (!isPortalSessionCookieName(cookie.name) || !cookie.value) continue;
       const session = await validatePortalSession(cookie.value);
-      if (session) portalIdsForSession.push(session.portalId);
+      if (session) {
+        portalSessions.push({
+          portalId: session.portalId,
+          memberId: session.memberId,
+        });
+      }
     }
   }
 
@@ -66,7 +72,7 @@ export async function GET(
   // header images) are public by definition: the pages that embed them are
   // served to anonymous visitors, so the files must be too. Everything else
   // (portal documents, unreferenced uploads) stays gated behind Auth 1/2.
-  if (!isAdmin && portalIdsForSession.length === 0) {
+  if (!isAdmin && portalSessions.length === 0) {
     const needle = `/api/uploads/${rel}`;
     const referenced = (col: unknown) => sql`instr(${col}, ${needle}) > 0`;
     const [inPosts, inGuides, inReviews] = await Promise.all([
@@ -115,10 +121,12 @@ export async function GET(
 
   // If portal session (not admin), verify this file is attached to
   // one of the portals this browser is signed into.
-  if (!isAdmin && portalIdsForSession.length > 0) {
+  let matchedItem: { portalId: number; memberId: number; itemId: number } | null =
+    null;
+  if (!isAdmin && portalSessions.length > 0) {
     let attached = false;
 
-    for (const portalId of portalIdsForSession) {
+    for (const session of portalSessions) {
       // Does any portal_items row for this portal reference this file path?
       // Stored file_path is relative (e.g. "posts/foo.pdf") — match flexibly.
       const candidates = await db
@@ -126,23 +134,27 @@ export async function GET(
         .from(portalItems)
         .where(
           and(
-            eq(portalItems.portalId, portalId),
+            eq(portalItems.portalId, session.portalId),
             like(portalItems.filePath, `%${rel}`)
           )
         )
         .limit(1);
-      if (candidates.length > 0) { attached = true; break; }
+      if (candidates.length > 0) {
+        attached = true;
+        matchedItem = { ...session, itemId: candidates[0].id };
+        break;
+      }
 
       // Library documents live on the content_library row, not on
       // portal_items — a file Myah uploaded once and attached to this
       // portal must open for its clients too.
       const libraryCandidates = await db
-        .select({ id: contentLibrary.id })
+        .select({ id: portalItems.id })
         .from(portalItems)
         .innerJoin(contentLibrary, eq(portalItems.contentLibraryId, contentLibrary.id))
         .where(
           and(
-            eq(portalItems.portalId, portalId),
+            eq(portalItems.portalId, session.portalId),
             like(contentLibrary.filePath, `%${rel}`),
             // A deleted library document stops being served, even
             // while it is still attached to the portal.
@@ -150,7 +162,11 @@ export async function GET(
           )
         )
         .limit(1);
-      if (libraryCandidates.length > 0) { attached = true; break; }
+      if (libraryCandidates.length > 0) {
+        attached = true;
+        matchedItem = { ...session, itemId: libraryCandidates[0].id };
+        break;
+      }
     }
 
     if (!attached) {
@@ -165,6 +181,27 @@ export async function GET(
     data = await fs.readFile(abs);
   } catch {
     return new NextResponse("Not Found", { status: 404 });
+  }
+
+  // Read-tracking fallback: a direct navigation to the file (the
+  // Download links) counts as opening the document. Viewer embeds
+  // (iframe/image fetches) are covered by the viewer's own beacon
+  // and must not double-stamp here, so only document-destination
+  // requests stamp. Best-effort: never break file serving.
+  if (
+    matchedItem &&
+    _req.headers.get("sec-fetch-dest") === "document"
+  ) {
+    try {
+      await recordView({
+        portalId: matchedItem.portalId,
+        memberId: matchedItem.memberId,
+        itemKind: "document",
+        itemId: matchedItem.itemId,
+      });
+    } catch {
+      // Tracking must never break a download.
+    }
   }
 
   const ext = path.extname(abs).toLowerCase();

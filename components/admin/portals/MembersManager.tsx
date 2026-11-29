@@ -19,6 +19,12 @@ export interface MemberRow {
     expiresAt: string | null;
     hasLink: boolean;
   } | null;
+  views: {
+    lastVisitedAt: string | null;
+    documentsOpened: number;
+    documentsTotal: number;
+    itineraryUpdatedSinceView: boolean;
+  } | null;
 }
 
 interface MembersManagerProps {
@@ -88,6 +94,32 @@ function LinkStatus({ member }: { member: MemberRow }) {
   return (
     <span className="text-xs px-2 py-1 rounded bg-amber-100 text-amber-800 whitespace-nowrap">
       Not sent yet
+    </span>
+  );
+}
+
+/**
+ * Quiet read-tracking summary: dates and counts, no red states.
+ * Renders nothing until the member has actually visited, so an
+ * unopened portal looks exactly like it did before tracking.
+ */
+function ViewSummary({ member }: { member: MemberRow }) {
+  const v = member.views;
+  if (!v || (!v.lastVisitedAt && v.documentsOpened === 0 && !v.itineraryUpdatedSinceView)) {
+    return null;
+  }
+  return (
+    <span className="inline-flex flex-col text-xs text-gray-500">
+      {v.lastVisitedAt && <span>Last visited {fmtDate(v.lastVisitedAt)}</span>}
+      {v.documentsTotal > 0 && (
+        <span>
+          Opened {v.documentsOpened} of {v.documentsTotal}{" "}
+          {v.documentsTotal === 1 ? "document" : "documents"}
+        </span>
+      )}
+      {v.itineraryUpdatedSinceView && (
+        <span>Itinerary updated since they last looked</span>
+      )}
     </span>
   );
 }
@@ -256,6 +288,9 @@ export default function MembersManager({
                         <LinkStatus member={m} />
                       </div>
                       <p className="text-sm text-gray-600 break-all mt-0.5">{m.email}</p>
+                      <div className="mt-1">
+                        <ViewSummary member={m} />
+                      </div>
                       <div className="mt-3">
                         <MemberActions
                           member={m}
@@ -306,6 +341,10 @@ export default function MembersManager({
           {
             header: "Link",
             accessor: (m: MemberRow) => <LinkStatus member={m} />,
+          },
+          {
+            header: "Visits",
+            accessor: (m: MemberRow) => <ViewSummary member={m} />,
           },
           {
             header: "Actions",

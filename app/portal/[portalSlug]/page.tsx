@@ -5,6 +5,7 @@ import { getPortalItemsWithContent } from "@/lib/portal-items";
 import { attachDerivedItems } from "@/lib/itineraries/attach-derived-items";
 import { logActivity } from "@/lib/logging";
 import PortalWall from "@/components/portal/PortalWall";
+import ViewTracker from "@/components/portal/ViewTracker";
 import { getAllSettings } from "@/lib/settings";
 import { getWording } from "@/lib/wording";
 import { darkenHex } from "@/lib/theme";
@@ -58,7 +59,12 @@ export default async function PortalDashboardPage({ params }: { params: { portal
   const primary = settings.primary_color || "#4a7c59";
   const brand = { from: primary, to: darkenHex(primary, 0.72) };
 
-  return <PortalWall portal={portal} items={itemsWithDerived} brand={brand} />;
+  return (
+    <>
+      <ViewTracker itemKind="wall" itemId={portal.id} />
+      <PortalWall portal={portal} items={itemsWithDerived} brand={brand} />
+    </>
+  );
 }
 
 async function SessionExpired() {
