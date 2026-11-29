@@ -87,34 +87,38 @@ export default function ItineraryListPage() {
   return (
     <div className="space-y-6">
       <PortalTabs portalId={portalId} />
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-2xl font-semibold">Itineraries</h2>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <a href={`/admin/portals/${portalId}`}>
-            <Button variant="ghost">← Back to Portal</Button>
+            <Button variant="ghost" className="whitespace-nowrap">← Back to Portal</Button>
           </a>
-          <Button onClick={() => setShowNewForm(true)}>+ New Itinerary</Button>
+          <Button className="whitespace-nowrap" onClick={() => setShowNewForm(true)}>+ New Itinerary</Button>
         </div>
       </div>
 
       {showNewForm && (
         <Card>
           <h3 className="font-semibold mb-3">New Itinerary</h3>
-          <div className="flex gap-3">
-            <Input
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Japan Trip Oct 2026"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreate();
-              }}
-            />
-            <Button onClick={handleCreate} disabled={isCreating || !newTitle.trim()}>
-              {isCreating ? "Creating..." : "Create"}
-            </Button>
-            <Button variant="ghost" onClick={() => setShowNewForm(false)}>
-              Cancel
-            </Button>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="flex-1 w-full">
+              <Input
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Japan Trip Oct 2026"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleCreate();
+                }}
+              />
+            </div>
+            <div className="flex gap-3">
+              <Button onClick={handleCreate} disabled={isCreating || !newTitle.trim()}>
+                {isCreating ? "Creating..." : "Create"}
+              </Button>
+              <Button variant="ghost" onClick={() => setShowNewForm(false)}>
+                Cancel
+              </Button>
+            </div>
           </div>
         </Card>
       )}
