@@ -307,6 +307,20 @@ export default function MobilePostEditor({
               }
             }
           }
+          // The sent payload's hash includes blockPatches; the
+          // clean-state payload (nothing dirty) hashes differently,
+          // so without this the next flush would fire a no-op save
+          // and bump the revision. When nothing changed during the
+          // save, re-seed with the clean payload hash.
+          const cleanNow = currentPayload();
+          if (
+            !cleanNow.blockPatches &&
+            cleanNow.doc === undefined &&
+            cleanNow.title === payload.title &&
+            cleanNow.featuredImage === payload.featuredImage
+          ) {
+            lastHashRef.current = JSON.stringify(cleanNow);
+          }
           if (Array.isArray(data.lockedSections)) {
             setLockedSections(data.lockedSections);
           }
