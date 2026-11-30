@@ -537,8 +537,8 @@ export default function WallScreen({
             />
             {filteredLibrary.length === 0 && (
               <p className="text-sm text-ui-muted py-4 text-center">
-                Nothing in the library yet. Guides and documents you save on the
-                computer show up here.
+                Nothing saved yet. Add guides and files in Saved guides &amp; files,
+                and they&apos;ll show up here.
               </p>
             )}
             {filteredLibrary.map((pick) => (
@@ -567,6 +567,12 @@ export default function WallScreen({
                 )}
               </div>
             ))}
+            <Link
+              href="/m/portals/library"
+              className="flex items-center justify-center font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] mt-2 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Manage saved items
+            </Link>
             <button
               type="button"
               onClick={closePicker}

@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
-import { contentLibrary } from "@/drizzle/schema";
-import { eq, and, isNull, desc, like } from "drizzle-orm";
+import { contentLibrary, portalItems, portals } from "@/drizzle/schema";
+import { eq, and, isNull, desc, like, inArray } from "drizzle-orm";
 
 export type LibraryItemType = "pdf" | "image" | "text";
 export type LibraryCategory = "guide" | "checklist" | "faq" | "alert" | "document" | "other";
@@ -54,4 +54,44 @@ export async function softDeleteLibraryItem(id: number) {
   return db.update(contentLibrary)
     .set({ deletedAt: new Date().toISOString() })
     .where(eq(contentLibrary.id, id));
+}
+
+/**
+ * How many trips each library item is attached to (2026-11-30,
+ * phone library screen; desktop can adopt). Counts DISTINCT
+ * portals per item, excluding soft-deleted portals — purged
+ * portals have no portal_items rows left, so they never count.
+ * Archived portals still count: the item is still on that wall.
+ * Returns the portal ids too (the phone's "Add to a trip" picker
+ * disables trips that already have the item).
+ */
+export async function getLibraryUsageCounts(
+  ids: number[]
+): Promise<Map<number, { count: number; portalIds: number[] }>> {
+  const usage = new Map<number, { count: number; portalIds: number[] }>();
+  if (ids.length === 0) return usage;
+  const rows = await db
+    .select({
+      contentLibraryId: portalItems.contentLibraryId,
+      portalId: portalItems.portalId,
+    })
+    .from(portalItems)
+    .innerJoin(portals, eq(portals.id, portalItems.portalId))
+    .where(
+      and(
+        inArray(portalItems.contentLibraryId, ids),
+        eq(portalItems.sourceType, "library"),
+        isNull(portals.deletedAt)
+      )
+    );
+  for (const row of rows) {
+    if (row.contentLibraryId == null) continue;
+    const entry = usage.get(row.contentLibraryId) ?? { count: 0, portalIds: [] };
+    if (!entry.portalIds.includes(row.portalId)) {
+      entry.portalIds.push(row.portalId);
+      entry.count = entry.portalIds.length;
+    }
+    usage.set(row.contentLibraryId, entry);
+  }
+  return usage;
 }

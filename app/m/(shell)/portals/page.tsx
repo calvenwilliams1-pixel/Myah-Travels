@@ -1,10 +1,11 @@
 import React from "react";
 import Link from "next/link";
-import { Luggage } from "lucide-react";
+import { FolderOpen, Luggage } from "lucide-react";
 import { listPortalsForMobile } from "@/lib/mobile-api/portals";
 import NewPortalButton from "@/components/mobile/NewPortalButton";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconBadge } from "@/components/ui/IconBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,17 @@ export default async function MobilePortalsPage() {
       <p className="text-sm text-ui-muted mb-4">
         Client trips, links and documents
       </p>
+
+      <Link
+        href="/m/portals/library"
+        className="flex items-center gap-3 rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <IconBadge icon={FolderOpen} tone="amber" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-sans font-medium text-ui-text">Saved guides &amp; files</span>
+          <span className="block text-sm text-ui-muted mt-0.5">Add once, use on any trip</span>
+        </span>
+      </Link>
 
       <NewPortalButton />
 
