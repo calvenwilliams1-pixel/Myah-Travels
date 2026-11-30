@@ -5,9 +5,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/alpine-cover-lodge.svg",
-    "sha256": "6208751c440aa7f84c3825473c12f4eb111f27435ad7f4114540a8e7b049cd9a",
-    "shapes": 5,
-    "bodyBytes": 783
+    "sha256": "eb079dd1288a4c863468049eb0ceebdc0da1881731e138f1bf5d16cd4024d41f",
+    "shapes": 6,
+    "bodyBytes": 858
   },
   "alpine-cover-peaks": {
     "kind": "cover",
@@ -75,9 +75,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/beach-cover-island.svg",
-    "sha256": "1b1d3f89293dce5c9112f96ce67afaf70f1255b54e43073648a932af3f48c87b",
-    "shapes": 5,
-    "bodyBytes": 542
+    "sha256": "b6ba4423dcb240d65535d30f9c9a3dcdb08ae51f6868f2dd6675d0289c928576",
+    "shapes": 7,
+    "bodyBytes": 740
   },
   "beach-cover-palms": {
     "kind": "cover",
@@ -85,9 +85,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/beach-cover-palms.svg",
-    "sha256": "167ffb573f3f38715ad2768ad8c4513dc4a061291f79aaad64f675037a6b3bce",
-    "shapes": 9,
-    "bodyBytes": 925
+    "sha256": "283febed658952ba40bc1e032c0e7d83a20f1eb423aad19a38c2151bbd2f6133",
+    "shapes": 13,
+    "bodyBytes": 1323
   },
   "beach-cover-surf": {
     "kind": "cover",
@@ -115,9 +115,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/beach-divider-shell.svg",
-    "sha256": "a81a5ddf90b6d5730db298d356f3d83e53ffdd671f6f171926165ee3fc06163e",
+    "sha256": "b1212cda6732edc4621f1c28fd5337a1d3d9155bb42a4531f49d41299c88941e",
     "shapes": 1,
-    "bodyBytes": 160
+    "bodyBytes": 305
   },
   "beach-divider-starfish": {
     "kind": "divider",
@@ -175,9 +175,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/city-cover-tower.svg",
-    "sha256": "661089e9b607d092e71a7a5be7fb3f7f97139e0c5342ce0a85115d54d7b3180b",
-    "shapes": 3,
-    "bodyBytes": 283
+    "sha256": "a184bf91b03f3ffcfff228fbe4a05671a02510f10273a5f0c5e1eae705e565be",
+    "shapes": 5,
+    "bodyBytes": 439
   },
   "city-divider-arch": {
     "kind": "divider",
@@ -205,9 +205,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/city-divider-dome.svg",
-    "sha256": "6ea4b42f914fff50e14ae6518745dae422bd0876f7536c3e154f40bfdf1ac309",
+    "sha256": "affebbca3792fdc4459f5a1adc6968d64a03b1806493b85890392aa829efce52",
     "shapes": 5,
-    "bodyBytes": 367
+    "bodyBytes": 557
   },
   "city-divider-tower": {
     "kind": "divider",
@@ -225,9 +225,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/japan-cover-bamboo.svg",
-    "sha256": "79aa35c316bc02b890080128bce18e52b196fb3603ee561d319b8ae39c4fe8d8",
-    "shapes": 25,
-    "bodyBytes": 2324
+    "sha256": "6fad2a3ff855cf197b39ffc2d3dc055fb0c0b3531cc8e25507963a16d40c768a",
+    "shapes": 32,
+    "bodyBytes": 2977
   },
   "japan-cover-fuji": {
     "kind": "cover",
@@ -275,9 +275,9 @@
     "licence": "Original work for MyCalTravels — no third-party rights",
     "retrieved": "2026-11-29",
     "file": "art-src/japan-divider-crane.svg",
-    "sha256": "74f6518f6516f1cb0181e7366ac40d8350178e2542fed78ed951d92b173d7235",
-    "shapes": 2,
-    "bodyBytes": 211
+    "sha256": "23031dbdd3ba0d236f823d52ce8d8b8a5d9c17990b59ef8ca79c9f1c059e69c0",
+    "shapes": 3,
+    "bodyBytes": 430
   },
   "japan-divider-koi": {
     "kind": "divider",
