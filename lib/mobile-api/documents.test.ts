@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -10,13 +11,13 @@ import {
   uploadDocumentComposite,
 } from "./documents";
 import { randomUUID } from "crypto";
+import { File as NodeFile } from "node:buffer";
 
 const createdPortalIds: number[] = [];
 
-// 1x1 transparent PNG.
+// Minimal PDF: passes through saveFile without image processing.
 const PNG_1PX = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
-  "base64"
+  "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
 );
 
 afterAll(async () => {
@@ -44,7 +45,7 @@ describe("documents composites", () => {
 
   it("blocks an ID upload without acknowledgement, allows with it", async () => {
     const portal = await makePortal();
-    const file = new File([PNG_1PX], "passport.jpg", { type: "image/jpeg" });
+    const file = new NodeFile([new Uint8Array(PNG_1PX)], "passport.pdf", { type: "application/pdf" }) as unknown as File;
     await expect(
       uploadDocumentComposite({ portalId: portal.id, file })
     ).rejects.toThrow(MobileApiError);
@@ -58,7 +59,7 @@ describe("documents composites", () => {
 
   it("uploads, deletes with tombstone, and undoes", async () => {
     const portal = await makePortal();
-    const file = new File([PNG_1PX], "voucher.png", { type: "image/png" });
+    const file = new NodeFile([new Uint8Array(PNG_1PX)], "voucher.pdf", { type: "application/pdf" }) as unknown as File;
     const res = await uploadDocumentComposite({ portalId: portal.id, file });
     const doc = (res.payload as { document: { id: number; title: string } }).document;
     expect(doc.title).toBe("voucher");
