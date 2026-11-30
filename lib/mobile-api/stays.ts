@@ -1,0 +1,296 @@
+import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import {
+  itineraries,
+  itinerarySections,
+  itineraryStays,
+  mobileUndoTombstones,
+} from "@/drizzle/schema";
+import { MobileApiError, TOMBSTONE_TTL_DAYS } from "./index";
+import { createStay, deleteStay, updateStay, type StayData } from "@/lib/itineraries";
+import { getCruiseLines, getResortBrands } from "@/lib/suggestions/statics";
+
+/**
+ * Stays for /api/m (mobile full pass slice 5). Writes go through the
+ * same lib/itineraries stay functions as the desktop. The phone
+ * picks a section by check-in date containment (same rule as days).
+ */
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function isRealDate(s: string): boolean {
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+  );
+}
+
+const optStr = (max: number) =>
+  z.string().trim().max(max).nullable().optional();
+
+export const staySchema = z
+  .object({
+    kind: z.enum(["hotel", "resort", "cruise"]).default("hotel"),
+    hotelName: z
+      .string()
+      .trim()
+      .min(1, "Give the stay a name.")
+      .max(160, "Keep the name under 160 characters."),
+    checkInDate: z.string().regex(DATE_RE, "Pick the check-in date."),
+    checkOutDate: z.string().regex(DATE_RE, "Pick the check-out date."),
+    checkInTime: z.string().regex(TIME_RE).nullable().optional(),
+    checkOutTime: z.string().regex(TIME_RE).nullable().optional(),
+    address: optStr(300),
+    notes: optStr(2000),
+    mealPlan: optStr(80),
+    cruiseLine: optStr(120),
+    cabin: optStr(80),
+    deck: optStr(80),
+    embarkPort: optStr(120),
+    disembarkPort: optStr(120),
+    resortBrand: optStr(120),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (!isRealDate(v.checkInDate)) {
+      ctx.addIssue({ code: "custom", path: ["checkInDate"], message: "That date doesn't exist." });
+    }
+    if (!isRealDate(v.checkOutDate)) {
+      ctx.addIssue({ code: "custom", path: ["checkOutDate"], message: "That date doesn't exist." });
+    }
+    if (v.checkOutDate < v.checkInDate) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["checkOutDate"],
+        message: "Check-out has to be after check-in.",
+      });
+    }
+  });
+
+export type StayInput = z.infer<typeof staySchema>;
+
+export function parseStay(body: unknown): StayInput {
+  const parsed = staySchema.safeParse(body);
+  if (!parsed.success) {
+    const fields: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const key = String(issue.path[0] ?? "body");
+      if (!fields[key]) fields[key] = issue.message;
+    }
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      Object.values(fields)[0] ?? "Please check what you entered.",
+      fields
+    );
+  }
+  return parsed.data;
+}
+
+export const patchStaySchema = z
+  .object({
+    kind: z.enum(["hotel", "resort", "cruise"]).optional(),
+    hotelName: z.string().trim().min(1).max(160).optional(),
+    checkInDate: z.string().regex(DATE_RE).optional(),
+    checkOutDate: z.string().regex(DATE_RE).optional(),
+    checkInTime: z.string().regex(TIME_RE).nullable().optional(),
+    checkOutTime: z.string().regex(TIME_RE).nullable().optional(),
+    address: optStr(300),
+    notes: optStr(2000),
+    mealPlan: optStr(80),
+    cruiseLine: optStr(120),
+    cabin: optStr(80),
+    deck: optStr(80),
+    embarkPort: optStr(120),
+    disembarkPort: optStr(120),
+    resortBrand: optStr(120),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.checkInDate && !isRealDate(v.checkInDate)) {
+      ctx.addIssue({ code: "custom", path: ["checkInDate"], message: "That date doesn't exist." });
+    }
+    if (v.checkOutDate && !isRealDate(v.checkOutDate)) {
+      ctx.addIssue({ code: "custom", path: ["checkOutDate"], message: "That date doesn't exist." });
+    }
+    if (v.checkInDate && v.checkOutDate && v.checkOutDate < v.checkInDate) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["checkOutDate"],
+        message: "Check-out has to be after check-in.",
+      });
+    }
+  });
+
+export function parsePatchStay(body: unknown): Partial<StayInput> {
+  const parsed = patchStaySchema.safeParse(body);
+  if (!parsed.success) {
+    const fields: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const key = String(issue.path[0] ?? "body");
+      if (!fields[key]) fields[key] = issue.message;
+    }
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      Object.values(fields)[0] ?? "Please check what you entered.",
+      fields
+    );
+  }
+  return parsed.data;
+}
+
+function toStayData(input: Partial<StayInput>): Partial<StayData> {
+  const clean = (v: string | null | undefined) =>
+    v === undefined ? undefined : v?.trim() ? v.trim() : undefined;
+  const out: Partial<StayData> = {};
+  if (input.kind !== undefined) out.kind = input.kind;
+  if (input.hotelName !== undefined) out.hotelName = input.hotelName;
+  if (input.checkInDate !== undefined) out.checkInDate = input.checkInDate;
+  if (input.checkOutDate !== undefined) out.checkOutDate = input.checkOutDate;
+  if (input.checkInTime !== undefined) out.checkInTime = clean(input.checkInTime);
+  if (input.checkOutTime !== undefined) out.checkOutTime = clean(input.checkOutTime);
+  if (input.address !== undefined) out.address = clean(input.address);
+  if (input.notes !== undefined) out.notes = clean(input.notes);
+  if (input.mealPlan !== undefined) out.mealPlan = clean(input.mealPlan);
+  if (input.cruiseLine !== undefined) out.cruiseLine = clean(input.cruiseLine);
+  if (input.cabin !== undefined) out.cabin = clean(input.cabin);
+  if (input.deck !== undefined) out.deck = clean(input.deck);
+  if (input.embarkPort !== undefined) out.embarkPort = clean(input.embarkPort);
+  if (input.disembarkPort !== undefined) out.disembarkPort = clean(input.disembarkPort);
+  if (input.resortBrand !== undefined) out.resortBrand = clean(input.resortBrand);
+  return out;
+}
+
+async function sectionForDate(itineraryId: number, date: string) {
+  const sections = await db
+    .select()
+    .from(itinerarySections)
+    .where(eq(itinerarySections.itineraryId, itineraryId));
+  if (sections.length === 0) {
+    throw new MobileApiError(
+      422,
+      "no_sections",
+      "This trip isn't set up yet. Add its first section on desktop."
+    );
+  }
+  const sorted = [...sections].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  return (
+    sorted.find((s) => s.startDate && s.endDate && s.startDate <= date && date <= s.endDate) ??
+    sorted[sorted.length - 1]
+  );
+}
+
+export async function createStayComposite(
+  itineraryId: number,
+  input: StayInput
+): Promise<{ status: number; payload: unknown }> {
+  const itin = await db
+    .select()
+    .from(itineraries)
+    .where(eq(itineraries.id, itineraryId))
+    .limit(1);
+  if (!itin[0] || itin[0].deletedAt) {
+    throw new MobileApiError(404, "itinerary_not_found", "This trip could not be found.");
+  }
+  const section = await sectionForDate(itineraryId, input.checkInDate);
+  const data = toStayData(input) as StayData;
+  const [stay] = await createStay(section.id, data);
+  return { status: 201, payload: { stay } };
+}
+
+export async function updateStayComposite(
+  itineraryId: number,
+  stayId: number,
+  input: Partial<StayInput>
+): Promise<{ status: number; payload: unknown }> {
+  const rows = await db
+    .select()
+    .from(itineraryStays)
+    .where(eq(itineraryStays.id, stayId))
+    .limit(1);
+  const stay = rows[0];
+  if (!stay) {
+    throw new MobileApiError(404, "stay_not_found", "That stay could not be found.");
+  }
+  const section = await db
+    .select()
+    .from(itinerarySections)
+    .where(eq(itinerarySections.id, stay.sectionId))
+    .limit(1);
+  if (!section[0] || section[0].itineraryId !== itineraryId) {
+    throw new MobileApiError(404, "stay_not_found", "That stay could not be found.");
+  }
+  const patch = toStayData(input);
+  // A new check-in date can move the stay to another section.
+  if (input.checkInDate && input.checkInDate !== stay.checkInDate) {
+    const target = await sectionForDate(itineraryId, input.checkInDate);
+    (patch as Record<string, unknown>).sectionId = target.id;
+  }
+  const [updated] = await updateStay(stayId, patch as Partial<StayData>);
+  return { status: 200, payload: { stay: updated } };
+}
+
+export async function deleteStayComposite(
+  itineraryId: number,
+  stayId: number
+): Promise<{ status: number; payload: unknown }> {
+  const rows = await db
+    .select()
+    .from(itineraryStays)
+    .where(eq(itineraryStays.id, stayId))
+    .limit(1);
+  const stay = rows[0];
+  if (!stay) {
+    return { status: 200, payload: { deleted: false, tombstoneId: null } };
+  }
+  const section = await db
+    .select()
+    .from(itinerarySections)
+    .where(eq(itinerarySections.id, stay.sectionId))
+    .limit(1);
+  if (!section[0] || section[0].itineraryId !== itineraryId) {
+    throw new MobileApiError(404, "stay_not_found", "That stay could not be found.");
+  }
+  const expiresAt = new Date(
+    Date.now() + TOMBSTONE_TTL_DAYS * 24 * 3600 * 1000
+  ).toISOString();
+  const [tombstone] = await db
+    .insert(mobileUndoTombstones)
+    .values({
+      kind: "stay",
+      itineraryId,
+      label: stay.hotelName,
+      payloadJson: JSON.stringify({ stay }),
+      expiresAt,
+    })
+    .returning();
+  await deleteStay(stayId);
+  return { status: 200, payload: { deleted: true, tombstoneId: tombstone.id } };
+}
+
+export interface MobileCatalogs {
+  cruiseLines: { name: string; ships: string[] }[];
+  resortBrands: string[];
+  recentStays: string[];
+}
+
+export async function getMobileCatalogs(): Promise<MobileCatalogs> {
+  const recents = await db
+    .select({
+      hotelName: itineraryStays.hotelName,
+      n: sql<number>`COUNT(*)`,
+    })
+    .from(itineraryStays)
+    .groupBy(itineraryStays.hotelName)
+    .orderBy(sql`COUNT(*) DESC`)
+    .limit(8);
+  return {
+    cruiseLines: getCruiseLines(),
+    resortBrands: getResortBrands().map((b) => b.name),
+    recentStays: recents.map((r) => r.hotelName),
+  };
+}

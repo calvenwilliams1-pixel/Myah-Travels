@@ -8,6 +8,7 @@ import {
   itineraryDays,
   itinerarySections,
   itinerarySegments,
+  itineraryStays,
   itineraryTravelLegs,
   mobileUndoTombstones,
   portalDocuments,
@@ -579,6 +580,34 @@ export function undoTombstoneComposite(
     return {
       status: 200,
       payload: { restored: true, kind: "document", documentId },
+    };
+  }
+
+  if (tombstone.kind === "stay") {
+    const { stay } = JSON.parse(tombstone.payloadJson) as {
+      stay: typeof itineraryStays.$inferSelect;
+    };
+    const section = tx
+      .select()
+      .from(itinerarySections)
+      .where(eq(itinerarySections.id, stay.sectionId))
+      .get();
+    if (!section) {
+      throw new MobileApiError(409, "section_gone", "That part of the trip is gone, so the stay can't go back.");
+    }
+    const clash = tx
+      .select({ id: itineraryStays.id })
+      .from(itineraryStays)
+      .where(eq(itineraryStays.id, stay.id))
+      .get();
+    if (clash) {
+      throw new MobileApiError(409, "already_restored", "That stay is already back.");
+    }
+    tx.insert(itineraryStays).values(stay).run();
+    tx.delete(mobileUndoTombstones).where(eq(mobileUndoTombstones.id, tombstoneId)).run();
+    return {
+      status: 200,
+      payload: { restored: true, kind: "stay", stayId: stay.id },
     };
   }
 
