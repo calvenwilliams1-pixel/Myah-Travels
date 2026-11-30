@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { PenLine, Map, Luggage, Users, Eye } from "lucide-react";
+import { PenLine, Map, Luggage, Users, Eye, Home } from "lucide-react";
 import { newInquiryCount } from "@/lib/mobile-api/clients";
 import { IconBadge, type IconBadgeTone } from "@/components/ui/IconBadge";
 
@@ -25,6 +25,9 @@ const BUTTONS: {
   { href: "/m/portals", label: "Portals", blurb: "Client trips, links and documents", icon: Luggage, tone: "amber" },
   { href: "/m/people", label: "People", blurb: "Your clients and travellers", icon: Users, tone: "emerald" },
   { href: "/m/preview", label: "Preview", blurb: "See your site like a visitor", icon: Eye, tone: "stone" },
+  // Welcome editor (2026-11-30): site-wide editing hub. Quieter
+  // stone tone — the five daily jobs stay visually first.
+  { href: "/m/site", label: "Your site", blurb: "Your homepage welcome", icon: Home, tone: "stone" },
 ];
 
 export default async function MobileHomePage() {

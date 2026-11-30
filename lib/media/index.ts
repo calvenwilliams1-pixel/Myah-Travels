@@ -410,9 +410,24 @@ export async function listItineraryPhotos(opts: {
   limit?: number;
   cursor?: number | null;
   property?: string | null;
+  /**
+   * Hide photos referenced by client-trip content (segments,
+   * stays, portal wall items, library documents). The welcome
+   * picker uses this: the homepage photo becomes public, so a
+   * portal-private photo must never be offered.
+   */
+  excludeReferenced?: boolean;
 }): Promise<LibraryPhotoList> {
   const limit = Math.min(Math.max(1, opts.limit ?? 24), 48);
   const base = [eq(media.folder, PHOTO_FOLDER), isNull(media.deletedAt)];
+  if (opts.excludeReferenced) {
+    base.push(
+      sql`not exists (select 1 from itinerary_segments where image_path = ${media.filePath})`,
+      sql`not exists (select 1 from itinerary_stays where image_path = ${media.filePath})`,
+      sql`not exists (select 1 from portal_items where file_path = ${media.filePath} or file_path = '/api/uploads/' || ${media.filePath})`,
+      sql`not exists (select 1 from content_library where file_path = ${media.filePath} or file_path = '/api/uploads/' || ${media.filePath})`
+    );
+  }
 
   // Category counts across the whole library (for the chip row) +
   // total (for progressive disclosure).

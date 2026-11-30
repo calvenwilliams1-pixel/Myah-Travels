@@ -24,6 +24,9 @@ export async function GET(req: NextRequest) {
       limit: isNaN(limitRaw) ? 24 : limitRaw,
       cursor: cursor !== null && !isNaN(cursor) ? cursor : null,
       property: url.searchParams.get("property"),
+      // The welcome picker (?welcome=1) only offers photos that
+      // are safe to make public — never client-trip photos.
+      excludeReferenced: url.searchParams.get("welcome") === "1",
     });
     return mobileJson(result);
   } catch (err) {
