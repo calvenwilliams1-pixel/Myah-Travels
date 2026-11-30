@@ -434,6 +434,9 @@ export async function updatePost(
     .set({
       ...data,
       updatedAt: new Date().toISOString(),
+      // Every writer bumps the optimistic-concurrency counter so the
+      // phone editor's expectedRevision check sees desktop saves.
+      revision: sql`${posts.revision} + 1`,
     })
     .where(eq(posts.id, id))
     .returning();
@@ -443,7 +446,10 @@ export async function updatePost(
 
 export async function softDeletePost(id: number) {
   return db.update(posts)
-    .set({ deletedAt: new Date().toISOString() })
+    .set({
+      deletedAt: new Date().toISOString(),
+      revision: sql`${posts.revision} + 1`,
+    })
     .where(eq(posts.id, id));
 }
 

@@ -4,6 +4,7 @@ export { activityLog } from "./activity-log";
 export { categories } from "./categories";
 export { tags } from "./tags";
 export { posts } from "./posts";
+export { postVersions } from "./post-versions";
 export { guides } from "./guides";
 export { reviews } from "./reviews";
 export { videos } from "./videos";

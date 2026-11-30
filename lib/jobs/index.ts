@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { emailQueue, portalMagicLinks, portalSessions, posts, guides, reviews, clients, media, portalMembers, portalNotices, portalDocuments, portalFaqs } from "@/drizzle/schema";
-import { eq, and, isNull, isNotNull, lte, or } from "drizzle-orm";
+import { eq, and, isNull, isNotNull, lte, or, sql } from "drizzle-orm";
 import { processEmailQueue } from "@/lib/email";
 
 export async function runEmailProcessor(batchSize = 50) {
@@ -143,7 +143,7 @@ export async function publishScheduledPosts() {
 
   return db.transaction(async (tx) => {
     const postResult = await tx.update(posts)
-      .set({ status: "published", publishedAt: now })
+      .set({ status: "published", publishedAt: now, revision: sql`${posts.revision} + 1` })
       .where(and(
         eq(posts.status, "scheduled"),
         isNull(posts.deletedAt),

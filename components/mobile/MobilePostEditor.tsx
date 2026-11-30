@@ -1,0 +1,1069 @@
+"use client";
+
+// Phone post editor (/m/posts/[id], migration 0042).
+//
+// Same TipTap extension set as desktop (buildExtensions) with a slim
+// keyboard-docked toolbar. Drafts autosave; published posts save
+// explicitly so half-typed text never goes live. Every change is
+// backed up to localStorage first (lib/drafts) so a dead connection
+// or a killed tab loses nothing. Conflicts (409) resolve with one
+// tap — keep mine / use the computer version — never a merge UI.
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEditor, EditorContent } from "@tiptap/react";
+import { buildExtensions } from "@/lib/editor/extensions";
+import { writeDraft, readDraft, clearDraft } from "@/lib/drafts";
+import { downscaleImageFile } from "@/lib/client/downscale-image";
+import PhotoField from "@/components/shared/PhotoField";
+import PhotoLibraryPicker from "@/components/shared/PhotoLibraryPicker";
+import { photoUrl, photoVariantPath } from "@/lib/itinerary-photos-shared";
+import type { MobilePostDetail } from "@/lib/mobile-api/posts";
+import type { TipTapDoc } from "@/lib/posts/mobile-content";
+
+type SaveState = "saved" | "saving" | "phone" | "review" | "dirty";
+
+interface LocalDraft {
+  title: string;
+  doc: TipTapDoc | null;
+  featuredPath: string | null;
+  baseRevision: number;
+  updatedAt: number;
+}
+
+const PILL: Record<SaveState, string> = {
+  saving: "Saving…",
+  saved: "Saved",
+  phone: "Saved on this phone, will sync",
+  review: "Needs review",
+  dirty: "Not saved yet",
+};
+
+function fmtDate(iso: string | null): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString("en-CA", {
+    month: "short",
+    day: "numeric",
+    timeZone: "America/Toronto",
+  });
+}
+
+export default function MobilePostEditor({
+  initial,
+  readOnlyContent,
+}: {
+  initial: MobilePostDetail;
+  readOnlyContent?: React.ReactNode;
+}) {
+  const router = useRouter();
+  const postId = initial.post.id;
+  const editable = initial.editable;
+  const draftKey = `post-draft:${postId}`;
+
+  const [title, setTitle] = useState(initial.post.title);
+  const [featuredPath, setFeaturedPath] = useState<string | null>(
+    initial.featuredPath
+  );
+  const [status, setStatus] = useState(initial.post.status);
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [conflict, setConflict] = useState<{ currentRevision: number } | null>(
+    null
+  );
+  const [restorePrompt, setRestorePrompt] = useState<LocalDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [imageSheetOpen, setImageSheetOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [kbOffset, setKbOffset] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const revisionRef = useRef(initial.post.revision);
+  const titleRef = useRef(title);
+  const featuredRef = useRef(featuredPath);
+  const statusRef = useRef(status);
+  const lastHashRef = useRef<string>("");
+  const lastKeyRef = useRef<{ hash: string; key: string } | null>(null);
+  const inFlightRef = useRef(false);
+  const queuedRef = useRef(false);
+  const composingRef = useRef(false);
+  const conflictRef = useRef(false);
+  const resolveNextRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const localTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  titleRef.current = title;
+  featuredRef.current = featuredPath;
+  statusRef.current = status;
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    extensions: buildExtensions({
+      forEditor: true,
+      placeholder: "Start writing…",
+    }),
+    content: editable ? (initial.doc as any) : "",
+    editable,
+    editorProps: {
+      attributes: {
+        class:
+          "prose prose-sm max-w-none min-h-[300px] px-3 py-3 focus:outline-none",
+      },
+    },
+    onUpdate: () => {
+      markDirty();
+    },
+  });
+
+  // ------------------------------------------------------------------
+  // Save engine
+  // ------------------------------------------------------------------
+
+  const currentPayload = useCallback(() => {
+    return {
+      title: titleRef.current,
+      doc: editable && editor ? (editor.getJSON() as TipTapDoc) : undefined,
+      featuredImage: featuredRef.current,
+    };
+  }, [editable, editor]);
+
+  const writeLocal = useCallback(() => {
+    const payload = currentPayload();
+    const local: LocalDraft = {
+      title: payload.title,
+      doc: payload.doc ?? null,
+      featuredPath: payload.featuredImage,
+      baseRevision: revisionRef.current,
+      updatedAt: Date.now(),
+    };
+    writeDraft(draftKey, local);
+  }, [currentPayload, draftKey]);
+
+  const doSave = useCallback(
+    async (opts: { keepalive?: boolean } = {}): Promise<boolean> => {
+      if (!mountedRef.current) return false;
+      if (conflictRef.current) return false;
+      if (composingRef.current) {
+        queuedRef.current = true;
+        return false;
+      }
+      if (inFlightRef.current) {
+        queuedRef.current = true;
+        return false;
+      }
+      const payload = currentPayload();
+      const hash = JSON.stringify(payload);
+      if (hash === lastHashRef.current) {
+        setSaveState("saved");
+        return true;
+      }
+      // Reuse the idempotency key only for an exact retry.
+      const key =
+        lastKeyRef.current?.hash === hash
+          ? lastKeyRef.current.key
+          : crypto.randomUUID();
+      lastKeyRef.current = { hash, key };
+
+      inFlightRef.current = true;
+      setSaveState("saving");
+      try {
+        const res = await fetch(`/api/m/posts/${postId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": key,
+          },
+          body: JSON.stringify({
+            expectedRevision: revisionRef.current,
+            ...payload,
+            ...(resolveNextRef.current ? { resolveConflict: true } : {}),
+          }),
+          keepalive: opts.keepalive ?? false,
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.revision) {
+          revisionRef.current = data.revision;
+          lastHashRef.current = hash;
+          resolveNextRef.current = false;
+          clearDraft(draftKey);
+          if (mountedRef.current) setSaveState("saved");
+          return true;
+        }
+        if (res.status === 409 && data?.error?.code === "stale_edit") {
+          conflictRef.current = true;
+          if (mountedRef.current) {
+            setConflict({
+              currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+            });
+            setSaveState("review");
+          }
+          return false;
+        }
+        if (res.status === 401) {
+          if (mountedRef.current) {
+            setError("Your session timed out. Sign in to finish saving.");
+            setSaveState("phone");
+          }
+          return false;
+        }
+        if (mountedRef.current) {
+          setSaveState("phone");
+          if (data?.error?.message) setError(data.error.message);
+        }
+        return false;
+      } catch {
+        if (mountedRef.current) setSaveState("phone");
+        return false;
+      } finally {
+        inFlightRef.current = false;
+        if (queuedRef.current && mountedRef.current && !conflictRef.current) {
+          queuedRef.current = false;
+          void doSave();
+        }
+      }
+    },
+    [currentPayload, draftKey, postId]
+  );
+
+  const markDirty = useCallback(() => {
+    if (localTimerRef.current) clearTimeout(localTimerRef.current);
+    localTimerRef.current = setTimeout(writeLocal, 300);
+    if (statusRef.current === "published") {
+      setSaveState((s) => (s === "review" ? s : "dirty"));
+      return;
+    }
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => void doSave(), 2000);
+  }, [doSave, writeLocal]);
+
+  // Keep the latest markDirty reachable from the editor's onUpdate
+  // (created before markDirty existed).
+  const markDirtyRef = useRef(markDirty);
+  markDirtyRef.current = markDirty;
+
+  // ------------------------------------------------------------------
+  // Mount: local-draft restore + conflict-loser pruning
+  // ------------------------------------------------------------------
+
+  useEffect(() => {
+    mountedRef.current = true;
+    // Prune conflict losers older than 30 days.
+    try {
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const prefix = `myahtravels:draft:post-draft:${postId}:conflict:`;
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const ts = Number(k.slice(prefix.length));
+        if (Number.isFinite(ts) && ts < cutoff) localStorage.removeItem(k);
+      }
+    } catch {
+      // storage unavailable — nothing to prune
+    }
+
+    const local = readDraft<LocalDraft>(draftKey);
+    if (local && local.updatedAt) {
+      if (local.baseRevision === initial.post.revision) {
+        // Unsynced edits from this phone on top of the current server
+        // state — restore silently and let autosave sync them.
+        setTitle(local.title);
+        setFeaturedPath(local.featuredPath);
+        if (editable && local.doc && editor) {
+          editor.commands.setContent(local.doc as any);
+        }
+        setTimeout(() => markDirtyRef.current(), 0);
+      } else {
+        setRestorePrompt(local);
+      }
+    }
+
+    const onVis = () => {
+      if (document.visibilityState === "hidden") {
+        writeLocal();
+        if (statusRef.current !== "published") {
+          void doSave({ keepalive: true });
+        }
+      } else if (statusRef.current !== "published") {
+        void doSave();
+      }
+    };
+    const onHide = () => {
+      writeLocal();
+      if (statusRef.current !== "published") void doSave({ keepalive: true });
+    };
+    const onOnline = () => {
+      if (statusRef.current !== "published") void doSave();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("online", onOnline);
+    return () => {
+      mountedRef.current = false;
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("online", onOnline);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (localTimerRef.current) clearTimeout(localTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
+
+  // IME composition: never autosave mid-composition (Gboard).
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const start = () => {
+      composingRef.current = true;
+    };
+    const end = () => {
+      composingRef.current = false;
+      if (queuedRef.current) {
+        queuedRef.current = false;
+        void doSave();
+      }
+    };
+    dom.addEventListener("compositionstart", start);
+    dom.addEventListener("compositionend", end);
+    return () => {
+      dom.removeEventListener("compositionstart", start);
+      dom.removeEventListener("compositionend", end);
+    };
+  }, [editor, doSave]);
+
+  // Keyboard-docked toolbar offset via visualViewport.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const offset = Math.max(
+        0,
+        window.innerHeight - vv.height - vv.offsetTop
+      );
+      setKbOffset(offset);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  // Keep the caret clear of the docked toolbar.
+  useEffect(() => {
+    const prev = document.documentElement.style.scrollPaddingBottom;
+    document.documentElement.style.scrollPaddingBottom = "150px";
+    return () => {
+      document.documentElement.style.scrollPaddingBottom = prev;
+    };
+  }, []);
+
+  // ------------------------------------------------------------------
+  // Conflict + restore resolution
+  // ------------------------------------------------------------------
+
+  function keepMine() {
+    if (!conflict) return;
+    revisionRef.current = conflict.currentRevision;
+    resolveNextRef.current = true;
+    conflictRef.current = false;
+    setConflict(null);
+    setSaveState("saving");
+    void doSave();
+  }
+
+  async function useComputerVersion() {
+    // Keep the losing phone version for 30 days, just in case.
+    writeDraft(`post-draft:${postId}:conflict:${Date.now()}`, {
+      title: titleRef.current,
+      doc: editable && editor ? (editor.getJSON() as TipTapDoc) : null,
+      featuredPath: featuredRef.current,
+      baseRevision: revisionRef.current,
+      updatedAt: Date.now(),
+    } satisfies LocalDraft);
+    try {
+      const res = await fetch(`/api/m/posts/${postId}`);
+      const data = (await res.json().catch(() => null)) as MobilePostDetail | null;
+      if (res.ok && data) {
+        revisionRef.current = data.post.revision;
+        setTitle(data.post.title);
+        setFeaturedPath(data.featuredPath);
+        setStatus(data.post.status);
+        if (editable && data.doc && editor) {
+          editor.commands.setContent(data.doc as any);
+        }
+        lastHashRef.current = JSON.stringify(currentPayload());
+        clearDraft(draftKey);
+        conflictRef.current = false;
+        setConflict(null);
+        setSaveState("saved");
+      }
+    } catch {
+      setError("Couldn't load the latest version. Check your connection.");
+    }
+  }
+
+  function restoreLocal() {
+    if (!restorePrompt) return;
+    setTitle(restorePrompt.title);
+    setFeaturedPath(restorePrompt.featuredPath);
+    if (editable && restorePrompt.doc && editor) {
+      editor.commands.setContent(restorePrompt.doc as any);
+    }
+    resolveNextRef.current = true;
+    setRestorePrompt(null);
+    markDirty();
+  }
+
+  function discardLocal() {
+    clearDraft(draftKey);
+    setRestorePrompt(null);
+  }
+
+  // ------------------------------------------------------------------
+  // Publish / unpublish / delete / restore
+  // ------------------------------------------------------------------
+
+  async function postAction(
+    path: string,
+    body: Record<string, unknown>
+  ): Promise<{ ok: boolean; status: number; data: any }> {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async function publish() {
+    setPublishOpen(false);
+    setBusyAction(true);
+    setError(null);
+    try {
+      // Flush pending edits first so Publish acts on the latest text.
+      if (statusRef.current !== "published") {
+        const saved = await doSave();
+        if (!saved && conflictRef.current) return;
+      }
+      const { ok, status: code, data } = await postAction(
+        `/api/m/posts/${postId}/publish`,
+        { expectedRevision: revisionRef.current }
+      );
+      if (ok && data?.revision) {
+        revisionRef.current = data.revision;
+        setStatus("published");
+        setSaveState("saved");
+        return;
+      }
+      if (code === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+        return;
+      }
+      setError(data?.error?.message ?? "That post could not be published.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function unpublish() {
+    setBusyAction(true);
+    setError(null);
+    try {
+      const { ok, status: code, data } = await postAction(
+        `/api/m/posts/${postId}/unpublish`,
+        { expectedRevision: revisionRef.current }
+      );
+      if (ok && data?.revision) {
+        revisionRef.current = data.revision;
+        setStatus("draft");
+        setSaveState("saved");
+        return;
+      }
+      if (code === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+        return;
+      }
+      setError(data?.error?.message ?? "That post could not be unpublished.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function deletePost() {
+    setDeleteOpen(false);
+    setBusyAction(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/m/posts/${postId}`, {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({ expectedRevision: revisionRef.current }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.deleted) {
+        revisionRef.current = data.revision;
+        clearDraft(draftKey);
+        setDeleted(true);
+        return;
+      }
+      if (res.status === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+        return;
+      }
+      setError(data?.error?.message ?? "That post could not be deleted.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function undoDelete() {
+    setBusyAction(true);
+    try {
+      const { ok, data } = await postAction(`/api/m/posts/${postId}/restore`, {});
+      if (ok && data?.restored) {
+        revisionRef.current = data.revision;
+        setDeleted(false);
+        setSaveState("saved");
+      }
+    } catch {
+      setError("Couldn't undo. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Link + image insertion
+  // ------------------------------------------------------------------
+
+  function applyLink() {
+    if (!editor) return;
+    const raw = linkUrl.trim();
+    if (!raw) return;
+    const href = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    const { from, to } = editor.state.selection;
+    if (from === to) {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "text",
+          text: href,
+          marks: [{ type: "link", attrs: { href } }],
+        })
+        .run();
+    } else {
+      editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+    }
+    setLinkOpen(false);
+    setLinkUrl("");
+  }
+
+  function insertImage(path: string, alt: string | null) {
+    if (!editor) return;
+    const src = photoUrl(photoVariantPath(path));
+    editor.chain().focus().setImage({ src, alt: alt ?? "" }).run();
+    setImageSheetOpen(false);
+    setPickerOpen(false);
+  }
+
+  async function uploadAndInsert(file: File) {
+    setBusyAction(true);
+    setError(null);
+    try {
+      const prepared = await downscaleImageFile(file);
+      const form = new FormData();
+      form.append("file", prepared);
+      form.append("kind", "segment:other");
+      const res = await fetch("/api/m/itinerary-photos", {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: form,
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.path) {
+        setError(data?.error?.message ?? "That photo could not be saved.");
+        return;
+      }
+      insertImage(data.path as string, null);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Render
+  // ------------------------------------------------------------------
+
+  if (deleted) {
+    return (
+      <div className="text-center py-10">
+        <p className="text-gray-700 mb-4">“{title}” was deleted.</p>
+        <div className="flex gap-3 justify-center">
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => void undoDelete()}
+            className="rounded-lg bg-primary text-white font-medium px-5 py-3 disabled:opacity-50"
+          >
+            Undo
+          </button>
+          <Link
+            href="/m/posts"
+            className="rounded-lg border border-gray-300 bg-white font-medium px-5 py-3 text-gray-700"
+          >
+            Back to posts
+          </Link>
+        </div>
+        {error && <p className="text-red-600 text-sm mt-4">{error}</p>}
+      </div>
+    );
+  }
+
+  const isPublished = status === "published";
+  const isScheduled = status === "scheduled";
+  const toolbarBottom = kbOffset > 0 ? kbOffset : 64;
+
+  const toolBtn = (
+    label: React.ReactNode,
+    active: boolean,
+    onClick: () => void,
+    ariaLabel: string
+  ) => (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      aria-pressed={active}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className={`shrink-0 min-w-[44px] h-11 px-2 flex items-center justify-center rounded-md text-sm font-medium ${
+        active ? "bg-primary text-white" : "text-gray-700"
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="pb-24">
+      <div className="flex items-center justify-between mb-3">
+        <Link href="/m/posts" className="text-sm text-primary hover:underline">
+          ← Posts
+        </Link>
+        <span
+          className={`text-xs font-medium rounded-full px-2.5 py-1 ${
+            saveState === "review"
+              ? "bg-amber-100 text-amber-800"
+              : saveState === "phone"
+                ? "bg-amber-50 text-amber-700"
+                : "bg-gray-100 text-gray-600"
+          }`}
+          role="status"
+        >
+          {PILL[saveState]}
+        </span>
+        <Link
+          href={`/m/posts/${postId}/preview`}
+          className="text-sm text-primary hover:underline"
+        >
+          Preview
+        </Link>
+      </div>
+
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 mb-3 text-sm">
+          {error}
+        </div>
+      )}
+
+      {restorePrompt && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3 text-sm text-amber-900">
+          <p className="mb-2">Unsaved changes from this phone — restore them?</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={restoreLocal}
+              className="rounded-lg bg-primary text-white font-medium px-4 py-2"
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              onClick={discardLocal}
+              className="rounded-lg border border-gray-300 bg-white font-medium px-4 py-2 text-gray-700"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
+      {conflict && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3 text-sm text-amber-900">
+          <p className="mb-2">This post was updated on another device.</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={keepMine}
+              className="rounded-lg bg-primary text-white font-medium px-4 py-2"
+            >
+              Keep my phone version
+            </button>
+            <button
+              type="button"
+              onClick={() => void useComputerVersion()}
+              className="rounded-lg border border-gray-300 bg-white font-medium px-4 py-2 text-gray-700"
+            >
+              Use the computer version
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isScheduled && (
+        <p className="inline-block mb-3 text-xs font-medium bg-amber-100 text-amber-800 rounded-full px-2.5 py-1">
+          Scheduled for {fmtDate(initial.post.scheduledAt)} — manage on desktop
+        </p>
+      )}
+
+      <input
+        type="text"
+        value={title}
+        onChange={(e) => {
+          setTitle(e.target.value);
+          markDirty();
+        }}
+        placeholder="Post title"
+        maxLength={200}
+        aria-label="Post title"
+        className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-lg font-semibold mb-3 bg-white"
+      />
+
+      <div className="mb-3">
+        <PhotoField
+          value={featuredPath}
+          onChange={(path) => {
+            setFeaturedPath(path);
+            markDirty();
+          }}
+          uploadUrl="/api/m/itinerary-photos"
+          uploadHeaders={{ "Idempotency-Key": crypto.randomUUID() }}
+          uploadKind="segment:other"
+          libraryUrl="/api/m/media"
+          pickerVariant="mobile"
+          label="Cover photo"
+        />
+      </div>
+
+      {editable ? (
+        <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+          {editor ? (
+            <EditorContent editor={editor} />
+          ) : (
+            <div className="h-[300px] bg-gray-50 animate-pulse" />
+          )}
+        </div>
+      ) : (
+        <div>
+          <p className="text-sm text-gray-600 bg-gray-100 border border-gray-200 rounded-lg p-3 mb-3">
+            This post uses desktop layout. You can change the title and
+            cover photo here — open it on the computer to edit the words.
+          </p>
+          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+            {readOnlyContent}
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2 mt-4">
+        {isPublished && saveState === "dirty" && (
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => void doSave()}
+            className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+          >
+            Save changes
+          </button>
+        )}
+        {!isPublished && !isScheduled && (
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => setPublishOpen(true)}
+            className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+          >
+            Publish
+          </button>
+        )}
+        {isPublished && (
+          <>
+            <a
+              href={`/blog/${initial.post.slug}`}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full text-center rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+            >
+              View on site
+            </a>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void unpublish()}
+              className="w-full rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700 disabled:opacity-50"
+            >
+              Unpublish
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          disabled={busyAction}
+          onClick={() => setDeleteOpen(true)}
+          className="w-full rounded-lg border border-red-200 bg-white font-medium py-3 text-red-600 disabled:opacity-50"
+        >
+          Delete post
+        </button>
+      </div>
+
+      {/* Keyboard-docked toolbar */}
+      {editable && editor && (
+        <div
+          className="fixed inset-x-0 z-50 bg-white border-t border-gray-200"
+          style={{ bottom: toolbarBottom }}
+        >
+          <div className="max-w-2xl mx-auto flex items-center gap-1 px-2 py-1 overflow-x-auto">
+            {toolBtn("H2", editor.isActive("heading", { level: 2 }), () =>
+              editor.chain().focus().toggleHeading({ level: 2 }).run(), "Heading 2")}
+            {toolBtn("H3", editor.isActive("heading", { level: 3 }), () =>
+              editor.chain().focus().toggleHeading({ level: 3 }).run(), "Heading 3")}
+            {toolBtn(<span className="font-bold">B</span>, editor.isActive("bold"), () =>
+              editor.chain().focus().toggleBold().run(), "Bold")}
+            {toolBtn(<span className="italic">I</span>, editor.isActive("italic"), () =>
+              editor.chain().focus().toggleItalic().run(), "Italic")}
+            {toolBtn(
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M13.2 10.8a4 4 0 0 0 5.6 0l3-3a4 4 0 1 0-5.6-5.6l-1.7 1.7M10.8 13.2a4 4 0 0 0-5.6 0l-3 3a4 4 0 1 0 5.6 5.6l1.7-1.7" /></svg>,
+              editor.isActive("link"),
+              () => setLinkOpen(true),
+              "Add link"
+            )}
+            {toolBtn(
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5" aria-hidden="true"><path strokeLinecap="round" d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" fill="currentColor" /><circle cx="4.5" cy="12" r="1" fill="currentColor" /><circle cx="4.5" cy="18" r="1" fill="currentColor" /></svg>,
+              editor.isActive("bulletList"),
+              () => editor.chain().focus().toggleBulletList().run(),
+              "Bullet list"
+            )}
+            {toolBtn(
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5" aria-hidden="true"><path strokeLinecap="round" d="M10 6h11M10 12h11M10 18h11" /><path strokeLinecap="round" strokeLinejoin="round" d="M4 4h1v4M4 10h2l-2 2h2M6 16H4l2 2-2 2h2" /></svg>,
+              editor.isActive("orderedList"),
+              () => editor.chain().focus().toggleOrderedList().run(),
+              "Numbered list"
+            )}
+            {toolBtn(
+              <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true"><path d="M10 7H6a3 3 0 0 0-3 3v7h7v-7H6.5A2.5 2.5 0 0 1 9 7.5V7h1Zm11 0h-4a3 3 0 0 0-3 3v7h7v-7h-3.5A2.5 2.5 0 0 1 20 7.5V7h1Z" /></svg>,
+              editor.isActive("blockquote"),
+              () => editor.chain().focus().toggleBlockquote().run(),
+              "Quote"
+            )}
+            {toolBtn(
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="8.5" cy="10" r="1.5" /><path strokeLinecap="round" strokeLinejoin="round" d="m5 19 5.5-5.5 3 3L17 13l2 2" /></svg>,
+              false,
+              () => setImageSheetOpen(true),
+              "Add photo"
+            )}
+            {toolBtn(
+              <span className="block w-5 border-t-2 border-current" aria-hidden="true" />,
+              false,
+              () => editor.chain().focus().setDivider().run(),
+              "Divider line"
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Link sheet */}
+      {linkOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Add link">
+          <div className="bg-white w-full rounded-t-2xl p-4 pb-8">
+            <p className="font-semibold mb-3">Add a link</p>
+            <input
+              type="url"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") applyLink();
+              }}
+              placeholder="example.com/page"
+              autoFocus
+              className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base mb-3"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={applyLink}
+                disabled={!linkUrl.trim()}
+                className="flex-1 rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+              >
+                Add link
+              </button>
+              <button
+                type="button"
+                onClick={() => setLinkOpen(false)}
+                className="flex-1 rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Image insert sheet */}
+      {imageSheetOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Add photo">
+          <div className="bg-white w-full rounded-t-2xl p-4 pb-8">
+            <p className="font-semibold mb-3">Add a photo</p>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void uploadAndInsert(f);
+              }}
+            />
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+              >
+                {busyAction ? "Uploading…" : "Upload a photo"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setImageSheetOpen(false);
+                  setPickerOpen(true);
+                }}
+                className="w-full rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+              >
+                Choose saved photo
+              </button>
+              <button
+                type="button"
+                onClick={() => setImageSheetOpen(false)}
+                className="w-full rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <PhotoLibraryPicker
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onPick={insertImage}
+        listUrl="/api/m/media"
+        variant="mobile"
+      />
+
+      {/* Publish confirm */}
+      {publishOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Publish post">
+          <div className="bg-white w-full rounded-t-2xl p-4 pb-8">
+            <p className="font-semibold mb-2">Publish “{title}” to your site?</p>
+            <p className="text-sm text-gray-500 mb-4">
+              Anyone visiting MyCalTravels will be able to read it.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => void publish()}
+                className="flex-1 rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+              >
+                Publish
+              </button>
+              <button
+                type="button"
+                onClick={() => setPublishOpen(false)}
+                className="flex-1 rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+              >
+                Not yet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete confirm */}
+      {deleteOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Delete post">
+          <div className="bg-white w-full rounded-t-2xl p-4 pb-8">
+            <p className="font-semibold mb-2">Delete “{title}”?</p>
+            <p className="text-sm text-gray-500 mb-4">
+              You can undo right after if you change your mind.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => void deletePost()}
+                className="flex-1 rounded-lg bg-red-600 text-white font-medium py-3 disabled:opacity-50"
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(false)}
+                className="flex-1 rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+              >
+                Keep it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

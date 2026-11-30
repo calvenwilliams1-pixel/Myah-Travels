@@ -24,11 +24,15 @@ export const posts = sqliteTable(
     isHighlighted: integer("is_highlighted", { mode: "boolean" }).default(false),
     pinnedAt: text("pinned_at"),
     mode: text("mode", { enum: ["story", "design"] }).default("story"),
+    // Optimistic-concurrency counter (migration 0042). Bumped by every
+    // writer: /api/m/posts, desktop updatePost, scheduled-post job.
+    revision: integer("revision").notNull().default(1),
   },
   (table) => ({
     idxPostsStatus: index("idx_posts_status").on(table.status),
     idxPostsPublishedAt: index("idx_posts_published_at").on(table.publishedAt),
     idxPostsDeletedAt: index("idx_posts_deleted_at").on(table.deletedAt),
     idxPostsStatusDeletedAt: index("idx_posts_status_deleted_at").on(table.status, table.deletedAt),
+    idxPostsStatusUpdated: index("idx_posts_status_updated").on(table.status, table.updatedAt),
   })
 );

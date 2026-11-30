@@ -11,6 +11,9 @@ export const viewport = {
   themeColor: "#374151",
   width: "device-width",
   initialScale: 1,
+  // Shrink the layout viewport when the keyboard opens so the post
+  // editor's docked toolbar sits above the keyboard (Chrome 108+).
+  interactiveWidget: "resizes-content" as const,
 };
 
 export const metadata = {
