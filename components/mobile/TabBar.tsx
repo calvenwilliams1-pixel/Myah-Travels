@@ -2,7 +2,7 @@
 
 import React from "react";
 import { usePathname } from "next/navigation";
-import { House, PenLine, Map, Trophy } from "lucide-react";
+import { House, PenLine, Map, Luggage } from "lucide-react";
 import { TabBarItem } from "@/components/ui/TabBarItem";
 
 /*
@@ -15,7 +15,7 @@ const TABS = [
   { href: "/m", label: "Home", exact: true, icon: House },
   { href: "/m/posts", label: "Posts", exact: false, icon: PenLine },
   { href: "/m/trips", label: "Trips", exact: false, icon: Map },
-  { href: "/m/portals", label: "Portals", exact: false, icon: Trophy },
+  { href: "/m/portals", label: "Portals", exact: false, icon: Luggage },
 ];
 
 export default function TabBar() {

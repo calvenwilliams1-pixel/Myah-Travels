@@ -149,7 +149,7 @@ export default function PhotoField({
 
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+      <label className="block text-sm font-medium text-ui-text mb-1">{label}</label>
       <input
         ref={inputRef}
         type="file"
@@ -167,7 +167,7 @@ export default function PhotoField({
             src={photoUrl(value)}
             alt=""
             onError={() => setThumbBroken(true)}
-            className="h-14 w-20 rounded-md object-cover border border-gray-200"
+            className="h-14 w-20 rounded-ui-sm object-cover border border-ui-border"
           />
           <div className="flex gap-3 flex-wrap">
             <button
@@ -192,7 +192,7 @@ export default function PhotoField({
               type="button"
               disabled={busy}
               onClick={() => onChange(null)}
-              className="text-sm text-red-500 hover:underline disabled:opacity-50"
+              className="text-sm text-danger hover:underline disabled:opacity-50"
             >
               Remove
             </button>
@@ -204,7 +204,7 @@ export default function PhotoField({
             type="button"
             disabled={busy}
             onClick={() => inputRef.current?.click()}
-            className="flex-1 py-2 text-sm border border-dashed border-gray-300 rounded-lg text-gray-600 hover:border-primary hover:text-primary disabled:opacity-50"
+            className="flex-1 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50"
           >
             {busy ? "Uploading…" : "📷 Add photo"}
           </button>
@@ -213,7 +213,7 @@ export default function PhotoField({
               type="button"
               disabled={busy}
               onClick={() => setPickerOpen(true)}
-              className="flex-1 py-2 text-sm border border-dashed border-gray-300 rounded-lg text-gray-600 hover:border-primary hover:text-primary disabled:opacity-50"
+              className="flex-1 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50"
             >
               Choose saved photo
             </button>
@@ -221,7 +221,7 @@ export default function PhotoField({
         </div>
       )}
       {error && (
-        <p className="text-red-600 text-sm mt-1">
+        <p className="text-danger text-sm mt-1">
           {error}{" "}
           {failedFile && (
             <button

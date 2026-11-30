@@ -5,7 +5,9 @@
 // cap (desktop data) are shown in full, never truncated.
 
 import React from "react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { BLOCK_LIMITS } from "@/lib/blocks/limits";
+import { Icon } from "@/components/ui/Icon";
 
 interface Fact {
   label: string;
@@ -42,7 +44,7 @@ export default function QuickFactsForm({
   return (
     <div className="space-y-3">
       {facts.length === 0 && (
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-ui-muted">
           No facts yet — add things like Best time, Getting there, or
           Cost.
         </p>
@@ -57,7 +59,7 @@ export default function QuickFactsForm({
               placeholder="Label (e.g., Best time)"
               maxLength={BLOCK_LIMITS.quickFacts.label}
               aria-label={`Fact ${i + 1} label`}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base"
+              className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
             />
             <input
               type="text"
@@ -66,7 +68,7 @@ export default function QuickFactsForm({
               placeholder="Value (e.g., April)"
               maxLength={BLOCK_LIMITS.quickFacts.value}
               aria-label={`Fact ${i + 1} value`}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base"
+              className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
           <div className="flex flex-col shrink-0">
@@ -75,26 +77,26 @@ export default function QuickFactsForm({
               onClick={() => move(i, -1)}
               disabled={i === 0}
               aria-label={`Move fact ${i + 1} up`}
-              className="min-w-[40px] min-h-[32px] text-gray-500 disabled:opacity-30"
+              className="min-w-[44px] min-h-[36px] flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              ↑
+              <Icon icon={ChevronUp} size={18} />
             </button>
             <button
               type="button"
               onClick={() => move(i, 1)}
               disabled={i === facts.length - 1}
               aria-label={`Move fact ${i + 1} down`}
-              className="min-w-[40px] min-h-[32px] text-gray-500 disabled:opacity-30"
+              className="min-w-[44px] min-h-[36px] flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              ↓
+              <Icon icon={ChevronDown} size={18} />
             </button>
             <button
               type="button"
               onClick={() => set(facts.filter((_, j) => j !== i))}
               aria-label={`Remove fact ${i + 1}`}
-              className="min-w-[40px] min-h-[32px] text-red-500"
+              className="min-w-[44px] min-h-[36px] flex items-center justify-center text-danger rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              ✕
+              <Icon icon={X} size={18} />
             </button>
           </div>
         </div>
@@ -103,12 +105,12 @@ export default function QuickFactsForm({
         type="button"
         onClick={() => set([...facts, { label: "", value: "" }])}
         disabled={atCap}
-        className="rounded-lg border border-gray-300 bg-white font-medium px-4 py-2.5 text-sm text-gray-700 disabled:opacity-50"
+        className="rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2.5 font-sans text-sm text-ui-text disabled:opacity-50 min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         + Add a fact
       </button>
       {atCap && (
-        <p className="text-xs text-gray-400">
+        <p className="text-xs text-ui-subtle">
           Up to {BLOCK_LIMITS.quickFacts.uiRows} facts in the app.
         </p>
       )}

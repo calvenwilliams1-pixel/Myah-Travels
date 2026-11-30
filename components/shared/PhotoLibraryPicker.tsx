@@ -175,13 +175,13 @@ export default function PhotoLibraryPicker({
   const body = (
     <div className="flex flex-col min-h-0">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="font-semibold text-gray-900">Choose a saved photo</h3>
+        <h3 className="font-semibold text-ui-text">Choose a saved photo</h3>
         <div className="flex items-center gap-1">
           <button
             type="button"
             aria-label="Search saved photos"
             onClick={() => setSearchOpen((v) => !v)}
-            className="text-gray-500 text-lg leading-none px-2 py-1"
+            className="text-ui-muted text-lg leading-none px-2 py-1"
           >
             🔍
           </button>
@@ -189,7 +189,7 @@ export default function PhotoLibraryPicker({
             type="button"
             aria-label="Close"
             onClick={requestClose}
-            className="text-gray-500 text-xl leading-none px-2 py-1"
+            className="text-ui-muted text-xl leading-none px-2 py-1"
           >
             ✕
           </button>
@@ -203,7 +203,7 @@ export default function PhotoLibraryPicker({
           autoFocus
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search by hotel or place name"
-          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3 text-sm"
+          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 mb-3 text-sm"
         />
       )}
 
@@ -213,8 +213,8 @@ export default function PhotoLibraryPicker({
           onClick={() => chooseCategory("all")}
           className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium ${
             category === "all"
-              ? "bg-primary text-white border-primary"
-              : "bg-white text-gray-700 border-gray-300"
+              ? "bg-primary text-[var(--color-on-primary)] border-primary"
+              : "bg-surface text-ui-text border-ui-border-strong"
           }`}
         >
           All
@@ -226,8 +226,8 @@ export default function PhotoLibraryPicker({
             onClick={() => chooseCategory(c.slug)}
             className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium ${
               category === c.slug
-                ? "bg-primary text-white border-primary"
-                : "bg-white text-gray-700 border-gray-300"
+                ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                : "bg-surface text-ui-text border-ui-border-strong"
             }`}
           >
             {c.label}
@@ -236,18 +236,18 @@ export default function PhotoLibraryPicker({
       </div>
 
       <div className="overflow-y-auto min-h-0">
-        {error && <p className="text-red-600 text-sm mb-2">{error}</p>}
+        {error && <p className="text-danger text-sm mb-2">{error}</p>}
         {loading ? (
-          <p className="text-sm text-gray-500 py-8 text-center">Loading photos…</p>
+          <p className="text-sm text-ui-muted py-8 text-center">Loading photos…</p>
         ) : items.length === 0 && !showPropertyRow ? (
-          <p className="text-sm text-gray-500 py-8 text-center">
+          <p className="text-sm text-ui-muted py-8 text-center">
             {q ? "No photos match that search." : "No saved photos yet."}
           </p>
         ) : (
           <>
             {showPropertyRow && (
               <div className="mb-4">
-                <p className="text-sm font-medium text-gray-700 mb-2">
+                <p className="text-sm font-medium text-ui-text mb-2">
                   Used before for this property
                 </p>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
@@ -269,7 +269,7 @@ export default function PhotoLibraryPicker({
                 onClick={() =>
                   void fetchPage({ category, q, cursor: nextCursor }, true)
                 }
-                className="w-full mt-3 py-2 text-sm border border-gray-300 rounded-lg text-gray-600 hover:border-primary hover:text-primary disabled:opacity-50"
+                className="w-full mt-3 py-2 text-sm border border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50"
               >
                 {loadingMore ? "Loading…" : "Show more"}
               </button>
@@ -291,7 +291,7 @@ export default function PhotoLibraryPicker({
         onClick={requestClose}
       >
         <div
-          className="w-full max-w-2xl h-[85vh] rounded-t-2xl bg-white p-4 pb-6 shadow-xl flex flex-col"
+          className="w-full max-w-2xl h-[85vh] rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet flex flex-col"
           onClick={(e) => e.stopPropagation()}
         >
           {body}
@@ -330,10 +330,10 @@ function ThumbButton({
         alt={item.alt ?? ""}
         loading="lazy"
         decoding="async"
-        className="w-full aspect-square object-cover rounded-lg border border-gray-200 group-hover:border-primary"
+        className="w-full aspect-square object-cover rounded-ui border border-ui-border group-hover:border-primary"
       />
       {item.label && (
-        <span className="block text-xs text-gray-600 truncate mt-1">{item.label}</span>
+        <span className="block text-xs text-ui-muted truncate mt-1">{item.label}</span>
       )}
     </button>
   );

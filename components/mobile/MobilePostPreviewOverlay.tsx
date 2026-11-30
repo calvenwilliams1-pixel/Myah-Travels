@@ -44,11 +44,11 @@ export default function MobilePostPreviewOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="Post preview"
-      className="fixed inset-0 z-[70] bg-gray-50 flex flex-col overscroll-contain"
+      className="fixed inset-0 z-[70] bg-canvas flex flex-col overscroll-contain"
       style={{ height: "100dvh" }}
     >
       <div
-        className="shrink-0 bg-white border-b border-gray-200"
+        className="shrink-0 bg-surface border-b border-ui-border"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         <div className="max-w-2xl mx-auto px-3 h-14 flex items-center justify-between gap-2">
@@ -59,7 +59,7 @@ export default function MobilePostPreviewOverlay({
           >
             ← Back to editing
           </button>
-          <span className="text-xs font-medium rounded-full px-2.5 py-1 bg-gray-100 text-gray-600">
+          <span className="text-xs font-medium rounded-full px-2.5 py-1 bg-black/[0.05] text-ui-muted">
             {snapshot.pillText}
           </span>
         </div>

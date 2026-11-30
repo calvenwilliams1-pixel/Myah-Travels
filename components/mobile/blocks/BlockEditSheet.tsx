@@ -18,6 +18,7 @@ import type { BlockData } from "@/types/blocks";
 import { readDraft, writeDraft, clearDraft } from "@/lib/drafts";
 import { hashBlockData, canonicalBlockJson } from "@/lib/blocks/block-hash";
 import { isEditablePhoneBlockType } from "@/lib/blocks/limits";
+import { SheetHeader } from "@/components/ui/SheetHeader";
 import QuickFactsForm from "./QuickFactsForm";
 import ProsConsForm from "./ProsConsForm";
 import VerdictForm from "./VerdictForm";
@@ -234,39 +235,42 @@ export default function BlockEditSheet({
       role="dialog"
       aria-label={`Edit ${label}`}
     >
-      <div className="bg-white w-full h-[92dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-[560px] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
+      <div className="bg-surface w-full h-[92dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-[560px] rounded-t-2xl sm:rounded-2xl shadow-sheet flex flex-col overflow-hidden">
         {/* Sticky top header — Done stays reachable above the keyboard. */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-gray-200 shrink-0">
-          <button
-            type="button"
-            onClick={requestClose}
-            className="text-sm font-medium text-gray-700 min-h-[44px] px-2"
-          >
-            Cancel
-          </button>
-          <p className="font-semibold text-sm truncate">Edit {label}</p>
-          {editable ? (
+        <SheetHeader
+          className="shrink-0"
+          title={`Edit ${label}`}
+          leading={
             <button
               type="button"
-              onClick={handleDone}
-              disabled={busy}
-              className="text-sm font-semibold text-primary min-h-[44px] px-2 disabled:opacity-50"
+              onClick={requestClose}
+              className="font-sans text-sm font-medium text-ui-text min-h-[44px] px-2 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              Done
+              Cancel
             </button>
-          ) : (
-            <span className="min-w-[52px]" />
-          )}
-        </div>
+          }
+          trailing={
+            editable ? (
+              <button
+                type="button"
+                onClick={handleDone}
+                disabled={busy}
+                className="font-sans text-sm font-semibold text-[var(--color-primary-text)] min-h-[44px] px-2 rounded-ui-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Done
+              </button>
+            ) : undefined
+          }
+        />
 
         <div className="overflow-y-auto px-4 py-4 grow">
           {restoreNote && (
-            <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 mb-3">
+            <p className="text-sm text-ui-muted bg-canvas border border-ui-border rounded-ui px-3 py-2.5 mb-3">
               Picked up where you left off.
             </p>
           )}
           {mismatchDraft && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3 text-sm text-amber-900">
+            <div className="bg-warning/10 border border-warning/30 rounded-ui p-3 mb-3 text-sm text-amber-900">
               <p className="mb-2">
                 This section changed on the computer since you started
                 editing it here.
@@ -275,14 +279,14 @@ export default function BlockEditSheet({
                 <button
                   type="button"
                   onClick={keepPhoneDraft}
-                  className="rounded-lg bg-primary text-white font-medium px-4 py-2"
+                  className="rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Keep my phone version
                 </button>
                 <button
                   type="button"
                   onClick={useComputerDraft}
-                  className="rounded-lg border border-gray-300 bg-white font-medium px-4 py-2 text-gray-700"
+                  className="rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Use computer version
                 </button>
@@ -300,13 +304,13 @@ export default function BlockEditSheet({
               {block.type === "image" && <ImageForm {...formProps} />}
               {block.type === "gallery" && <GalleryForm {...formProps} />}
               {busy && (
-                <p className="text-sm text-gray-500 mt-3">
+                <p className="text-sm text-ui-muted mt-3">
                   Photos still uploading — Done unlocks when they finish.
                 </p>
               )}
             </>
           ) : (
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-ui-muted">
               {block.type === "body"
                 ? "Extra text section · Edit on computer"
                 : "Unsupported section — edit on computer"}
@@ -314,19 +318,19 @@ export default function BlockEditSheet({
           )}
 
           {isPublished && editable && (
-            <p className="text-xs text-gray-400 mt-6">
+            <p className="text-xs text-ui-subtle mt-6">
               Not live yet. Tap Save on the post.
             </p>
           )}
 
-          <div className="mt-8 pt-4 border-t border-gray-100">
+          <div className="mt-8 pt-4 border-t border-ui-border">
             <button
               type="button"
               onClick={() => {
                 clearDraft(draftKey);
                 finishClose("remove");
               }}
-              className="text-sm font-medium text-red-600 min-h-[44px]"
+              className="font-sans text-sm font-medium text-danger min-h-[44px] rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Remove this section
             </button>
@@ -334,22 +338,22 @@ export default function BlockEditSheet({
         </div>
 
         {confirmDiscard && (
-          <div className="border-t border-gray-200 px-4 py-3 shrink-0 bg-white">
-            <p className="text-sm font-medium mb-2">
+          <div className="border-t border-ui-border px-4 py-3 shrink-0 bg-surface">
+            <p className="font-sans text-sm font-medium text-ui-text mb-2">
               Discard changes to this section?
             </p>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmDiscard(false)}
-                className="flex-1 rounded-lg bg-primary text-white font-medium py-3"
+                className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Keep editing
               </button>
               <button
                 type="button"
                 onClick={handleDiscard}
-                className="flex-1 rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+                className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Discard
               </button>

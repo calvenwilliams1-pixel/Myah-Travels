@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { X } from "lucide-react";
+import { IconButton } from "@/components/ui/IconButton";
 
 export default function AddTravellerSheet({
   portalId,
@@ -50,39 +52,35 @@ export default function AddTravellerSheet({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true">
-      <div className="w-full max-w-2xl rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+      <div className="w-full max-w-2xl rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
+        <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
+          <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+        </div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-gray-900">Add a traveller</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-gray-500 text-xl leading-none px-2"
-            aria-label="Cancel"
-          >
-            ×
-          </button>
+          <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Add a traveller</h2>
+          <IconButton icon={X} label="Cancel" onClick={onClose} className="-mr-2" />
         </div>
 
-        <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
+        <label className="block font-sans text-sm font-medium text-ui-text mb-1">Name</label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Maria Santos"
-          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
           maxLength={120}
         />
-        <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+        <label className="block font-sans text-sm font-medium text-ui-text mb-1">Email</label>
         <input
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="name@example.com"
-          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
           maxLength={200}
         />
 
-        <label className="flex items-center gap-2 mb-4 text-sm text-gray-700">
+        <label className="flex items-center gap-2 mb-4 text-sm text-ui-text">
           <input
             type="checkbox"
             checked={sendInvite}
@@ -93,7 +91,7 @@ export default function AddTravellerSheet({
         </label>
 
         {error && (
-          <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+          <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
             {error}
           </p>
         )}
@@ -102,7 +100,7 @@ export default function AddTravellerSheet({
           type="button"
           disabled={saving || email.trim() === ""}
           onClick={save}
-          className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+          className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           {saving ? "Adding…" : "Add traveller"}
         </button>

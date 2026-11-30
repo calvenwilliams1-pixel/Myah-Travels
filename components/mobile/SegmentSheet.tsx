@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { MobileDay, MobileSegment } from "@/lib/mobile-api";
 import PhotoField from "@/components/shared/PhotoField";
 import { kindForSegmentType } from "@/lib/itinerary-photos-shared";
+import { Icon } from "@/components/ui/Icon";
+import { IconButton } from "@/components/ui/IconButton";
 
 export interface SavedSegmentResult {
   segment: MobileSegment & { date: string; dayId: number };
@@ -344,22 +347,23 @@ export default function SegmentSheet({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true">
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
+        <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
+          <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+        </div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-gray-900">
+          <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">
             {editing ? "Edit plan item" : `Add to ${dateLabel}`}
           </h2>
-          <button
-            type="button"
+          <IconButton
+            icon={X}
+            label="Cancel"
             onClick={() => {
               clearDraft();
               onClose();
             }}
-            className="text-gray-500 text-xl leading-none px-2"
-            aria-label="Cancel"
-          >
-            ×
-          </button>
+            className="-mr-2"
+          />
         </div>
 
         <div className="grid grid-cols-4 gap-2 mb-3">
@@ -368,10 +372,10 @@ export default function SegmentSheet({
               key={t.value}
               type="button"
               onClick={() => setType(t.value)}
-              className={`rounded-lg border px-2 py-2.5 text-sm font-medium ${
+              className={`rounded-ui border px-2 py-2.5 font-sans text-sm font-medium min-h-11 transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 type === t.value
-                  ? "bg-primary text-white border-primary"
-                  : "bg-white text-gray-700 border-gray-300"
+                  ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                  : "bg-surface text-ui-text border-ui-border-strong"
               }`}
             >
               {t.label}
@@ -389,7 +393,7 @@ export default function SegmentSheet({
                   setTitle(chip.title);
                   if (chip.startTime) setStartTime(chip.startTime);
                 }}
-                className="rounded-full border border-gray-300 bg-gray-50 px-3 py-1.5 text-sm text-gray-700"
+                className="rounded-full border border-ui-border-strong bg-canvas px-3.5 min-h-11 inline-flex items-center font-sans text-sm text-ui-text transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {chip.label}
               </button>
@@ -399,21 +403,21 @@ export default function SegmentSheet({
 
         {!isFreeDay && (
           <>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
+            <label className="block font-sans text-sm font-medium text-ui-text mb-1">Name</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Dinner at Mario's"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
               maxLength={120}
             />
-            <label className="block text-sm font-medium text-gray-700 mb-1">Start time</label>
+            <label className="block font-sans text-sm font-medium text-ui-text mb-1">Start time</label>
             <input
               type="time"
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
             />
           </>
         )}
@@ -421,7 +425,7 @@ export default function SegmentSheet({
         <button
           type="button"
           onClick={() => setShowMore((v) => !v)}
-          className="text-sm font-medium text-primary mb-3"
+          className="font-sans text-sm font-medium text-[var(--color-primary-text)] mb-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           {showMore ? "− Fewer details" : "+ Add end time, location, or note"}
         </button>
@@ -446,28 +450,28 @@ export default function SegmentSheet({
           <div>
             {!isFreeDay && (
               <>
-                <label className="block text-sm font-medium text-gray-700 mb-1">End time</label>
+                <label className="block font-sans text-sm font-medium text-ui-text mb-1">End time</label>
                 <input
                   type="time"
                   value={endTime}
                   onChange={(e) => setEndTime(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
                 />
               </>
             )}
-            <label className="block text-sm font-medium text-gray-700 mb-1">Location</label>
+            <label className="block font-sans text-sm font-medium text-ui-text mb-1">Location</label>
             <input
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
               maxLength={200}
             />
-            <label className="block text-sm font-medium text-gray-700 mb-1">Note</label>
+            <label className="block font-sans text-sm font-medium text-ui-text mb-1">Note</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
               rows={3}
               maxLength={2000}
             />
@@ -475,13 +479,13 @@ export default function SegmentSheet({
         )}
 
         {editing && (
-          <div className="border-t border-gray-200 mt-2 pt-3 mb-3">
-            <p className="text-sm font-medium text-gray-700 mb-2">Move</p>
+          <div className="border-t border-ui-border mt-2 pt-3 mb-3">
+            <p className="font-sans text-sm font-medium text-ui-text mb-2">Move</p>
             <div className="grid grid-cols-4 gap-2 mb-3">
               {(
                 [
-                  ["up", "↑ Up"],
-                  ["down", "↓ Down"],
+                  ["up", "Up"],
+                  ["down", "Down"],
                   ["top", "Top"],
                   ["bottom", "Bottom"],
                 ] as const
@@ -491,28 +495,30 @@ export default function SegmentSheet({
                   type="button"
                   disabled={busy || !online}
                   onClick={() => move(dir)}
-                  className="rounded-lg border border-gray-300 px-2 py-2.5 text-sm font-medium text-gray-700 disabled:opacity-50"
+                  className="rounded-ui border border-ui-border-strong bg-surface px-2 py-2.5 text-sm font-medium text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center justify-center gap-1"
                 >
+                  {dir === "up" && <Icon icon={ChevronUp} size={16} />}
+                  {dir === "down" && <Icon icon={ChevronDown} size={16} />}
                   {label}
                 </button>
               ))}
             </div>
             {day.orderMode === "manual" && (
               <div className="mb-3">
-                <p className="text-xs text-gray-500 mb-1">
+                <p className="text-xs text-ui-muted mb-1">
                   This day is in your order. Times won't re-sort it.
                 </p>
                 <button
                   type="button"
                   disabled={busy || !online}
                   onClick={sortByTimeAgain}
-                  className="text-sm font-medium text-primary disabled:opacity-50"
+                  className="font-sans text-sm font-medium text-[var(--color-primary-text)] disabled:opacity-50 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Sort by time again
                 </button>
               </div>
             )}
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label className="block font-sans text-sm font-medium text-ui-text mb-1">
               Move to another day
             </label>
             <input
@@ -521,10 +527,10 @@ export default function SegmentSheet({
               min={minDate}
               max={maxDate}
               onChange={(e) => setMoveDate(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
             />
             {moveDate && moveDate !== day.date && (
-              <p className="text-xs text-gray-500 mt-1">
+              <p className="text-xs text-ui-muted mt-1">
                 Saving moves it to that day.
               </p>
             )}
@@ -532,17 +538,17 @@ export default function SegmentSheet({
         )}
 
         {error && (
-          <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+          <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
             Not saved yet. {error}
           </p>
         )}
 
         {sessionExpired ? (
-          <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm px-3 py-3 mb-3">
+          <div className="rounded-ui bg-warning/10 border border-warning/30 text-amber-900 text-sm px-3 py-3 mb-3">
             <p className="mb-2">Your session timed out. Your entry is kept here.</p>
             <a
               href="/admin/login"
-              className="inline-block rounded-lg bg-primary text-white font-medium px-4 py-2"
+              className="inline-block rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Sign in
             </a>
@@ -553,7 +559,7 @@ export default function SegmentSheet({
               type="button"
               disabled={!canSave}
               onClick={save}
-              className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+              className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {saving ? "Saving…" : online ? "Save" : "You're offline. Your entry is kept."}
             </button>
@@ -562,7 +568,7 @@ export default function SegmentSheet({
                 type="button"
                 disabled={busy || !online}
                 onClick={remove}
-                className="w-full rounded-lg border border-red-300 text-red-700 font-medium py-3 mt-2 disabled:opacity-50"
+                className="w-full rounded-ui border border-danger/30 bg-surface text-danger font-medium py-3 mt-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Remove this item
               </button>

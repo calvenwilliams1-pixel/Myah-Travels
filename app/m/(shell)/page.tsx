@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { PenLine, Map, Trophy, Users, Eye } from "lucide-react";
+import { PenLine, Map, Luggage, Users, Eye } from "lucide-react";
 import { newInquiryCount } from "@/lib/mobile-api/clients";
 import { IconBadge, type IconBadgeTone } from "@/components/ui/IconBadge";
 
@@ -22,7 +22,7 @@ const BUTTONS: {
 }[] = [
   { href: "/m/posts", label: "Posts", blurb: "Write and publish your stories", icon: PenLine, tone: "brand" },
   { href: "/m/trips", label: "Trips", blurb: "Build itineraries day by day", icon: Map, tone: "sky" },
-  { href: "/m/portals", label: "Portals", blurb: "Client trips, links and documents", icon: Trophy, tone: "amber" },
+  { href: "/m/portals", label: "Portals", blurb: "Client trips, links and documents", icon: Luggage, tone: "amber" },
   { href: "/m/people", label: "People", blurb: "Your clients and travellers", icon: Users, tone: "emerald" },
   { href: "/m/preview", label: "Preview", blurb: "See your site like a visitor", icon: Eye, tone: "stone" },
 ];

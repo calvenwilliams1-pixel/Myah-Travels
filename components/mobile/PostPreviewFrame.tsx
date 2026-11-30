@@ -30,19 +30,19 @@ export default function PostPreviewFrame({
     blocks?.some((b) => b.type !== "title" && !isBlockEmpty(b)) ?? false;
   const nothingYet = !hasTitle && !hasContent && blocks !== null;
   return (
-    <article className="bg-white border border-gray-200 rounded-lg px-4 py-6">
+    <article className="bg-surface border border-ui-border rounded-ui px-4 py-6">
       <h1 className="text-2xl font-semibold mb-2">{hasTitle ? title : "Untitled"}</h1>
-      <p className="text-sm text-gray-500 mb-6">
+      <p className="text-sm text-ui-muted mb-6">
         {dateString ? new Date(dateString).toLocaleDateString() : ""}
       </p>
       {nothingYet ? (
-        <p className="text-gray-500">
+        <p className="text-ui-muted">
           Nothing to preview yet. Add a title or some writing first.
         </p>
       ) : blocks && template ? (
         <PostRenderer blocks={blocks} template={template} isPreview={false} />
       ) : (
-        <p className="text-gray-500 italic">Content unavailable.</p>
+        <p className="text-ui-muted italic">Content unavailable.</p>
       )}
       <PostSocialLinks instagramUrl={instagramUrl} youtubeUrl={youtubeUrl} />
     </article>

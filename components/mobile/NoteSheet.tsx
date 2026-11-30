@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { IconButton } from "@/components/ui/IconButton";
 
 /**
  * One-note editor sheet (client notes). The text is drafted to this
@@ -106,23 +108,19 @@ export default function NoteSheet({
       aria-modal="true"
       aria-label={noteId ? "Edit note" : "Add a note"}
     >
-      <div className="w-full max-w-2xl rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+      <div className="w-full max-w-2xl rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
+        <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
+          <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+        </div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-gray-900">
+          <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">
             {noteId ? "Edit note" : "Add a note"}
           </h2>
-          <button
-            type="button"
-            onClick={requestClose}
-            className="text-gray-500 text-xl leading-none px-2"
-            aria-label="Cancel"
-          >
-            ×
-          </button>
+          <IconButton icon={X} label="Cancel" onClick={requestClose} className="-mr-2" />
         </div>
 
         {confirmDiscard ? (
-          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3">
+          <div className="rounded-ui bg-warning/10 border border-warning/30 px-3 py-3">
             <p className="text-sm text-amber-900 mb-3">
               This note hasn&apos;t been saved yet. Throw it away?
             </p>
@@ -130,7 +128,7 @@ export default function NoteSheet({
               <button
                 type="button"
                 onClick={() => setConfirmDiscard(false)}
-                className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2"
+                className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Keep writing
               </button>
@@ -142,7 +140,7 @@ export default function NoteSheet({
                   } catch {}
                   onClose();
                 }}
-                className="rounded-lg border border-gray-300 bg-white text-sm font-medium px-3 py-2 text-gray-700"
+                className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Throw away
               </button>
@@ -151,7 +149,7 @@ export default function NoteSheet({
         ) : (
           <>
             {draftRestored && (
-              <p className="text-xs text-gray-500 mb-2">
+              <p className="text-xs text-ui-muted mb-2">
                 Picked up where you left off on this phone.
               </p>
             )}
@@ -160,19 +158,19 @@ export default function NoteSheet({
               onChange={(e) => onChange(e.target.value)}
               rows={5}
               placeholder="What will you want to remember?"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
               aria-label="Note text"
               autoFocus
             />
             {noteId === null && trips.length > 0 && (
-              <label className="block mt-3 text-sm text-gray-700">
+              <label className="block mt-3 text-sm text-ui-text">
                 About
                 <select
                   value={portalId === null ? "" : String(portalId)}
                   onChange={(e) =>
                     setPortalId(e.target.value === "" ? null : Number(e.target.value))
                   }
-                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white"
+                  className="mt-1 w-full rounded-ui border border-ui-border-strong px-3 py-2 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
                 >
                   <option value="">General</option>
                   {trips.map((t) => (
@@ -183,20 +181,20 @@ export default function NoteSheet({
                 </select>
               </label>
             )}
-            {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
+            {error && <p className="text-sm text-red-800 mt-2">{error}</p>}
             <div className="flex gap-2 mt-4">
               <button
                 type="button"
                 disabled={saving}
                 onClick={save}
-                className="rounded-lg bg-primary text-white text-sm font-medium px-4 py-2 disabled:opacity-50"
+                className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-4 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 {saving ? "Saving…" : "Save note"}
               </button>
               <button
                 type="button"
                 onClick={requestClose}
-                className="rounded-lg border border-gray-300 text-sm font-medium px-4 py-2 text-gray-700"
+                className="rounded-ui border border-ui-border-strong text-sm font-medium px-4 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Cancel
               </button>

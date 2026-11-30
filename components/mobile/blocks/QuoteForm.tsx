@@ -19,7 +19,7 @@ export default function QuoteForm({
   return (
     <div className="space-y-4">
       <div>
-        <label htmlFor="quote-text" className="text-sm font-medium text-gray-700 block mb-1">
+        <label htmlFor="quote-text" className="font-sans text-sm font-medium text-ui-text block mb-1">
           Quote
         </label>
         <textarea
@@ -29,11 +29,11 @@ export default function QuoteForm({
           placeholder="Quote text…"
           maxLength={BLOCK_LIMITS.quote.text}
           autoFocus
-          className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base min-h-[120px]"
+          className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary min-h-[120px]"
         />
       </div>
       <div>
-        <label htmlFor="quote-author" className="text-sm font-medium text-gray-700 block mb-1">
+        <label htmlFor="quote-author" className="font-sans text-sm font-medium text-ui-text block mb-1">
           Who said it
         </label>
         <input
@@ -43,7 +43,7 @@ export default function QuoteForm({
           onChange={(e) => onChange({ ...data, author: e.target.value })}
           placeholder="Author"
           maxLength={BLOCK_LIMITS.quote.author}
-          className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base"
+          className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
         />
       </div>
     </div>

@@ -10,7 +10,7 @@ export default function NewTripButton() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="w-full rounded-lg bg-primary text-white font-medium py-3 hover:opacity-90 mb-4"
+        className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 hover:opacity-90 mb-4"
       >
         + New trip
       </button>

@@ -43,9 +43,9 @@ export default function ImageForm({
           <img
             src={imageUrl}
             alt=""
-            className="w-full max-h-64 object-cover rounded-lg border border-gray-200"
+            className="w-full max-h-64 object-cover rounded-ui border border-ui-border"
           />
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-xs text-ui-subtle mt-1">
             This photo was added on the computer. Pick a new one below
             to replace it.
           </p>
@@ -65,7 +65,7 @@ export default function ImageForm({
         onBusyChange={onBusyChange}
       />
       <div>
-        <label htmlFor="image-caption" className="text-sm font-medium text-gray-700 block mb-1">
+        <label htmlFor="image-caption" className="font-sans text-sm font-medium text-ui-text block mb-1">
           Caption (optional)
         </label>
         <input
@@ -75,7 +75,7 @@ export default function ImageForm({
           onChange={(e) => onChange({ ...data, caption: e.target.value })}
           placeholder="Shown under the photo"
           maxLength={BLOCK_LIMITS.image.caption}
-          className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base"
+          className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
         />
       </div>
     </div>
