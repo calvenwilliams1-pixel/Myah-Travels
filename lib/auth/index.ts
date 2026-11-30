@@ -20,7 +20,11 @@ export const lucia = new Lucia(adapter, {
     name: `auth_session${COOKIE_SUFFIX}`,
     attributes: {
       secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
+      // Lax, not strict: a TWA/PWA cold start from the Android launcher is a
+      // cross-site top-level navigation, and strict cookies are withheld on
+      // it -- the server saw no session and bounced to login on every reopen
+      // (confirmed on-device 2026-11-29). Lax still blocks cross-site POSTs.
+      sameSite: "lax",
     },
   },
   getUserAttributes: (attributes) => {
