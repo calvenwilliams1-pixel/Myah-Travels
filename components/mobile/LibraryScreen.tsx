@@ -180,7 +180,13 @@ export default function LibraryScreen({
   useEffect(() => {
     if (!tripPicker) return;
     const onPop = () => setTripPicker(null);
-    window.history.pushState({ libraryTripPicker: true }, "");
+    // Coming straight from the edit sheet: take over its history entry
+    // instead of pushing a second one (which a pending back() would pop).
+    if (window.history.state?.libraryEdit) {
+      window.history.replaceState({ libraryTripPicker: true }, "");
+    } else {
+      window.history.pushState({ libraryTripPicker: true }, "");
+    }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [tripPicker]);
@@ -931,7 +937,9 @@ export default function LibraryScreen({
               disabled={busy}
               onClick={() => {
                 const item = items.find((i) => i.id === edit.detail.id) ?? edit.detail;
-                closeEdit();
+                // State-only close: closeEdit() would history.back() and the
+                // pending popstate would instantly close the picker below.
+                setEdit(null);
                 setTripPicker(item);
               }}
               className={`w-full py-2.5 mb-2 ${SECONDARY_BTN}`}
