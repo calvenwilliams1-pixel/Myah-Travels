@@ -431,6 +431,18 @@ export default function MobilePostEditor({
       // storage unavailable — nothing to prune
     }
 
+    // Seed the clean-payload hash from the server state so a
+    // no-change save (pagehide flush, visibility save) is a true
+    // no-op. Without this the first flush of every mount bumps
+    // the revision, and a reload that rendered before the flush
+    // landed restores the local draft against a stale revision
+    // and poisons the session with a spurious conflict.
+    lastHashRef.current = JSON.stringify({
+      title: titleRef.current,
+      doc: undefined,
+      featuredImage: featuredRef.current,
+    });
+
     const local = readDraft<LocalDraft>(draftKey);
     if (local && local.updatedAt) {
       if (local.baseRevision === initial.post.revision) {
