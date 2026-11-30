@@ -2,13 +2,18 @@ import React from "react";
 import Link from "next/link";
 import Certifications from "./Certifications";
 import { getAllSettings } from "@/lib/settings";
+import { safeHttpUrl } from "@/lib/theme";
 
 export default async function Footer() {
   const settings = await getAllSettings();
   const year = new Date().getFullYear();
 
-  const instagramUrl = settings.instagram_url || "https://instagram.com";
-  const youtubeUrl = settings.youtube_url || "https://youtube.com";
+  // Blank means omitted (settings surface, 2026-11-30): the old
+  // bare-domain fallbacks linked to instagram.com/youtube.com when
+  // unset. Only plain http(s) values render as links — the
+  // desktop form accepts anything, including javascript:.
+  const instagramUrl = safeHttpUrl(settings.instagram_url);
+  const youtubeUrl = safeHttpUrl(settings.youtube_url);
 
   return (
     <footer className="bg-gray-50 border-t border-gray-200 mt-16">
@@ -36,24 +41,28 @@ export default async function Footer() {
           <div>
             <h4 className="font-medium text-gray-800 mb-2">Connect</h4>
             <div className="flex gap-4 mb-4">
-              <a
-                href={instagramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-gray-600 hover:text-pink-600 text-sm"
-                aria-label="Visit our Instagram page"
-              >
-                Instagram
-              </a>
-              <a
-                href={youtubeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-gray-600 hover:text-red-600 text-sm"
-                aria-label="Visit our YouTube channel"
-              >
-                YouTube
-              </a>
+              {instagramUrl !== "" && (
+                <a
+                  href={instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-600 hover:text-pink-600 text-sm"
+                  aria-label="Visit our Instagram page"
+                >
+                  Instagram
+                </a>
+              )}
+              {youtubeUrl !== "" && (
+                <a
+                  href={youtubeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-600 hover:text-red-600 text-sm"
+                  aria-label="Visit our YouTube channel"
+                >
+                  YouTube
+                </a>
+              )}
             </div>
             <Certifications />
           </div>

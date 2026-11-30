@@ -73,7 +73,7 @@ export default async function SettingsPage() {
               label="Logo Path (upload via Media Library first)"
               name="logo_path"
               defaultValue={settings.logo_path || ""}
-              placeholder="/uploads/general/logo.webp"
+              placeholder="/api/uploads/general/logo.webp"
             />
           </div>
         </Card>
@@ -146,12 +146,14 @@ export default async function SettingsPage() {
               name="tiktok_url"
               defaultValue={settings.tiktok_url || ""}
               placeholder="https://tiktok.com/@yourhandle"
+              helperText="Not shown on the site yet"
             />
             <Input
               label="Facebook"
               name="facebook_url"
               defaultValue={settings.facebook_url || ""}
               placeholder="https://facebook.com/yourpage"
+              helperText="Not shown on the site yet"
             />
             <Input
               label="YouTube"

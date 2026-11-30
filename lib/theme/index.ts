@@ -147,3 +147,46 @@ export function darkenForTextOnWhite(hex: string, target = 4.5): string {
   }
   return contrastRatio(current, "#ffffff") >= target ? current : "#18181b";
 }
+
+/*
+ * Site-settings helpers (settings surface, 2026-11-30).
+ */
+
+/**
+ * The header logo's <img src> from the stored `logo_path` setting.
+ * The setting accepts several shapes (the phone stores the full
+ * "/api/uploads/…" form; a desktop-pasted media path is bare
+ * "general/…", and old help text used "/uploads/…"), so resolve
+ * all of them to a browser-ready URL. Anything unusable resolves
+ * to "" and the header falls back to the site-name text.
+ */
+export function resolveLogoSrc(logoPath: string | undefined | null): string {
+  if (!logoPath) return "";
+  const trimmed = logoPath.trim();
+  if (trimmed === "") return "";
+  if (trimmed.startsWith("/api/uploads/")) return trimmed;
+  if (trimmed.startsWith("/uploads/")) return `/api${trimmed}`;
+  if (trimmed.startsWith("/images/")) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (
+    trimmed.includes("..") ||
+    trimmed.includes("\\") ||
+    trimmed.includes(":") ||
+    trimmed.startsWith("/")
+  ) {
+    return "";
+  }
+  // Bare uploads-relative path, e.g. "general/1234-logo.webp".
+  return `/api/uploads/${trimmed}`;
+}
+
+/**
+ * A stored link value safe to render as an href, or "" when it
+ * isn't a plain http(s) URL. The desktop settings form accepts
+ * anything; the public site must never render a javascript: (or
+ * data:) value as a link.
+ */
+export function safeHttpUrl(value: string | undefined | null): string {
+  const trimmed = (value ?? "").trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : "";
+}

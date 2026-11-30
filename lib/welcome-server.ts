@@ -165,38 +165,69 @@ export function resolveWelcomePhotoSrc(photo: string): string {
 // registry is table-driven so the settings surface can add the
 // logo later. NO cache: replacing the photo makes the old file
 // private immediately.
+//
+// Each registry entry carries its OWN extractor (settings surface,
+// 2026-11-30): welcome_content is JSON, logo_path is a plain string.
+// There is deliberately NO generic "raw value is a path" fallback —
+// that would turn every settings value into a file gate.
 // ---------------------------------------------------------------------
 
 export const PUBLIC_SETTING_FILE_REFS: {
   key: string;
-  pick: (parsed: unknown) => string | null;
+  extract: (raw: string) => string[];
 }[] = [
   {
     key: "welcome_content",
-    pick: (parsed) => {
-      if (parsed && typeof parsed === "object") {
-        const photo = (parsed as Record<string, unknown>).photo;
-        return typeof photo === "string" && photo !== "" ? photo : null;
+    extract: (raw) => {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const photo = (parsed as Record<string, unknown>).photo;
+          return typeof photo === "string" && photo !== "" ? [photo] : [];
+        }
+      } catch {
+        // Malformed JSON fails closed.
       }
-      return null;
+      return [];
     },
+  },
+  {
+    key: "logo_path",
+    extract: (raw) => (raw !== "" ? [raw] : []),
   },
 ];
 
 /**
- * A stored settings file value ("/api/uploads/<rel>") as a
- * normalized uploads-relative path, base-normalized for itinerary
- * photo variants. Null when the value isn't an uploads path or
- * looks unsafe — the check fails closed.
+ * A stored settings file value as a normalized uploads-relative
+ * path, base-normalized for itinerary photo variants. Both stored
+ * forms canonicalize the same way (the phone stores
+ * "/api/uploads/<rel>"; a desktop-pasted media path is bare
+ * "<rel>", and the stale "/uploads/<rel>" form appears in old help
+ * text). Null when the value isn't an uploads path or looks
+ * unsafe — the check fails closed.
  */
 function normalizeSettingsFileRef(stored: string): string | null {
-  const prefix = "/api/uploads/";
-  if (!stored.startsWith(prefix)) return null;
-  const rel = stored.slice(prefix.length);
-  if (rel === "" || rel.includes("..") || rel.includes("\\") || rel.startsWith("/")) {
+  let value = stored;
+  try {
+    value = decodeURIComponent(value);
+  } catch {
     return null;
   }
-  return rel.startsWith("itinerary-photos/") ? photoBasePath(rel) : rel;
+  if (value.startsWith("/api/uploads/")) {
+    value = value.slice("/api/uploads/".length);
+  } else if (value.startsWith("/uploads/")) {
+    value = value.slice("/uploads/".length);
+  }
+  if (
+    value === "" ||
+    value.includes("..") ||
+    value.includes("\\") ||
+    value.startsWith("/") ||
+    value.includes("://")
+  ) {
+    return null;
+  }
+  return value.startsWith("itinerary-photos/") ? photoBasePath(value) : value;
 }
 
 /**
@@ -227,15 +258,10 @@ export async function isPublicSettingsFile(normalizedPath: string): Promise<bool
       .get();
     const raw = row?.value ?? null;
     if (!raw) continue;
-    let picked: string | null = null;
-    try {
-      picked = ref.pick(JSON.parse(raw));
-    } catch {
-      continue; // malformed JSON fails closed
+    for (const candidate of ref.extract(raw)) {
+      const rel = normalizeSettingsFileRef(candidate);
+      if (rel !== null && rel === requested) return true;
     }
-    if (!picked) continue;
-    const rel = normalizeSettingsFileRef(picked);
-    if (rel !== null && rel === requested) return true;
   }
   return false;
 }

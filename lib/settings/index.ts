@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { settings, certifications } from "@/drizzle/schema";
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { cache } from "react";
 
 export const getAllSettings = cache(async (): Promise<Record<string, string>> => {
@@ -47,8 +47,10 @@ export async function setMultipleSettings(data: Record<string, string>): Promise
 }
 
 export async function getCertifications() {
+  // Hidden certifications stay hidden (settings surface P1,
+  // 2026-11-30): isVisible was never filtered on read before.
   return db.select().from(certifications)
-    .where(isNull(certifications.deletedAt))
+    .where(and(isNull(certifications.deletedAt), eq(certifications.isVisible, true)))
     .orderBy(certifications.displayOrder);
 }
 

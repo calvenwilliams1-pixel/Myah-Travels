@@ -237,6 +237,85 @@ describe("isPublicSettingsFile", () => {
   });
 });
 
+// Settings surface P1 (2026-11-30): logo_path joins the registry
+// with its own plain-string extractor. The logo row is
+// snapshotted and restored exactly.
+describe("isPublicSettingsFile — logo_path", () => {
+  let savedLogo: { key: string; value: string | null; updatedAt: string | null }[] = [];
+
+  beforeAll(async () => {
+    savedLogo = await db
+      .select()
+      .from(settings)
+      .where(eq(settings.key, "logo_path"));
+  });
+
+  afterAll(async () => {
+    await db.delete(settings).where(eq(settings.key, "logo_path"));
+    for (const row of savedLogo) {
+      await db.insert(settings).values(row);
+    }
+  });
+
+  async function setLogo(value: string) {
+    await db
+      .insert(settings)
+      .values({ key: "logo_path", value })
+      .onConflictDoUpdate({ target: settings.key, set: { value } });
+  }
+
+  it("serves the current logo (full form) and nothing else", async () => {
+    await setLogo("/api/uploads/brand/logo-test.webp");
+    expect(await isPublicSettingsFile("brand/logo-test.webp")).toBe(true);
+    expect(await isPublicSettingsFile("brand/other.webp")).toBe(false);
+    expect(await isPublicSettingsFile("brand/logo-test.webp/extra")).toBe(false);
+  });
+
+  it("serves a logo stored in the bare media-library form", async () => {
+    await setLogo("general/1234-logo.webp");
+    expect(await isPublicSettingsFile("general/1234-logo.webp")).toBe(true);
+    expect(await isPublicSettingsFile("general/9999-logo.webp")).toBe(false);
+  });
+
+  it("serves a logo stored in the stale /uploads/ form", async () => {
+    await setLogo("/uploads/general/logo.webp");
+    expect(await isPublicSettingsFile("general/logo.webp")).toBe(true);
+  });
+
+  it("stops serving the logo once cleared", async () => {
+    await setLogo("/api/uploads/brand/logo-test.webp");
+    expect(await isPublicSettingsFile("brand/logo-test.webp")).toBe(true);
+    await setLogo("");
+    expect(await isPublicSettingsFile("brand/logo-test.webp")).toBe(false);
+  });
+
+  it("does not let a JSON-valued logo_path smuggle a path in", async () => {
+    // The raw extractor treats the whole value as one path; the
+    // JSON inside must not be parsed into a match.
+    await setLogo('{"photo":"/api/uploads/brand/smuggled.webp"}');
+    expect(await isPublicSettingsFile("brand/smuggled.webp")).toBe(false);
+  });
+
+  it("fails closed on traversal, backslashes, and external URLs", async () => {
+    await setLogo("/api/uploads/../brand/logo.webp");
+    expect(await isPublicSettingsFile("brand/logo.webp")).toBe(false);
+    await setLogo("https://evil.example/logo.webp");
+    expect(await isPublicSettingsFile("logo.webp")).toBe(false);
+    await setLogo("brand\\logo.webp");
+    expect(await isPublicSettingsFile("brand/logo.webp")).toBe(false);
+  });
+
+  it("keeps serving the welcome photo alongside the logo", async () => {
+    saveWelcome({
+      template: "banner",
+      content: content({ photo: "/api/uploads/welcome/hero-test.jpg" }),
+    });
+    await setLogo("/api/uploads/brand/logo-test.webp");
+    expect(await isPublicSettingsFile("welcome/hero-test.jpg")).toBe(true);
+    expect(await isPublicSettingsFile("brand/logo-test.webp")).toBe(true);
+  });
+});
+
 describe("photo pipeline + allowlist", () => {
   it("processItineraryPhoto writes the 2400 variant and resolvePhoto offers it", async () => {
     const out = await processItineraryPhoto(PNG_BYTES, "hero.png", { kind: "welcome" });
