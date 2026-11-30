@@ -26,10 +26,24 @@ export async function setSetting(key: string, value: string): Promise<void> {
     });
 }
 
+/**
+ * Write several settings as one unit (welcome editor, 2026-11-30):
+ * a failure partway through must not leave half the keys updated
+ * (the welcome's two keys describe one document).
+ */
 export async function setMultipleSettings(data: Record<string, string>): Promise<void> {
-  for (const [key, value] of Object.entries(data)) {
-    await setSetting(key, value);
-  }
+  const now = new Date().toISOString();
+  db.transaction((tx) => {
+    for (const [key, value] of Object.entries(data)) {
+      tx.insert(settings)
+        .values({ key, value, updatedAt: now })
+        .onConflictDoUpdate({
+          target: settings.key,
+          set: { value, updatedAt: now },
+        })
+        .run();
+    }
+  });
 }
 
 export async function getCertifications() {

@@ -8,6 +8,7 @@ import { z } from "zod";
  * Stored form is the RELATIVE uploads path, same convention as
  * portals.hero_image and media.file_path:
  *   itinerary-photos/<random>.webp          (1600px variant)
+ *   itinerary-photos/<random>-2400.webp     (2400px hero variant, derived)
  *   itinerary-photos/<random>-1100.webp     (1100px variant, derived)
  *   itinerary-photos/<random>-320.webp      (320px grid thumb, derived)
  * Served at /api/uploads/<relative path>.
@@ -27,6 +28,11 @@ export function photoVariantPath(path: string): string {
   return path.replace(/\.webp$/, "-1100.webp");
 }
 
+/** The 2400px hero variant path for a stored 1600px path. */
+export function photoLargePath(path: string): string {
+  return path.replace(/\.webp$/, "-2400.webp");
+}
+
 /** The 320px grid-thumb variant path for a stored 1600px path. */
 export function photoThumbPath(path: string): string {
   return path.replace(/\.webp$/, "-320.webp");
@@ -37,7 +43,7 @@ export function photoThumbPath(path: string): string {
  * Used by the uploads route to match segment/stay references.
  */
 export function photoBasePath(path: string): string {
-  return path.replace(/-(1100|320)\.webp$/, ".webp");
+  return path.replace(/-(2400|1100|320)\.webp$/, ".webp");
 }
 
 /** Browser URL for a stored relative photo path. */
@@ -83,6 +89,7 @@ export const PHOTO_CATEGORIES = [
   { slug: "sights-activities", label: "Sights & Activities" },
   { slug: "transport", label: "Transport" },
   { slug: "destinations", label: "Destinations" },
+  { slug: "homepage", label: "Homepage" },
   { slug: "other", label: "Other" },
 ] as const;
 
@@ -116,6 +123,7 @@ export function normalizePhotoCategory(
  * its category.
  */
 export const PHOTO_KINDS = [
+  "welcome",
   "stay",
   "segment:flight",
   "segment:meal",
@@ -131,6 +139,7 @@ export function isPhotoKind(value: unknown): value is PhotoKind {
 }
 
 const KIND_CATEGORY: Record<PhotoKind, PhotoCategory> = {
+  welcome: "homepage",
   stay: "stays",
   "segment:meal": "food-drink",
   "segment:activity": "sights-activities",

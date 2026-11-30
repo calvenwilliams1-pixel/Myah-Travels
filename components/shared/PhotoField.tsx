@@ -60,6 +60,7 @@ export default function PhotoField({
   propertyName,
   pickerVariant = "desktop",
   onBusyChange,
+  downscaleMaxDim,
 }: {
   value: string | null;
   /** pickedAlt is set only when the photo came from the library picker. */
@@ -78,6 +79,8 @@ export default function PhotoField({
   pickerVariant?: "desktop" | "mobile";
   /** Fires when an upload starts/stops (block sheets disable Done). */
   onBusyChange?: (busy: boolean) => void;
+  /** Client downscale cap; default 2000. The welcome hero passes 2400. */
+  downscaleMaxDim?: number;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -106,7 +109,7 @@ export default function PhotoField({
     setError(null);
     setFailedFile(null);
     try {
-      const prepared = await downscaleImageFile(file);
+      const prepared = await downscaleImageFile(file, downscaleMaxDim);
       const form = new FormData();
       form.append("file", prepared);
       if (uploadKind) form.append("kind", uploadKind);

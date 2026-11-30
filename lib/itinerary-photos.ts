@@ -10,6 +10,7 @@ import {
   cleanPhotoLabel,
   isValidPhotoPath,
   kindKeepsLabel,
+  photoLargePath,
   photoUrl,
   photoVariantPath,
   type PhotoUrls,
@@ -17,8 +18,9 @@ import {
 
 /**
  * Server-side processing for segment/stay photos (consensus
- * 2026-11-30). One upload → three WebP variants (1600 + 1100 + 320
- * grid thumb) under data/uploads/itinerary-photos/, EXIF orientation
+ * 2026-11-30). One upload → four WebP variants (2400 hero + 1600 +
+ * 1100 + 320 grid thumb) under data/uploads/itinerary-photos/,
+ * EXIF orientation
  * baked in then stripped, random immutable filenames, a media row
  * for library reuse/GC. Files are NEVER deleted here — removal only
  * nulls the row; a sweep script handles orphans.
@@ -91,9 +93,11 @@ export async function processItineraryPhoto(
 
   const id = randomBytes(12).toString("base64url"); // 16 chars
   const fullName = `${id}.webp`;
+  const largeName = `${id}-2400.webp`;
   const smallName = `${id}-1100.webp`;
   const thumbName = `${id}-320.webp`;
   const fullPath = path.join(folderPath, fullName);
+  const largePath = path.join(folderPath, largeName);
   const smallPath = path.join(folderPath, smallName);
   const thumbPath = path.join(folderPath, thumbName);
 
@@ -114,9 +118,19 @@ export async function processItineraryPhoto(
     .toColourspace("srgb");
 
   const fullTmp = `${fullPath}.tmp`;
+  const largeTmp = `${largePath}.tmp`;
   const smallTmp = `${smallPath}.tmp`;
   const thumbTmp = `${thumbPath}.tmp`;
   try {
+    // 2400px hero variant (welcome editor): fresh pipeline from the
+    // original bytes so it never upscales from the 1600 base.
+    const large = await sharp(buffer, { limitInputPixels: 60_000_000 })
+      .rotate()
+      .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "#ffffff" })
+      .toColourspace("srgb")
+      .webp({ quality: 82, effort: 4 })
+      .toBuffer();
     const full = await base.clone().webp({ quality: 80, effort: 4 }).toBuffer();
     const small = await base
       .clone()
@@ -129,9 +143,11 @@ export async function processItineraryPhoto(
       .webp({ quality: 70, effort: 4 })
       .toBuffer();
     await fs.promises.writeFile(fullTmp, full);
+    await fs.promises.writeFile(largeTmp, large);
     await fs.promises.writeFile(smallTmp, small);
     await fs.promises.writeFile(thumbTmp, thumb);
     await fs.promises.rename(fullTmp, fullPath);
+    await fs.promises.rename(largeTmp, largePath);
     await fs.promises.rename(smallTmp, smallPath);
     await fs.promises.rename(thumbTmp, thumbPath);
 
@@ -160,7 +176,7 @@ export async function processItineraryPhoto(
     };
   } catch (err) {
     // Roll back partial writes so a failed upload leaves nothing behind.
-    for (const p of [fullTmp, smallTmp, thumbTmp, fullPath, smallPath, thumbPath]) {
+    for (const p of [fullTmp, largeTmp, smallTmp, thumbTmp, fullPath, largePath, smallPath, thumbPath]) {
       await fs.promises.unlink(p).catch(() => {});
     }
     if (err instanceof PhotoError) throw err;
@@ -180,9 +196,12 @@ export function resolvePhoto(imagePath: string | null | undefined): PhotoUrls | 
   if (!fs.existsSync(fullAbs)) return null;
   const smallRel = photoVariantPath(imagePath);
   const smallAbs = path.join(UPLOADS_DIR, smallRel);
+  const largeRel = photoLargePath(imagePath);
+  const largeAbs = path.join(UPLOADS_DIR, largeRel);
   const full = photoUrl(imagePath);
-  if (!fs.existsSync(smallAbs)) {
-    return { src: full, srcSet: `${full} 1600w` };
-  }
-  return { src: full, srcSet: `${photoUrl(smallRel)} 1100w, ${full} 1600w` };
+  const entries: string[] = [];
+  if (fs.existsSync(smallAbs)) entries.push(`${photoUrl(smallRel)} 1100w`);
+  entries.push(`${full} 1600w`);
+  if (fs.existsSync(largeAbs)) entries.push(`${photoUrl(largeRel)} 2400w`);
+  return { src: full, srcSet: entries.join(", ") };
 }

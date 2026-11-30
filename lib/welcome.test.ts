@@ -1,5 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { resolveWelcomeContent, parseWelcomeTemplateId, EMPTY_WELCOME } from "./welcome";
+import {
+  resolveWelcomeContent,
+  parseWelcomeTemplateId,
+  EMPTY_WELCOME,
+  normalizeWelcomeContent,
+  sanitizeButtonHref,
+  validateButtonHref,
+  validateWelcomeContent,
+  welcomePhotoLargeSrc,
+} from "./welcome";
 
 describe("resolveWelcomeContent", () => {
   it("returns the saved fields", () => {
@@ -39,5 +48,83 @@ describe("parseWelcomeTemplateId", () => {
     expect(parseWelcomeTemplateId("banner")).toBe("banner");
     expect(parseWelcomeTemplateId("canvas")).toBe("banner");
     expect(parseWelcomeTemplateId(null)).toBe("banner");
+  });
+});
+
+
+describe("validateButtonHref", () => {
+  it("accepts internal pages and full web addresses", () => {
+    expect(validateButtonHref("/contact").ok).toBe(true);
+    expect(validateButtonHref("/blog/my-post").ok).toBe(true);
+    expect(validateButtonHref("https://example.com/page").ok).toBe(true);
+    expect(validateButtonHref("http://example.com").ok).toBe(true);
+    expect(validateButtonHref("").ok).toBe(true);
+  });
+
+  it("rejects script schemes, protocol-relative and credentialed links", () => {
+    expect(validateButtonHref("javascript:alert(1)").ok).toBe(false);
+    expect(validateButtonHref("data:text/html,<b>x</b>").ok).toBe(false);
+    expect(validateButtonHref("vbscript:msgbox").ok).toBe(false);
+    expect(validateButtonHref("//evil.example.com").ok).toBe(false);
+    expect(validateButtonHref("/\\evil.example.com").ok).toBe(false);
+    expect(validateButtonHref("https://user:pass@example.com").ok).toBe(false);
+    expect(validateButtonHref("example.com").ok).toBe(false);
+    expect(validateButtonHref("mailto:hi@example.com").ok).toBe(false);
+    expect(validateButtonHref("/contact\u0007").ok).toBe(false);
+    expect(validateButtonHref(`https://example.com/${"a".repeat(300)}`).ok).toBe(false);
+  });
+});
+
+describe("sanitizeButtonHref", () => {
+  it("passes safe links and nulls the rest", () => {
+    expect(sanitizeButtonHref("/contact")).toBe("/contact");
+    expect(sanitizeButtonHref(" https://example.com ")).toBe("https://example.com");
+    expect(sanitizeButtonHref("javascript:alert(1)")).toBeNull();
+    expect(sanitizeButtonHref("")).toBeNull();
+  });
+});
+
+describe("normalizeWelcomeContent + validateWelcomeContent", () => {
+  it("trims and normalizes line endings", () => {
+    const out = normalizeWelcomeContent({
+      photo: " /images/x.jpg ",
+      heading: " Hi ",
+      text: "a\r\nb",
+      buttonLabel: " Go ",
+      buttonHref: " /contact ",
+    });
+    expect(out).toEqual({
+      photo: "/images/x.jpg",
+      heading: "Hi",
+      text: "a\nb",
+      buttonLabel: "Go",
+      buttonHref: "/contact",
+    });
+  });
+
+  it("counts code points for caps (emoji counts once)", () => {
+    const ok = { ...EMPTY_WELCOME, heading: "\u{1F600}".repeat(200) };
+    expect(validateWelcomeContent(ok).heading).toBeUndefined();
+    const over = { ...EMPTY_WELCOME, heading: "\u{1F600}".repeat(201) };
+    expect(validateWelcomeContent(over).heading).toBeTruthy();
+  });
+
+  it("flags a bad button link", () => {
+    const bad = { ...EMPTY_WELCOME, buttonHref: "javascript:alert(1)" };
+    expect(validateWelcomeContent(bad).buttonHref).toBeTruthy();
+  });
+});
+
+describe("welcomePhotoLargeSrc", () => {
+  it("maps itinerary photos to the 2400 variant only", () => {
+    expect(
+      welcomePhotoLargeSrc("/api/uploads/itinerary-photos/abcdefghijklmnop.webp")
+    ).toBe("/api/uploads/itinerary-photos/abcdefghijklmnop-2400.webp");
+    expect(welcomePhotoLargeSrc("/images/welcome-banner.jpg")).toBe(
+      "/images/welcome-banner.jpg"
+    );
+    expect(welcomePhotoLargeSrc("/api/uploads/welcome/hero.jpg")).toBe(
+      "/api/uploads/welcome/hero.jpg"
+    );
   });
 });

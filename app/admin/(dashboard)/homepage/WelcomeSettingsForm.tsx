@@ -16,6 +16,7 @@ interface Props {
 const inputCls =
   "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:outline-none";
 const labelCls = "block text-sm font-medium text-gray-700 mb-1";
+const errorCls = "mt-1 text-sm text-red-600";
 
 /**
  * The welcome editor (Cal, 2026-11-24): designed templates only. The
@@ -28,6 +29,9 @@ const labelCls = "block text-sm font-medium text-gray-700 mb-1";
  * The photo is a real upload now, the same /api/upload the portal
  * hero editor uses: pick a picture and its address fills in on its
  * own, instead of pasting an address by hand.
+ *
+ * Saves go through the shared welcome core (2026-11-30): over-long
+ * text comes back as a field error instead of being silently cut.
  */
 export default function WelcomeSettingsForm({
   initialTemplate,
@@ -39,10 +43,13 @@ export default function WelcomeSettingsForm({
   const [saved, setSaved] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [errors, setErrors] = useState<Partial<Record<keyof WelcomeContent, string>>>({});
+  const [saveError, setSaveError] = useState("");
 
   function set<K extends keyof WelcomeContent>(key: K, value: string) {
     setContent((c) => ({ ...c, [key]: value }));
     setSaved(false);
+    setErrors((e) => ({ ...e, [key]: undefined }));
   }
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -74,9 +81,17 @@ export default function WelcomeSettingsForm({
 
   async function onSave() {
     setSaving(true);
+    setSaveError("");
     try {
-      await saveWelcomeSettings({ template, content });
-      setSaved(true);
+      const result = await saveWelcomeSettings({ template, content });
+      if (result.ok) {
+        setErrors({});
+        setSaved(true);
+      } else {
+        setErrors(result.fields);
+      }
+    } catch {
+      setSaveError("Couldn't save. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -143,6 +158,7 @@ export default function WelcomeSettingsForm({
             </span>
           </div>
           {uploadError && <p className="mt-2 text-sm text-red-600">{uploadError}</p>}
+          {errors.photo && <p className={errorCls}>{errors.photo}</p>}
         </div>
 
         <div>
@@ -153,6 +169,7 @@ export default function WelcomeSettingsForm({
             value={content.heading}
             onChange={(e) => set("heading", e.target.value)}
           />
+          {errors.heading && <p className={errorCls}>{errors.heading}</p>}
         </div>
 
         <div>
@@ -164,6 +181,7 @@ export default function WelcomeSettingsForm({
             value={content.text}
             onChange={(e) => set("text", e.target.value)}
           />
+          {errors.text && <p className={errorCls}>{errors.text}</p>}
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -175,6 +193,7 @@ export default function WelcomeSettingsForm({
               value={content.buttonLabel}
               onChange={(e) => set("buttonLabel", e.target.value)}
             />
+            {errors.buttonLabel && <p className={errorCls}>{errors.buttonLabel}</p>}
           </div>
           <div>
             <label className={labelCls} htmlFor="welcome-btn-href">Button goes to</label>
@@ -185,6 +204,7 @@ export default function WelcomeSettingsForm({
               onChange={(e) => set("buttonHref", e.target.value)}
               placeholder="/contact"
             />
+            {errors.buttonHref && <p className={errorCls}>{errors.buttonHref}</p>}
           </div>
         </div>
       </div>
@@ -199,6 +219,7 @@ export default function WelcomeSettingsForm({
           {saving ? "Saving…" : "Save welcome settings"}
         </button>
         {saved && <span className="text-sm text-gray-600">Saved ✓. Check the homepage.</span>}
+        {saveError && <span className="text-sm text-red-600">{saveError}</span>}
       </div>
     </div>
   );
