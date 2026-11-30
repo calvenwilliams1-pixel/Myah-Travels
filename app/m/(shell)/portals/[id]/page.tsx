@@ -17,6 +17,7 @@ import DocumentsSection from "@/components/mobile/DocumentsSection";
 import { getMemberViewSummary } from "@/lib/tracking";
 import PeopleSection from "@/components/mobile/PeopleSection";
 import RememberPortal from "@/components/mobile/RememberPortal";
+import PortalPreviewLink from "@/components/mobile/PortalPreviewLink";
 import type { MemberCardData } from "@/components/mobile/MemberCard";
 
 export const dynamic = "force-dynamic";
@@ -81,12 +82,12 @@ export default async function MobilePortalDetailPage({
         </p>
       )}
 
-      <Link
-        href={`/m/portals/${portal.id}/preview`}
+      <PortalPreviewLink
+        portalId={portal.id}
         className="block bg-primary text-white text-center font-medium rounded-lg px-4 py-3 mb-3 hover:opacity-90"
       >
         Preview what clients see
-      </Link>
+      </PortalPreviewLink>
 
       <div className="grid grid-cols-3 gap-2 mb-5">
         <Link

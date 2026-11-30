@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import PhotoField from "@/components/shared/PhotoField";
 import { HERO_PRESETS } from "@/lib/portal/hero-presets";
 import type { MobilePortalDetail } from "@/lib/mobile-api/portals";
+import { mutationFetch } from "@/lib/client/pending-mutations";
 
 /**
  * Trip Details & Cover (phone). Name, dates and the hero — the purge
@@ -114,7 +115,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/m/portals/${portal.id}`, {
+      const res = await mutationFetch(`/api/m/portals/${portal.id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",

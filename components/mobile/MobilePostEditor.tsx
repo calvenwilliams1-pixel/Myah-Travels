@@ -11,6 +11,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEditor, EditorContent } from "@tiptap/react";
 import { buildExtensions } from "@/lib/editor/extensions";
@@ -20,7 +21,20 @@ import PhotoField from "@/components/shared/PhotoField";
 import PhotoLibraryPicker from "@/components/shared/PhotoLibraryPicker";
 import { photoUrl, photoVariantPath } from "@/lib/itinerary-photos-shared";
 import type { MobilePostDetail } from "@/lib/mobile-api/posts";
-import type { TipTapDoc } from "@/lib/posts/mobile-content";
+import {
+  buildPhonePreviewBlocks,
+  parseMobilePostContent,
+  type TipTapDoc,
+} from "@/lib/posts/mobile-content";
+import type { BlockData } from "@/types/blocks";
+import type { PostPreviewSnapshot } from "./MobilePostPreviewOverlay";
+
+// Preview overlay loads on demand (idle-prefetched below) so the
+// editor's first paint never pays for the renderers.
+const MobilePostPreviewOverlay = dynamic(
+  () => import("./MobilePostPreviewOverlay"),
+  { ssr: false }
+);
 
 type SaveState = "saved" | "saving" | "phone" | "review" | "dirty";
 
@@ -86,7 +100,13 @@ export default function MobilePostEditor({
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [templateKey, setTemplateKey] = useState<string>(() => crypto.randomUUID());
   const [kbOffset, setKbOffset] = useState(0);
+  const [previewSnapshot, setPreviewSnapshot] =
+    useState<PostPreviewSnapshot | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const editorRootRef = useRef<HTMLDivElement>(null);
+  const pendingSnapshotRef = useRef<PostPreviewSnapshot | null>(null);
+  const previewPushedRef = useRef(false);
+  const saveStateRef = useRef<SaveState>("saved");
 
   const revisionRef = useRef(initial.post.revision);
   const titleRef = useRef(title);
@@ -106,6 +126,8 @@ export default function MobilePostEditor({
   titleRef.current = title;
   featuredRef.current = featuredPath;
   statusRef.current = status;
+  saveStateRef.current = saveState;
+  const previewOpen = previewSnapshot !== null;
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -309,6 +331,27 @@ export default function MobilePostEditor({
     window.addEventListener("pagehide", onHide);
     window.addEventListener("online", onOnline);
     return () => {
+      // Flush pending edits before unmounting — SPA navigation
+      // doesn't fire pagehide, so without this the last seconds of
+      // typing only survive in the local net (preview plan Slice
+      // 0.2). Guarded to actual pending work so the editor
+      // null→instance transition can't clobber the local net with
+      // an empty doc. Published posts never flush (explicit save).
+      const hasPending =
+        saveTimerRef.current !== null ||
+        localTimerRef.current !== null ||
+        saveStateRef.current !== "saved";
+      if (hasPending) {
+        try {
+          writeLocal();
+          if (statusRef.current !== "published") {
+            void doSave({ keepalive: true }).catch(() => {});
+          }
+        } catch {
+          // Editor already torn down — the local net from the last
+          // change still holds the text.
+        }
+      }
       mountedRef.current = false;
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("pagehide", onHide);
@@ -369,6 +412,167 @@ export default function MobilePostEditor({
       document.documentElement.style.scrollPaddingBottom = prev;
     };
   }, []);
+
+  // ------------------------------------------------------------------
+  // Preview overlay (preview plan Slice 2)
+  //
+  // A one-time snapshot of the editor state rendered full-screen
+  // with the real public components — unsaved edits included. Open
+  // state is derived from the #preview hash sentinel only, so the
+  // Android back button closes the overlay instead of leaving the
+  // editor. The editor stays mounted underneath (inert), so scroll
+  // and caret survive the round trip.
+  // ------------------------------------------------------------------
+
+  const syncPreviewFromHash = useCallback(() => {
+    if (window.location.hash === "#preview" && pendingSnapshotRef.current) {
+      setPreviewSnapshot(pendingSnapshotRef.current);
+    } else {
+      setPreviewSnapshot(null);
+      pendingSnapshotRef.current = null;
+      previewPushedRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    // Reload while previewing (or a pasted #preview URL): strip the
+    // sentinel instead of opening an overlay with no snapshot.
+    if (window.location.hash === "#preview") {
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
+    }
+    window.addEventListener("popstate", syncPreviewFromHash);
+    window.addEventListener("hashchange", syncPreviewFromHash);
+    return () => {
+      window.removeEventListener("popstate", syncPreviewFromHash);
+      window.removeEventListener("hashchange", syncPreviewFromHash);
+      // Don't leave a dangling sentinel behind on unmount.
+      if (window.location.hash === "#preview") {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search
+        );
+      }
+    };
+  }, [syncPreviewFromHash]);
+
+  // Editor underneath is inert while the overlay is open.
+  useEffect(() => {
+    const el = editorRootRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (el) el.inert = previewOpen;
+  }, [previewOpen]);
+
+  // Idle-prefetch the overlay chunk so the first Preview tap is instant.
+  useEffect(() => {
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => {
+        void import("./MobilePostPreviewOverlay");
+      });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(() => {
+      void import("./MobilePostPreviewOverlay");
+    }, 2000);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  function buildPreviewSnapshot(): PostPreviewSnapshot {
+    const featuredImageUrl = featuredRef.current
+      ? photoUrl(featuredRef.current)
+      : null;
+    const bodyDoc =
+      editable && editor ? (editor.getJSON() as TipTapDoc) : null;
+    let blocks: BlockData[] | null = null;
+    const parsed = parseMobilePostContent(initial.post.content);
+    if (parsed.kind === "blocks") {
+      blocks = buildPhonePreviewBlocks({
+        baseBlocks: parsed.blocks,
+        bodyBlockId: editable ? parsed.blocks[parsed.bodyIndex].id : null,
+        bodyDoc,
+        title: titleRef.current,
+        featuredImageUrl,
+      });
+    } else if (parsed.kind === "legacy-doc") {
+      // The public site can't render bare docs today; wrap the doc
+      // in a body block so she still sees her words in preview.
+      blocks = buildPhonePreviewBlocks({
+        baseBlocks: [
+          { id: "preview-title", type: "title", data: { text: titleRef.current, level: 1 } },
+          { id: "preview-body", type: "body", data: { tiptapJson: "" } },
+        ],
+        bodyBlockId: "preview-body",
+        bodyDoc: bodyDoc ?? parsed.doc,
+        title: titleRef.current,
+        featuredImageUrl,
+      });
+    } else {
+      // Desktop layout: preserve every block, sync title/hero only.
+      try {
+        const raw = JSON.parse(initial.post.content) as { blocks?: BlockData[] };
+        if (Array.isArray(raw.blocks)) {
+          blocks = buildPhonePreviewBlocks({
+            baseBlocks: raw.blocks,
+            bodyBlockId: null,
+            bodyDoc: null,
+            title: titleRef.current,
+            featuredImageUrl,
+          });
+        }
+      } catch {
+        blocks = null;
+      }
+    }
+    const dirty = saveStateRef.current !== "saved";
+    const pillText =
+      statusRef.current === "published"
+        ? dirty
+          ? "Preview · not published yet"
+          : "Live on your site"
+        : dirty
+          ? "Preview · unsaved changes"
+          : "Preview — not live yet";
+    return {
+      title: titleRef.current,
+      dateString: initial.post.publishedAt ?? initial.post.createdAt,
+      blocks,
+      template: initial.template ?? null,
+      pillText,
+      instagramUrl: initial.post.instagramUrl,
+      youtubeUrl: initial.post.youtubeUrl,
+    };
+  }
+
+  function openPreview() {
+    if (window.location.hash === "#preview") return; // double-open guard
+    pendingSnapshotRef.current = buildPreviewSnapshot();
+    window.history.pushState(null, "", "#preview");
+    previewPushedRef.current = true;
+    syncPreviewFromHash();
+    // Dismiss the keyboard; do NOT refocus on close.
+    editor?.commands.blur();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  }
+
+  function closePreview() {
+    if (previewPushedRef.current) {
+      window.history.back();
+    } else {
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
+      syncPreviewFromHash();
+    }
+  }
 
   // ------------------------------------------------------------------
   // Conflict + restore resolution
@@ -740,7 +944,12 @@ export default function MobilePostEditor({
   );
 
   return (
-    <div className="pb-24">
+    <>
+    <div
+      ref={editorRootRef}
+      aria-hidden={previewOpen || undefined}
+      className="pb-24"
+    >
       <div className="flex items-center justify-between mb-3">
         <Link href="/m/posts" className="text-sm text-primary hover:underline">
           ← Posts
@@ -757,12 +966,13 @@ export default function MobilePostEditor({
         >
           {PILL[saveState]}
         </span>
-        <Link
-          href={`/m/posts/${postId}/preview`}
-          className="text-sm text-primary hover:underline"
+        <button
+          type="button"
+          onClick={openPreview}
+          className="text-sm text-primary hover:underline min-h-[44px] flex items-center"
         >
           Preview
-        </Link>
+        </button>
       </div>
 
       {error && (
@@ -1182,5 +1392,12 @@ export default function MobilePostEditor({
         </div>
       )}
     </div>
+    {previewSnapshot && (
+      <MobilePostPreviewOverlay
+        snapshot={previewSnapshot}
+        onClose={closePreview}
+      />
+    )}
+    </>
   );
 }

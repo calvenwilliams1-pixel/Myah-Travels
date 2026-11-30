@@ -38,7 +38,8 @@ import {
   sanitizeDoc,
   type TipTapDoc,
 } from "@/lib/posts/mobile-content";
-import type { BlockData } from "@/types/blocks";
+import type { BlockData, Template } from "@/types/blocks";
+import { getEditorTemplates } from "@/lib/blocks/template-store";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PostRow = typeof posts.$inferSelect;
@@ -185,11 +186,21 @@ export interface MobilePostDetail {
     content: string;
     isVisible: boolean;
     mode: string;
+    createdAt: string | null;
+    instagramUrl: string | null;
+    youtubeUrl: string | null;
   };
   editable: boolean;
   guardReason: string | null;
   doc: TipTapDoc | null;
   featuredPath: string | null;
+  /**
+   * Resolved post template for the phone preview overlay (preview
+   * plan Slice 2). Attached by getPostForMobile only — the sync
+   * composites (create) don't resolve it; the editor page always
+   * loads through getPostForMobile.
+   */
+  template?: Template | null;
 }
 
 function detailPayload(row: PostRow): MobilePostDetail {
@@ -206,6 +217,9 @@ function detailPayload(row: PostRow): MobilePostDetail {
       content: row.content,
       isVisible: row.isVisible ?? true,
       mode: row.mode ?? "story",
+      createdAt: row.createdAt,
+      instagramUrl: row.instagramUrl,
+      youtubeUrl: row.youtubeUrl,
     },
     editable,
     guardReason:
@@ -325,12 +339,32 @@ export async function listPostsForMobile(opts: {
   };
 }
 
+/** Resolve the post's Template the same way parsePostContent does. */
+async function resolveTemplateForContent(content: string): Promise<Template | null> {
+  let templateId = "story";
+  try {
+    const parsed = JSON.parse(content) as { templateId?: unknown };
+    if (typeof parsed?.templateId === "string") templateId = parsed.templateId;
+  } catch {
+    // legacy / malformed content — story fallback, same as parsePostContent
+  }
+  const templates = await getEditorTemplates();
+  if (!templates || templates.length === 0) return null;
+  return (
+    templates.find((t) => t.id === templateId) ??
+    templates.find((t) => t.id === "story") ??
+    templates[0]
+  );
+}
+
 export async function getPostForMobile(id: number): Promise<MobilePostDetail> {
   const row = await db.select().from(posts).where(eq(posts.id, id)).limit(1);
   if (row.length === 0 || row[0].deletedAt) {
     throw new MobileApiError(404, "not_found", "That post is gone.");
   }
-  return detailPayload(row[0]);
+  const detail = detailPayload(row[0]);
+  detail.template = await resolveTemplateForContent(row[0].content);
+  return detail;
 }
 
 // ---------------------------------------------------------------------

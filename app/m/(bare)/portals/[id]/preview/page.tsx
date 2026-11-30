@@ -1,15 +1,21 @@
 import React from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPortalById, getPortalNotices } from "@/lib/portal";
 import { getPortalItemsWithContent } from "@/lib/portal-items";
 import { attachDerivedItems } from "@/lib/itineraries/attach-derived-items";
 import PortalWall from "@/components/portal/PortalWall";
+import ExitPreviewPill from "@/components/mobile/ExitPreviewPill";
 import { getAllSettings } from "@/lib/settings";
 import { darkenHex } from "@/lib/theme";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Bare client preview (preview plan Slice 3): the real client wall,
+ * full-bleed with no /m chrome, exactly as the client sees it.
+ * Admin-preview mode records no view tracking. The only additions
+ * are the floating exit pill and watermark.
+ */
 export default async function MobilePortalPreviewPage({
   params,
 }: {
@@ -26,25 +32,15 @@ export default async function MobilePortalPreviewPage({
   const brand = { from: primary, to: darkenHex(primary, 0.72) };
 
   return (
-    <div>
-      <Link
-        href={`/m/portals/${portal.id}`}
-        className="text-sm text-primary hover:underline"
-      >
-        ← {portal.name}
-      </Link>
-      <p className="text-xs text-gray-500 mt-2 mb-3">
-        Preview — this is what your client sees. Nothing here is recorded.
-      </p>
-      <div className="-mx-3">
-        <PortalWall
-          portal={portal}
-          items={itemsWithDerived}
-          mode="admin-preview"
-          brand={brand}
-          notices={notices}
-        />
-      </div>
+    <div className="min-h-screen">
+      <PortalWall
+        portal={portal}
+        items={itemsWithDerived}
+        mode="admin-preview"
+        brand={brand}
+        notices={notices}
+      />
+      <ExitPreviewPill portalId={portal.id} />
     </div>
   );
 }

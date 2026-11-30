@@ -503,7 +503,7 @@ describe("notes never reach clients", () => {
     const roots = [
       path.join(process.cwd(), "app/portal"),
       path.join(process.cwd(), "components/portal"),
-      path.join(process.cwd(), "app/m/portals/[id]/preview"),
+      path.join(process.cwd(), "app/m/(bare)/portals/[id]/preview"),
     ];
     const offenders: string[] = [];
     const walk = (dir: string) => {

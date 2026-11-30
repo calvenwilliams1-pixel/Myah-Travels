@@ -7,6 +7,7 @@ import type {
   MobileWallItem,
 } from "@/lib/mobile-api/portals";
 import { compressImage } from "./imageCompress";
+import { mutationFetch } from "@/lib/client/pending-mutations";
 
 /**
  * Wall Content (phone). Hide/show is the everyday action; remove
@@ -133,7 +134,7 @@ export default function WallScreen({
       prev.map((i) => (i.id === item.id ? { ...i, isVisible: next } : i))
     );
     try {
-      const res = await fetch(`/api/m/portals/${portalId}/items/${item.id}`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/items/${item.id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -160,7 +161,7 @@ export default function WallScreen({
     next.splice(target, 0, moved);
     setItems(next);
     try {
-      const res = await fetch(`/api/m/portals/${portalId}/items/reorder`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/items/reorder`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -182,7 +183,7 @@ export default function WallScreen({
   async function remove(item: MobileWallItem) {
     setItems((prev) => prev.filter((i) => i.id !== item.id));
     try {
-      const res = await fetch(`/api/m/portals/${portalId}/items/${item.id}`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/items/${item.id}`, {
         method: "DELETE",
         headers: { "Idempotency-Key": crypto.randomUUID() },
       });
@@ -209,7 +210,7 @@ export default function WallScreen({
   async function bringBack(tombstoneId: number) {
     setToast(null);
     try {
-      const res = await fetch(`/api/m/undo/${tombstoneId}`, {
+      const res = await mutationFetch(`/api/m/undo/${tombstoneId}`, {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
       });
@@ -224,7 +225,7 @@ export default function WallScreen({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/m/portals/${portalId}/items`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/items`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -275,7 +276,7 @@ export default function WallScreen({
       if (upload.description.trim()) form.set("description", upload.description.trim());
       form.set("displayMode", upload.displayMode);
       if (acknowledgeNotId) form.set("acknowledgeNotId", "true");
-      const res = await fetch(`/api/m/portals/${portalId}/items/upload`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/items/upload`, {
         method: "POST",
         headers: { "Idempotency-Key": upload.idempotencyKey },
         body: form,
@@ -326,7 +327,7 @@ export default function WallScreen({
         closeItemSheet();
         return;
       }
-      const res = await fetch(`/api/m/portals/${portalId}/items/${itemSheet.id}`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/items/${itemSheet.id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",

@@ -1,0 +1,41 @@
+import React from "react";
+import type { BlockData, Template } from "@/types/blocks";
+import PostRenderer from "@/components/editor/renderers/PostRenderer";
+import PostSocialLinks from "@/components/feed/PostSocialLinks";
+
+/**
+ * The article body of a phone post preview — shared by the
+ * /m/posts/[id]/preview route (saved state, from the posts list)
+ * and the in-editor preview overlay (live unsaved state). No hooks:
+ * renders identically on server and client.
+ */
+export default function PostPreviewFrame({
+  title,
+  dateString,
+  blocks,
+  template,
+  instagramUrl,
+  youtubeUrl,
+}: {
+  title: string;
+  dateString: string | null;
+  blocks: BlockData[] | null;
+  template: Template | null;
+  instagramUrl?: string | null;
+  youtubeUrl?: string | null;
+}) {
+  return (
+    <article className="bg-white border border-gray-200 rounded-lg px-4 py-6">
+      <h1 className="text-2xl font-semibold mb-2">{title}</h1>
+      <p className="text-sm text-gray-500 mb-6">
+        {dateString ? new Date(dateString).toLocaleDateString() : ""}
+      </p>
+      {blocks && template ? (
+        <PostRenderer blocks={blocks} template={template} isPreview={false} />
+      ) : (
+        <p className="text-gray-500 italic">Content unavailable.</p>
+      )}
+      <PostSocialLinks instagramUrl={instagramUrl} youtubeUrl={youtubeUrl} />
+    </article>
+  );
+}

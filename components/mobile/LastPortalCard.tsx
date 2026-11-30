@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import PortalPreviewLink from "./PortalPreviewLink";
 
 /** "Continue" card for the last portal opened, on the Preview tab. */
 export default function LastPortalCard({
@@ -19,12 +19,12 @@ export default function LastPortalCard({
   const portal = portals.find((p) => p.id === lastId);
   if (!portal) return null;
   return (
-    <Link
-      href={`/m/portals/${portal.id}/preview`}
+    <PortalPreviewLink
+      portalId={portal.id}
       className="block bg-primary text-white rounded-lg p-4 shadow-sm mb-4 hover:opacity-90"
     >
       <p className="text-xs opacity-80">Last opened</p>
       <p className="font-semibold">{portal.name} →</p>
-    </Link>
+    </PortalPreviewLink>
   );
 }

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { MobileNotice } from "@/lib/mobile-api/notices";
+import { mutationFetch } from "@/lib/client/pending-mutations";
 
 /**
  * Notices manager (phone). A notice is a short plain-text
@@ -185,7 +186,7 @@ export default function NoticesManager({
             isUrgent: sheet.isUrgent,
             ...(expiresAt !== undefined ? { expiresAt } : {}),
           };
-      const res = await fetch(url, {
+      const res = await mutationFetch(url, {
         method: isCreate ? "POST" : "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -221,7 +222,7 @@ export default function NoticesManager({
         )
     );
     try {
-      const res = await fetch(`/api/m/portals/${portalId}/notices/${notice.id}`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/notices/${notice.id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -243,7 +244,7 @@ export default function NoticesManager({
   async function remove(notice: MobileNotice) {
     setNotices((prev) => prev.filter((n) => n.id !== notice.id));
     try {
-      const res = await fetch(`/api/m/portals/${portalId}/notices/${notice.id}`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/notices/${notice.id}`, {
         method: "DELETE",
         headers: { "Idempotency-Key": crypto.randomUUID() },
       });
@@ -265,7 +266,7 @@ export default function NoticesManager({
   async function bringBack(noticeId: number) {
     setToast(null);
     try {
-      const res = await fetch(`/api/m/portals/${portalId}/notices/${noticeId}/restore`, {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/notices/${noticeId}/restore`, {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
       });

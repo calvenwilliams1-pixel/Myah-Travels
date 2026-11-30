@@ -2,8 +2,6 @@ import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser, getUserTotpStatus } from "@/lib/auth";
 import ThemeProvider from "@/components/theme/ThemeProvider";
-import TabBar from "@/components/mobile/TabBar";
-import InstallButton from "@/components/mobile/InstallButton";
 import ServiceWorker from "@/components/mobile/ServiceWorker";
 import HealthPing from "@/components/mobile/HealthPing";
 
@@ -22,10 +20,11 @@ export const metadata = {
 };
 
 /**
- * Phone companion shell (companion plan Phase 0). Same admin
- * session as the desktop dashboard; the gate mirrors the dashboard
- * layout so an unfinished setup or missing 2FA lands in the same
- * place it would on desktop.
+ * Phone companion root (preview plan Slice 3). Auth gate + providers
+ * only — the visible chrome (header, tab bar, centred column) lives
+ * in (shell)/layout.tsx so the portal client preview under (bare)/
+ * can render full-bleed exactly as the client sees it. URLs are
+ * unchanged by the route groups.
  */
 export default async function MobileLayout({
   children,
@@ -45,19 +44,8 @@ export default async function MobileLayout({
   return (
     <ThemeProvider>
       <ServiceWorker />
-      <div className="min-h-screen bg-gray-50 flex flex-col">
-        <header className="sticky top-0 z-40 bg-white border-b border-gray-200">
-          <div className="max-w-2xl mx-auto px-3 h-14 flex items-center justify-between">
-            <span className="font-semibold text-gray-900">MyCalTravels</span>
-            <InstallButton />
-          </div>
-        </header>
-        <HealthPing />
-        <main className="flex-1 w-full max-w-2xl mx-auto px-3 py-4 pb-28">
-          {children}
-        </main>
-        <TabBar />
-      </div>
+      <HealthPing />
+      {children}
     </ThemeProvider>
   );
 }

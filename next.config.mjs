@@ -28,6 +28,13 @@ const nextConfig = {
     ];
   },
   experimental: {
+    // /api/m mutations don't invalidate the client Router Cache, so
+    // dynamic pages (previews above all) must never be served stale
+    // from it. Reproduced 2026-11-30: edit → preview → back → edit →
+    // preview within 30s showed the first version.
+    staleTimes: {
+      dynamic: 0,
+    },
     serverActions: {
       allowedOrigins: [
         "localhost:3000",

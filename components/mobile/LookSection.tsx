@@ -3,6 +3,7 @@
 import React from "react";
 import { useRouter } from "next/navigation";
 import LookPicker, { type LookPatch } from "@/components/theme/LookPicker";
+import { mutationFetch } from "@/lib/client/pending-mutations";
 
 /** /m trip-hub "Look" section: same picker as desktop, mobile API. */
 export default function LookSection({
@@ -17,7 +18,7 @@ export default function LookSection({
   const router = useRouter();
 
   async function onSave(patch: LookPatch) {
-    await fetch(`/api/m/itineraries/${itineraryId}/theme`, {
+    await mutationFetch(`/api/m/itineraries/${itineraryId}/theme`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),

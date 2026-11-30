@@ -3,15 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPostById } from "@/lib/content";
 import { parsePostContent } from "@/lib/blocks/parse-post-content";
-import PostRenderer from "@/components/editor/renderers/PostRenderer";
-import PostSocialLinks from "@/components/feed/PostSocialLinks";
+import PostPreviewFrame from "@/components/mobile/PostPreviewFrame";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Phone preview of a post (any status) rendered with the real public
  * components. The /m layout already requires an admin session, so
- * drafts preview safely here.
+ * drafts preview safely here. Kept for previews from the posts list
+ * (saved state); the editor itself previews in an overlay with live
+ * state (MobilePostPreviewOverlay). Both share PostPreviewFrame.
  */
 export default async function MobilePostPreviewPage({
   params,
@@ -37,18 +38,14 @@ export default async function MobilePostPreviewPage({
           {post.status === "published" ? "Live on your site" : "Preview — not live yet"}
         </span>
       </div>
-      <article className="bg-white border border-gray-200 rounded-lg px-4 py-6">
-        <h1 className="text-2xl font-semibold mb-2">{post.title}</h1>
-        <p className="text-sm text-gray-500 mb-6">
-          {dateString ? new Date(dateString).toLocaleDateString() : ""}
-        </p>
-        {parsed ? (
-          <PostRenderer blocks={parsed.blocks} template={parsed.template} isPreview={false} />
-        ) : (
-          <p className="text-gray-500 italic">Content unavailable.</p>
-        )}
-        <PostSocialLinks instagramUrl={post.instagramUrl} youtubeUrl={post.youtubeUrl} />
-      </article>
+      <PostPreviewFrame
+        title={post.title}
+        dateString={dateString}
+        blocks={parsed?.blocks ?? null}
+        template={parsed?.template ?? null}
+        instagramUrl={post.instagramUrl}
+        youtubeUrl={post.youtubeUrl}
+      />
     </div>
   );
 }

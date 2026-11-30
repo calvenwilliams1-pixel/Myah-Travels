@@ -127,30 +127,36 @@ export function parseMobilePostContent(raw: string): MobileContentParse {
 }
 
 /**
- * Serialize the phone editor's state back into posts.content.
- * For block posts: title block text follows the post title, the hero
- * block follows the featured image (inserted after the title when
- * missing, removed when the featured image is cleared), and the body
- * block gets the new TipTap doc in the v1 envelope. Other blocks are
- * preserved untouched.
+ * Shared block-building core for save AND preview (preview plan
+ * Slice 1). Given the post's existing blocks, sync the title block
+ * to the post title, replace the edited body block's TipTap doc
+ * (bodyBlockId null = every body block — the save path, where the
+ * phone shape has exactly one), and sync the hero block to the
+ * featured image (inserted after the title when missing, removed
+ * when cleared). Every other block is preserved untouched.
  */
-export function buildMobilePostContent(
-  parsed: Extract<MobileContentParse, { kind: "blocks" | "legacy-doc" }>,
-  input: { title: string; doc: TipTapDoc; featuredImageUrl: string | null }
-): string {
-  if (parsed.kind === "legacy-doc") {
-    return JSON.stringify(input.doc);
+function buildBlocks(
+  baseBlocks: BlockData[],
+  input: {
+    title: string;
+    bodyDoc: TipTapDoc | null;
+    bodyBlockId: string | null;
+    featuredImageUrl: string | null;
   }
-
-  const blocks: BlockData[] = parsed.blocks.map((block) => {
+): BlockData[] {
+  const blocks: BlockData[] = baseBlocks.map((block) => {
     if (block.type === "title") {
       return { ...block, data: { ...block.data, text: input.title } };
     }
-    if (block.type === "body") {
+    if (
+      block.type === "body" &&
+      input.bodyDoc &&
+      (input.bodyBlockId === null || block.id === input.bodyBlockId)
+    ) {
       return {
         ...block,
         data: {
-          tiptapJson: serializeBodyContent(JSON.stringify(input.doc)),
+          tiptapJson: serializeBodyContent(JSON.stringify(input.bodyDoc)),
         },
       };
     }
@@ -180,7 +186,62 @@ export function buildMobilePostContent(
     blocks.splice(heroIndex, 1);
   }
 
+  return blocks;
+}
+
+/**
+ * Serialize the phone editor's state back into posts.content.
+ * For block posts: title block text follows the post title, the hero
+ * block follows the featured image (inserted after the title when
+ * missing, removed when the featured image is cleared), and the body
+ * block gets the new TipTap doc in the v1 envelope. Other blocks are
+ * preserved untouched.
+ */
+export function buildMobilePostContent(
+  parsed: Extract<MobileContentParse, { kind: "blocks" | "legacy-doc" }>,
+  input: { title: string; doc: TipTapDoc; featuredImageUrl: string | null }
+): string {
+  if (parsed.kind === "legacy-doc") {
+    return JSON.stringify(input.doc);
+  }
+
+  const blocks = buildBlocks(parsed.blocks, {
+    title: input.title,
+    bodyDoc: input.doc,
+    bodyBlockId: null,
+    featuredImageUrl: input.featuredImageUrl,
+  });
+
   return JSON.stringify({ blocks, templateId: parsed.templateId });
+}
+
+/**
+ * Blocks for the phone preview overlay (preview plan Slice 1/2):
+ * the exact same assembly the save path performs, returned as
+ * blocks instead of a serialized envelope so PostRenderer can render
+ * unsaved editor state. The body doc is schema-sanitized here —
+ * the same sanitizeDoc the server applies before saving — so what
+ * she previews is what a save would store. (If sanitization ever
+ * rejected an editor-produced doc, fall back to the raw doc rather
+ * than previewing nothing; editor docs are schema-clean by
+ * construction.)
+ */
+export function buildPhonePreviewBlocks(input: {
+  baseBlocks: BlockData[];
+  bodyBlockId: string | null;
+  bodyDoc: TipTapDoc | null;
+  title: string;
+  featuredImageUrl: string | null;
+}): BlockData[] {
+  const clean = input.bodyDoc
+    ? (sanitizeDoc(input.bodyDoc) ?? input.bodyDoc)
+    : null;
+  return buildBlocks(input.baseBlocks, {
+    title: input.title,
+    bodyDoc: clean,
+    bodyBlockId: input.bodyBlockId,
+    featuredImageUrl: input.featuredImageUrl,
+  });
 }
 
 /** Content for a brand-new phone-created post. */

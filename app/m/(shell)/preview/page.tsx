@@ -1,7 +1,7 @@
 import React from "react";
-import Link from "next/link";
 import { getPortals } from "@/lib/portal";
 import LastPortalCard from "@/components/mobile/LastPortalCard";
+import PortalPreviewLink from "@/components/mobile/PortalPreviewLink";
 
 export const dynamic = "force-dynamic";
 
@@ -20,14 +20,14 @@ export default async function MobilePreviewListPage() {
       ) : (
         <div className="space-y-3">
           {portals.map((portal) => (
-            <Link
+            <PortalPreviewLink
               key={portal.id}
-              href={`/m/portals/${portal.id}/preview`}
+              portalId={portal.id}
               className="flex items-center justify-between bg-white border border-gray-200 rounded-lg p-4 shadow-sm hover:border-gray-300"
             >
               <span className="font-medium text-gray-900">{portal.name}</span>
               <span className="text-primary text-sm font-medium">View →</span>
-            </Link>
+            </PortalPreviewLink>
           ))}
         </div>
       )}
