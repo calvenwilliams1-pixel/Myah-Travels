@@ -2,6 +2,8 @@
 
 import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { X } from "lucide-react";
+import { IconButton } from "@/components/ui/IconButton";
 
 /** "+ New Portal" button + bottom-sheet form (name + optional dates). */
 export default function NewPortalButton() {
@@ -49,7 +51,7 @@ export default function NewPortalButton() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="w-full rounded-lg bg-primary text-white font-medium py-3 mb-4"
+        className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mb-4"
       >
         + New Portal
       </button>
@@ -60,20 +62,16 @@ export default function NewPortalButton() {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
+            <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
+              <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+            </div>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold text-gray-900">New portal</h2>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="text-gray-500 text-xl leading-none px-2"
-                aria-label="Cancel"
-              >
-                ×
-              </button>
+              <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">New portal</h2>
+              <IconButton icon={X} label="Cancel" onClick={() => setOpen(false)} className="-mr-2" />
             </div>
 
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label className="block font-sans text-sm font-medium text-ui-text mb-1">
               Trip name
             </label>
             <input
@@ -81,24 +79,24 @@ export default function NewPortalButton() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Amalfi Coast — The Millers"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
               maxLength={120}
             />
 
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block font-sans text-sm font-medium text-ui-text mb-1">
                   Leaves
                 </label>
                 <input
                   type="date"
                   value={departureDate}
                   onChange={(e) => setDepartureDate(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2.5"
+                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block font-sans text-sm font-medium text-ui-text mb-1">
                   Returns
                 </label>
                 <input
@@ -106,16 +104,16 @@ export default function NewPortalButton() {
                   value={returnDate}
                   min={departureDate || undefined}
                   onChange={(e) => setReturnDate(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2.5"
+                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
             </div>
-            <p className="text-xs text-gray-500 mb-4">
+            <p className="text-xs text-ui-muted mb-4">
               Dates are optional — you can add them later in Trip Details.
             </p>
 
             {error && (
-              <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+              <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
                 {error}
               </p>
             )}
@@ -124,7 +122,7 @@ export default function NewPortalButton() {
               type="button"
               disabled={saving || name.trim() === ""}
               onClick={save}
-              className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+              className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {saving ? "Creating…" : "Create portal"}
             </button>

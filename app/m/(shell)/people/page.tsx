@@ -40,9 +40,9 @@ export default async function MobilePeoplePage({
 
   return (
     <div>
-      <h1 className="text-xl font-semibold mb-3">People</h1>
+      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mb-3">People</h1>
       <div
-        className="flex rounded-lg bg-gray-200 p-1 mb-4"
+        className="flex rounded-ui bg-black/[0.08] p-1 mb-4"
         role="tablist"
         aria-label="People sections"
       >
@@ -52,8 +52,8 @@ export default async function MobilePeoplePage({
             href={s.href}
             role="tab"
             aria-selected={tab === s.key}
-            className={`flex-1 text-center rounded-md px-2 py-1.5 text-sm font-medium ${
-              tab === s.key ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
+            className={`flex-1 text-center rounded-ui-sm px-2 min-h-11 inline-flex items-center justify-center font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              tab === s.key ? "bg-surface text-ui-text shadow-card" : "text-ui-muted"
             }`}
           >
             {s.label}
@@ -126,13 +126,13 @@ async function TravellersTab() {
 
   return (
     <div>
-      <p className="text-sm text-gray-500 mb-4">
+      <p className="text-sm text-ui-muted mb-4">
         {notSent > 0
           ? `${notSent} ${notSent === 1 ? "traveller hasn't" : "travellers haven't"} been sent a link yet.`
           : "Everyone has a link. Opened ones show green."}
       </p>
       {groups.length === 0 ? (
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-ui-muted">
           No travellers yet. Open a trip to add the first one.
         </p>
       ) : (
@@ -141,7 +141,7 @@ async function TravellersTab() {
             <div key={g.portalId}>
               <Link
                 href={`/m/portals/${g.portalId}`}
-                className="font-semibold text-gray-900 hover:underline"
+                className="font-sans text-[15px] font-semibold leading-5 text-ui-text hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {g.portalName}
               </Link>

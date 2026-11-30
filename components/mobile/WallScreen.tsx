@@ -2,6 +2,18 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  LayoutGrid,
+  Megaphone,
+  Paperclip,
+  X,
+} from "lucide-react";
 import type {
   MobileLibraryPick,
   MobileWallItem,
@@ -9,6 +21,10 @@ import type {
 import { compressImage } from "./imageCompress";
 import { mutationFetch, trackMutation } from "@/lib/client/pending-mutations";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
+import { Chip } from "@/components/ui/Chip";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
+import { IconButton } from "@/components/ui/IconButton";
 
 /**
  * Wall Content (phone). Hide/show is the everyday action; remove
@@ -362,29 +378,30 @@ export default function WallScreen({
     <div>
       <Link
         href={`/m/portals/${portalId}/notices`}
-        className="flex items-center justify-between rounded-xl bg-white border border-gray-200 px-3 py-3 mb-3"
+        className="flex items-center justify-between rounded-ui-lg bg-surface border border-ui-border px-3 py-3 mb-3 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <span className="text-sm font-medium text-gray-900">
-          📣 Notices
+        <span className="flex items-center gap-2 font-sans text-sm font-medium text-ui-text">
+          <Icon icon={Megaphone} size={18} className="text-[var(--color-primary-text)]" />
+          Notices
           {initialNoticeCount > 0 && (
-            <span className="text-gray-500"> · {initialNoticeCount}</span>
+            <span className="text-ui-muted"> · {initialNoticeCount}</span>
           )}
         </span>
-        <span className="text-gray-400" aria-hidden="true">→</span>
+        <Icon icon={ChevronRight} size={18} className="text-ui-subtle" />
       </Link>
 
       <div className="flex gap-2 mb-4">
         <button
           type="button"
           onClick={() => setPickerOpen(true)}
-          className="flex-1 rounded-lg bg-primary text-white text-sm font-medium py-3"
+          className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           + Add from Library
         </button>
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="flex-1 rounded-lg border border-primary text-primary text-sm font-medium py-3"
+          className="flex-1 rounded-ui border border-ui-border-strong bg-surface text-[var(--color-primary-text)] text-sm font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           + Add to wall
         </button>
@@ -401,28 +418,29 @@ export default function WallScreen({
       />
 
       {error && (
-        <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+        <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
           {error}
         </p>
       )}
 
       {items.length === 0 && (
-        <p className="text-sm text-gray-500 py-6 text-center">
-          Nothing on the wall yet. Add your first item above.
-        </p>
+        <EmptyState
+          icon={LayoutGrid}
+          title="Nothing on the wall yet. Add your first item above."
+        />
       )}
 
       {items.map((item, index) => (
         <div
           key={item.id}
-          className={`rounded-xl bg-white border border-gray-200 p-3 mb-2 ${
+          className={`rounded-ui-lg bg-surface border border-ui-border p-3 mb-2 shadow-card ${
             item.isVisible ? "" : "opacity-60"
           }`}
         >
           <button
             type="button"
             onClick={() => openItemSheet(item)}
-            className="flex w-full items-start gap-3 text-left"
+            className="flex w-full items-start gap-3 text-left rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             aria-label={`Edit ${item.title}`}
           >
             {item.type === "image" && item.filePath && (
@@ -434,32 +452,24 @@ export default function WallScreen({
                     : `/api/uploads/${item.filePath}`
                 }
                 alt=""
-                className="h-12 w-16 rounded-md object-cover border border-gray-200 shrink-0"
+                className="h-12 w-16 rounded-ui-sm object-cover border border-ui-border shrink-0"
               />
             )}
             <span className="flex-1 min-w-0">
-              <span className="block text-sm font-medium text-gray-900 truncate">{item.title}</span>
+              <span className="block font-sans text-sm font-medium text-ui-text truncate">{item.title}</span>
               <span className="flex flex-wrap gap-1.5 mt-1">
-                <span className="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">
-                  {TYPE_LABEL[item.type] ?? item.type}
-                </span>
-                {item.category && (
-                  <span className="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">
-                    {item.category}
-                  </span>
-                )}
-                <span className="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">
-                  {item.displayMode === "card" ? "Card" : "Full"}
-                </span>
+                <Chip>{TYPE_LABEL[item.type] ?? item.type}</Chip>
+                {item.category && <Chip>{item.category}</Chip>}
+                <Chip>{item.displayMode === "card" ? "Card" : "Full"}</Chip>
                 {!item.isVisible && (
-                  <span className="text-xs bg-amber-100 text-amber-800 rounded-full px-2 py-0.5 font-medium">
+                  <Chip tone="warning" dot>
                     Hidden
-                  </span>
+                  </Chip>
                 )}
                 {item.isMissing && (
-                  <span className="text-xs bg-red-100 text-red-700 rounded-full px-2 py-0.5 font-medium">
+                  <Chip tone="danger" dot>
                     Deleted from library
-                  </span>
+                  </Chip>
                 )}
               </span>
             </span>
@@ -468,32 +478,33 @@ export default function WallScreen({
             <button
               type="button"
               onClick={() => void toggleVisible(item)}
-              className="flex-1 rounded-lg border border-gray-300 text-sm font-medium py-2"
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-ui border border-ui-border-strong bg-surface text-sm font-medium py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 text-ui-text"
             >
-              {item.isVisible ? "👁 Hide" : "👁 Show"}
+              <Icon icon={item.isVisible ? EyeOff : Eye} size={16} />
+              {item.isVisible ? "Hide" : "Show"}
             </button>
             <button
               type="button"
               disabled={index === 0}
               onClick={() => void move(index, -1)}
-              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2 disabled:opacity-40"
+              className="flex items-center justify-center rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 disabled:opacity-40 font-sans min-h-11 min-w-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 text-ui-text"
               aria-label="Move up"
             >
-              ↑
+              <Icon icon={ChevronUp} size={18} />
             </button>
             <button
               type="button"
               disabled={index === items.length - 1}
               onClick={() => void move(index, 1)}
-              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2 disabled:opacity-40"
+              className="flex items-center justify-center rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 disabled:opacity-40 font-sans min-h-11 min-w-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 text-ui-text"
               aria-label="Move down"
             >
-              ↓
+              <Icon icon={ChevronDown} size={18} />
             </button>
             <button
               type="button"
               onClick={() => void remove(item)}
-              className="rounded-lg border border-red-200 text-red-600 text-sm font-medium px-3 py-2"
+              className="rounded-ui border border-danger/30 bg-surface text-danger text-sm font-medium px-3 py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               aria-label="Remove from wall"
             >
               Remove
@@ -509,27 +520,23 @@ export default function WallScreen({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
+            <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
+              <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+            </div>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold text-gray-900">Add from Library</h2>
-              <button
-                type="button"
-                onClick={closePicker}
-                className="text-gray-500 text-xl leading-none px-2"
-                aria-label="Close"
-              >
-                ×
-              </button>
+              <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Add from Library</h2>
+              <IconButton icon={X} label="Close" onClick={closePicker} className="-mr-2" />
             </div>
             <input
               type="search"
               value={pickerQ}
               onChange={(e) => setPickerQ(e.target.value)}
               placeholder="Search your library…"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
             />
             {filteredLibrary.length === 0 && (
-              <p className="text-sm text-gray-500 py-4 text-center">
+              <p className="text-sm text-ui-muted py-4 text-center">
                 Nothing in the library yet. Guides and documents you save on the
                 computer show up here.
               </p>
@@ -537,23 +544,23 @@ export default function WallScreen({
             {filteredLibrary.map((pick) => (
               <div
                 key={pick.id}
-                className="flex items-center gap-3 rounded-xl border border-gray-200 p-3 mb-2"
+                className="flex items-center gap-3 rounded-ui-lg border border-ui-border p-3 mb-2 shadow-card"
               >
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{pick.title}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">
+                  <p className="font-sans text-sm font-medium text-ui-text truncate">{pick.title}</p>
+                  <p className="text-xs text-ui-muted mt-0.5">
                     {TYPE_LABEL[pick.type] ?? pick.type}
                     {pick.category ? ` · ${pick.category}` : ""}
                   </p>
                 </div>
                 {pick.attached ? (
-                  <span className="text-sm font-medium text-primary">On the wall ✓</span>
+                  <span className="flex items-center gap-1 font-sans text-sm font-medium text-[var(--color-primary-text)]"><Icon icon={Check} size={16} />On the wall</span>
                 ) : (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void attach(pick)}
-                    className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+                    className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   >
                     Add
                   </button>
@@ -563,7 +570,7 @@ export default function WallScreen({
             <button
               type="button"
               onClick={closePicker}
-              className="w-full mt-2 rounded-lg border border-gray-300 font-medium py-3"
+              className="w-full mt-2 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Done
             </button>
@@ -578,29 +585,25 @@ export default function WallScreen({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
+            <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
+              <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+            </div>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold text-gray-900">Add to wall</h2>
-              <button
-                type="button"
-                onClick={closeUpload}
-                className="text-gray-500 text-xl leading-none px-2"
-                aria-label="Close"
-              >
-                ×
-              </button>
+              <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Add to wall</h2>
+              <IconButton icon={X} label="Close" onClick={closeUpload} className="-mr-2" />
             </div>
 
             {error && (
-              <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+              <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
                 {error}
               </p>
             )}
 
-            <p className="text-sm text-gray-600 mb-3 truncate">📎 {upload.file.name}</p>
+            <p className="flex items-center gap-1.5 font-sans text-sm text-ui-muted mb-3 truncate"><Icon icon={Paperclip} size={16} className="shrink-0" />{upload.file.name}</p>
 
             {upload.idWarning ? (
-              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 mb-3">
+              <div className="rounded-ui bg-warning/10 border border-warning/30 px-3 py-3 mb-3">
                 <p className="text-sm text-amber-900 mb-3">
                   This looks like an ID document. Everyone on this trip will see it on
                   the wall. If it isn&apos;t one, you can add it anyway.
@@ -610,14 +613,14 @@ export default function WallScreen({
                     type="button"
                     disabled={busy}
                     onClick={() => void submitUpload(true)}
-                    className="flex-1 rounded-lg bg-primary text-white text-sm font-medium py-2.5 disabled:opacity-50"
+                    className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium py-2.5 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   >
                     Add anyway
                   </button>
                   <button
                     type="button"
                     onClick={closeUpload}
-                    className="flex-1 rounded-lg border border-gray-300 text-sm font-medium py-2.5"
+                    className="flex-1 rounded-ui border border-ui-border-strong bg-surface text-sm font-medium py-2.5 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   >
                     Cancel
                   </button>
@@ -625,7 +628,7 @@ export default function WallScreen({
               </div>
             ) : (
               <>
-                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="upload-title">
+                <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="upload-title">
                   Title
                 </label>
                 <input
@@ -633,23 +636,23 @@ export default function WallScreen({
                   type="text"
                   value={upload.title}
                   onChange={(e) => setUpload({ ...upload, title: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
                 />
 
-                <p className="text-sm font-medium text-gray-700 mb-1">How it appears</p>
+                <p className="font-sans text-sm font-medium text-ui-text mb-1">How it appears</p>
                 {isPdfFile(upload.file) ? (
-                  <p className="text-sm text-gray-500 mb-3">
+                  <p className="text-sm text-ui-muted mb-3">
                     PDFs open in the document viewer — they always show as a card
                     travellers tap to open.
                   </p>
                 ) : (
-                  <div className="flex rounded-lg border border-gray-300 overflow-hidden mb-3" role="group" aria-label="How it appears">
+                  <div className="flex rounded-ui border border-ui-border-strong overflow-hidden mb-3" role="group" aria-label="How it appears">
                     <button
                       type="button"
                       onClick={() => setUpload({ ...upload, displayMode: "card" })}
                       aria-pressed={upload.displayMode === "card"}
-                      className={`flex-1 px-3 py-2.5 text-sm font-medium ${
-                        upload.displayMode === "card" ? "bg-primary text-white" : "bg-white text-gray-700"
+                      className={`flex-1 px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        upload.displayMode === "card" ? "bg-primary text-[var(--color-on-primary)]" : "bg-surface text-ui-text"
                       }`}
                     >
                       Card — tap to open
@@ -658,8 +661,8 @@ export default function WallScreen({
                       type="button"
                       onClick={() => setUpload({ ...upload, displayMode: "full" })}
                       aria-pressed={upload.displayMode === "full"}
-                      className={`flex-1 px-3 py-2.5 text-sm font-medium ${
-                        upload.displayMode === "full" ? "bg-primary text-white" : "bg-white text-gray-700"
+                      className={`flex-1 px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        upload.displayMode === "full" ? "bg-primary text-[var(--color-on-primary)]" : "bg-surface text-ui-text"
                       }`}
                     >
                       Full — on the wall
@@ -669,7 +672,7 @@ export default function WallScreen({
 
                 {upload.showDescription ? (
                   <>
-                    <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="upload-desc">
+                    <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="upload-desc">
                       Description
                     </label>
                     <textarea
@@ -677,14 +680,14 @@ export default function WallScreen({
                       value={upload.description}
                       onChange={(e) => setUpload({ ...upload, description: e.target.value })}
                       rows={2}
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+                      className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
                     />
                   </>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setUpload({ ...upload, showDescription: true })}
-                    className="text-sm font-medium text-primary mb-3"
+                    className="font-sans text-sm font-medium text-[var(--color-primary-text)] mb-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     + Add a description
                   </button>
@@ -694,7 +697,7 @@ export default function WallScreen({
                   type="button"
                   disabled={busy || !upload.title.trim()}
                   onClick={() => void submitUpload()}
-                  className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+                  className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   {busy ? "Uploading…" : "Add to wall"}
                 </button>
@@ -711,28 +714,24 @@ export default function WallScreen({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
+            <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
+              <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+            </div>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold text-gray-900 truncate">{itemSheet.title}</h2>
-              <button
-                type="button"
-                onClick={closeItemSheet}
-                className="text-gray-500 text-xl leading-none px-2 shrink-0"
-                aria-label="Close"
-              >
-                ×
-              </button>
+              <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text truncate">{itemSheet.title}</h2>
+              <IconButton icon={X} label="Close" onClick={closeItemSheet} className="-mr-2" />
             </div>
 
             {error && (
-              <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+              <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
                 {error}
               </p>
             )}
 
             {itemSheet.sourceType === "portal_specific" && (
               <>
-                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="item-title">
+                <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="item-title">
                   Title
                 </label>
                 <input
@@ -740,9 +739,9 @@ export default function WallScreen({
                   type="text"
                   value={sheetTitle}
                   onChange={(e) => setSheetTitle(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
                 />
-                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="item-desc">
+                <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="item-desc">
                   Description
                 </label>
                 <textarea
@@ -750,20 +749,20 @@ export default function WallScreen({
                   value={sheetDescription}
                   onChange={(e) => setSheetDescription(e.target.value)}
                   rows={2}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
                 />
               </>
             )}
 
-            <p className="text-sm font-medium text-gray-700 mb-1">How it appears</p>
+            <p className="font-sans text-sm font-medium text-ui-text mb-1">How it appears</p>
             {itemSheet.canBeFull ? (
-              <div className="flex rounded-lg border border-gray-300 overflow-hidden mb-3" role="group" aria-label="How it appears">
+              <div className="flex rounded-ui border border-ui-border-strong overflow-hidden mb-3" role="group" aria-label="How it appears">
                 <button
                   type="button"
                   onClick={() => setSheetMode("card")}
                   aria-pressed={sheetMode === "card"}
-                  className={`flex-1 px-3 py-2.5 text-sm font-medium ${
-                    sheetMode === "card" ? "bg-primary text-white" : "bg-white text-gray-700"
+                  className={`flex-1 px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    sheetMode === "card" ? "bg-primary text-[var(--color-on-primary)]" : "bg-surface text-ui-text"
                   }`}
                 >
                   Card — tap to open
@@ -772,15 +771,15 @@ export default function WallScreen({
                   type="button"
                   onClick={() => setSheetMode("full")}
                   aria-pressed={sheetMode === "full"}
-                  className={`flex-1 px-3 py-2.5 text-sm font-medium ${
-                    sheetMode === "full" ? "bg-primary text-white" : "bg-white text-gray-700"
+                  className={`flex-1 px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    sheetMode === "full" ? "bg-primary text-[var(--color-on-primary)]" : "bg-surface text-ui-text"
                   }`}
                 >
                   Full — on the wall
                 </button>
               </div>
             ) : (
-              <p className="text-sm text-gray-500 mb-3">
+              <p className="text-sm text-ui-muted mb-3">
                 {itemSheet.type === "pdf"
                   ? "PDFs open in the document viewer — they always show as a card travellers tap to open."
                   : "Itineraries always show as a card travellers tap to open."}
@@ -791,7 +790,7 @@ export default function WallScreen({
               type="button"
               disabled={busy}
               onClick={() => void saveItemSheet()}
-              className="w-full rounded-lg bg-primary text-white font-medium py-3 mb-2 disabled:opacity-50"
+              className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 mb-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {busy ? "Saving…" : "Save"}
             </button>
@@ -802,9 +801,9 @@ export default function WallScreen({
                   void toggleVisible(itemSheet);
                   closeItemSheet();
                 }}
-                className="flex-1 rounded-lg border border-gray-300 text-sm font-medium py-2.5"
+                className="flex-1 rounded-ui border border-ui-border-strong bg-surface text-sm font-medium py-2.5 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
-                {itemSheet.isVisible ? "👁 Hide from wall" : "👁 Show on wall"}
+                <span className="flex items-center justify-center gap-1.5"><Icon icon={itemSheet.isVisible ? EyeOff : Eye} size={16} />{itemSheet.isVisible ? "Hide from wall" : "Show on wall"}</span>
               </button>
               <button
                 type="button"
@@ -812,7 +811,7 @@ export default function WallScreen({
                   void remove(itemSheet);
                   closeItemSheet();
                 }}
-                className="flex-1 rounded-lg border border-red-200 text-red-600 text-sm font-medium py-2.5"
+                className="flex-1 rounded-ui border border-danger/30 bg-surface text-danger text-sm font-medium py-2.5 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Remove
               </button>
@@ -824,12 +823,12 @@ export default function WallScreen({
       {/* Undo toast */}
       {toast && (
         <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
-          <div className="rounded-xl bg-gray-900 text-white px-4 py-3 flex items-center justify-between shadow-xl">
+          <div className="rounded-ui-lg bg-ui-text text-white px-4 py-3 flex items-center justify-between shadow-raise font-sans">
             <span className="text-sm truncate">Removed “{toast.label}”</span>
             <button
               type="button"
               onClick={() => void bringBack(toast.tombstoneId)}
-              className="text-sm font-semibold text-white underline px-2 shrink-0"
+              className="text-sm font-semibold text-white underline px-2 shrink-0 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Undo
             </button>

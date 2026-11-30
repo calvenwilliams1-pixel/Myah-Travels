@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import MemberCard, { type MemberCardData } from "./MemberCard";
 import AddTravellerSheet from "./AddTravellerSheet";
+import { SectionHeader } from "@/components/ui/SectionHeader";
 
 export default function PeopleSection({
   portalId,
@@ -18,18 +19,21 @@ export default function PeopleSection({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="font-semibold">Travellers ({members.length})</h2>
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="text-sm font-medium text-primary"
-        >
-          + Add
-        </button>
-      </div>
+      <SectionHeader
+        trailing={
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            + Add
+          </button>
+        }
+      >
+        Travellers ({members.length})
+      </SectionHeader>
       {members.length === 0 ? (
-        <p className="text-sm text-gray-500">No travellers yet. Add the first one.</p>
+        <p className="text-sm text-ui-muted">No travellers yet. Add the first one.</p>
       ) : (
         <div className="space-y-3">
           {members.map((m) => (

@@ -2,6 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Inbox, Paperclip } from "lucide-react";
+import { Chip } from "@/components/ui/Chip";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 
 /**
  * Inquiries list (People hub, Inquiries segment). Newest first,
@@ -35,13 +39,26 @@ const STATUSES = [
 export function statusPillClass(status: string): string {
   switch (status) {
     case "new":
-      return "bg-blue-100 text-blue-800";
+      return "bg-info/10 text-blue-800";
     case "contacted":
-      return "bg-amber-100 text-amber-800";
+      return "bg-warning/10 text-amber-800";
     case "booked":
-      return "bg-green-100 text-green-800";
+      return "bg-success/10 text-green-800";
     default:
-      return "bg-gray-100 text-gray-600";
+      return "bg-black/[0.06] text-ui-muted";
+  }
+}
+
+export function statusTone(status: string): "info" | "warning" | "success" | "neutral" {
+  switch (status) {
+    case "new":
+      return "info";
+    case "contacted":
+      return "warning";
+    case "booked":
+      return "success";
+    default:
+      return "neutral";
   }
 }
 
@@ -185,10 +202,10 @@ export default function InquiriesList() {
               key={s.key}
               type="button"
               onClick={() => setStatus(s.key)}
-              className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium border ${
+              className={`whitespace-nowrap rounded-full px-3.5 min-h-11 font-sans text-sm font-medium border transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 active
-                  ? "bg-primary text-white border-primary"
-                  : "bg-white text-gray-700 border-gray-300"
+                  ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                  : "bg-surface text-ui-text border-ui-border-strong"
               }`}
             >
               {s.label}
@@ -203,24 +220,24 @@ export default function InquiriesList() {
         value={q}
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder="Search name, email or destination"
-        className="mt-3 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        className="mt-3 w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
         aria-label="Search inquiries"
       />
 
-      {error && <p className="text-sm text-red-700 mt-3">{error}</p>}
+      {error && <p className="text-sm text-red-800 mt-3">{error}</p>}
 
       {loading && items.length === 0 ? (
-        <p className="text-sm text-gray-500 mt-4">Loading…</p>
+        <p className="font-sans text-sm text-ui-muted mt-4">Loading…</p>
       ) : items.length === 0 ? (
         <div className="mt-4">
           {total === 0 && !q.trim() ? (
-            <p className="text-sm text-gray-500">
-              No inquiries yet. When someone fills in the contact form,
-              they&apos;ll appear here — and you&apos;ll get an email too.
-            </p>
+            <EmptyState
+              icon={Inbox}
+              title="No inquiries yet. When someone fills in the contact form, they'll appear here — and you'll get an email too."
+            />
           ) : (
             <>
-              <p className="text-sm text-gray-500">
+              <p className="font-sans text-sm text-ui-muted">
                 {q.trim()
                   ? "Nothing matches that search."
                   : `No ${statusLabel(status)} inquiries.`}
@@ -232,7 +249,7 @@ export default function InquiriesList() {
                     setStatus("all");
                     setQ("");
                   }}
-                  className="mt-2 rounded-full border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700"
+                  className="mt-2 rounded-full border border-ui-border-strong bg-surface px-3.5 text-sm font-medium text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Show all
                 </button>
@@ -245,28 +262,30 @@ export default function InquiriesList() {
           {items.map((item) => (
             <div
               key={item.id}
-              className="bg-white border border-gray-200 rounded-lg p-3 shadow-sm"
+              className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card"
             >
-              <Link href={`/m/inquiries/${item.id}`} className="block">
+              <Link href={`/m/inquiries/${item.id}`} className="block rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="font-medium text-gray-900 truncate">{item.fullName}</p>
-                  <span
-                    className={`text-xs px-2 py-0.5 rounded whitespace-nowrap ${statusPillClass(item.status)}`}
-                  >
+                  <p className="font-sans font-medium text-ui-text truncate">{item.fullName}</p>
+                  <Chip tone={statusTone(item.status)} dot className="shrink-0">
                     {statusLabel(item.status)}
-                  </span>
+                  </Chip>
                 </div>
-                <p className="text-sm text-gray-600 mt-0.5">
-                  {item.destination || "No destination yet"}
-                  {item.createdAt ? ` · ${fmtDate(item.createdAt)}` : ""}
-                  {item.hasAttachments ? " · 📎" : ""}
+                <p className="font-sans text-sm text-ui-muted mt-0.5 flex items-center gap-1">
+                  <span>
+                    {item.destination || "No destination yet"}
+                    {item.createdAt ? ` · ${fmtDate(item.createdAt)}` : ""}
+                  </span>
+                  {item.hasAttachments && (
+                    <Icon icon={Paperclip} size={14} className="shrink-0" />
+                  )}
                 </p>
               </Link>
               {item.status === "new" && (
                 <button
                   type="button"
                   onClick={() => markContacted(item)}
-                  className="mt-2 rounded-lg border border-gray-300 text-sm font-medium px-3 py-1.5 text-gray-700"
+                  className="mt-2 rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-1.5 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Mark contacted
                 </button>
@@ -278,7 +297,7 @@ export default function InquiriesList() {
               type="button"
               disabled={loading}
               onClick={() => load({ append: true, cursor: nextCursor })}
-              className="w-full rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-medium text-gray-700 disabled:opacity-50"
+              className="w-full rounded-ui border border-ui-border-strong bg-surface py-2.5 text-sm font-medium text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {loading ? "Loading…" : "Show more"}
             </button>
@@ -288,12 +307,12 @@ export default function InquiriesList() {
 
       {toast && (
         <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
-          <div className="flex items-center gap-3 rounded-full bg-gray-900 text-white text-sm px-4 py-2.5 shadow-lg">
+          <div className="flex items-center gap-3 rounded-full bg-ui-text text-white font-sans text-sm px-4 py-2.5 shadow-raise">
             <span>Marked as Contacted</span>
             <button
               type="button"
               onClick={undoMarkContacted}
-              className="font-semibold text-amber-300"
+              className="font-semibold text-amber-300 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Undo
             </button>

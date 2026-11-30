@@ -1,14 +1,33 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CalendarPlus,
+  Plane,
+  Sun,
+  Ticket,
+  UtensilsCrossed,
+  type LucideIcon,
+} from "lucide-react";
 import type { MobileDay, MobileItineraryPayload, MobileSegment } from "@/lib/mobile-api";
 import SegmentSheet, { readDraft, type SavedSegmentResult } from "./SegmentSheet";
+import { Icon } from "@/components/ui/Icon";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 const TYPE_LABELS: Record<string, string> = {
   activity: "Activity",
   meal: "Meal",
   travel: "Travel",
   free_day: "Free Day",
+};
+
+// UI polish pass: small type glyphs on segment cards (decorative;
+// the type word still shows in the meta line).
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  activity: Ticket,
+  meal: UtensilsCrossed,
+  travel: Plane,
+  free_day: Sun,
 };
 
 interface RemovedItem {
@@ -245,7 +264,7 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
   }
 
   if (!selectedDay) {
-    return <p className="text-sm text-gray-500">This trip has no days yet.</p>;
+    return <EmptyState icon={CalendarPlus} title="This trip has no days yet." />;
   }
 
   return (
@@ -264,10 +283,10 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
             aria-selected={d.date === selectedDate}
             data-date={d.date}
             onClick={() => setSelectedDate(d.date)}
-            className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium ${
+            className={`whitespace-nowrap rounded-full border px-3.5 min-h-11 inline-flex items-center font-sans text-sm font-medium transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               d.date === selectedDate
-                ? "bg-primary text-white border-primary"
-                : "bg-white text-gray-700 border-gray-300"
+                ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                : "bg-surface text-ui-text border-ui-border-strong"
             }`}
           >
             {fmtDayLabel(d.date)}
@@ -276,34 +295,39 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
       </div>
 
       {selectedDay.title && (
-        <h2 className="font-semibold text-gray-900 mt-2">{selectedDay.title}</h2>
+        <h2 className="font-sans text-[17px] font-semibold leading-[22px] text-ui-text mt-2">{selectedDay.title}</h2>
       )}
       {selectedDay.orderMode === "manual" && selectedDay.segments.length > 0 && (
-        <p className="text-xs text-gray-500 mt-1">This day is in your order.</p>
+        <p className="text-xs text-ui-muted mt-1">This day is in your order.</p>
       )}
 
       <div className="space-y-2 mt-3">
         {selectedDay.segments.length === 0 ? (
-          <p className="text-sm text-gray-500">Nothing planned this day yet.</p>
+          <EmptyState icon={CalendarPlus} title="Nothing planned this day yet." />
         ) : (
           selectedDay.segments.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setSheet({ segment: s })}
-              className={`block w-full text-left bg-white border rounded-lg p-3 shadow-sm ${
-                s.id === highlightId ? "border-primary" : "border-gray-200"
+              className={`block w-full text-left bg-surface border rounded-ui p-3 shadow-card transition duration-100 active:scale-[0.99] active:bg-black/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                s.id === highlightId ? "border-primary" : "border-ui-border"
               }`}
             >
               <div className="flex items-baseline gap-2">
-                <span className="text-sm font-medium text-gray-500 w-14 shrink-0">
+                <span className="font-sans text-sm font-medium text-ui-muted w-14 shrink-0">
                   {s.startTime ?? "—"}
                 </span>
-                <span className="font-medium text-gray-900">{s.title}</span>
+                <span className="font-sans font-medium text-ui-text">{s.title}</span>
               </div>
-              <p className="text-xs text-gray-500 mt-0.5 ml-16">
-                {TYPE_LABELS[s.type] ?? s.type}
-                {s.location ? ` · ${s.location}` : ""}
+              <p className="font-sans text-xs text-ui-muted mt-0.5 ml-16 flex items-center gap-1">
+                {TYPE_ICONS[s.type] && (
+                  <Icon icon={TYPE_ICONS[s.type]} size={12} className="shrink-0" />
+                )}
+                <span>
+                  {TYPE_LABELS[s.type] ?? s.type}
+                  {s.location ? ` · ${s.location}` : ""}
+                </span>
               </p>
             </button>
           ))
@@ -313,13 +337,13 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
       <button
         type="button"
         onClick={() => setSheet({})}
-        className="w-full mt-4 rounded-lg bg-primary text-white font-medium py-3 hover:opacity-90"
+        className="w-full mt-4 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 hover:opacity-90"
       >
         + Add
       </button>
 
       {draftRestored && sheet && (
-        <p className="text-xs text-gray-500 mt-2">Welcome back — your entry is still here.</p>
+        <p className="text-xs text-ui-muted mt-2">Welcome back — your entry is still here.</p>
       )}
 
       {removed.length > 0 && (
@@ -327,7 +351,7 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
           <button
             type="button"
             onClick={() => setShowRemoved((v) => !v)}
-            className="text-sm font-medium text-gray-600"
+            className="font-sans text-sm font-medium text-ui-muted min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {showRemoved ? "−" : "+"} Recently removed ({removed.length})
           </button>
@@ -336,13 +360,13 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
               {removed.map((r) => (
                 <div
                   key={r.tombstoneId}
-                  className="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-lg px-3 py-2"
+                  className="flex items-center justify-between bg-canvas border border-ui-border rounded-ui px-3 py-2"
                 >
-                  <span className="text-sm text-gray-700">{r.label}</span>
+                  <span className="text-sm text-ui-text">{r.label}</span>
                   <button
                     type="button"
                     onClick={() => bringBack(r.tombstoneId)}
-                    className="text-sm font-medium text-primary ml-3"
+                    className="font-sans text-sm font-medium text-[var(--color-primary-text)] ml-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     Bring back
                   </button>
@@ -372,7 +396,7 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
       )}
 
       {toast && (
-        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-lg bg-gray-900 text-white px-4 py-3 shadow-lg">
+        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-ui bg-ui-text text-white px-4 py-3 shadow-lg">
           <span className="text-sm">{toast.label}</span>
           <button
             type="button"

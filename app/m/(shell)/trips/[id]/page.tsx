@@ -110,14 +110,14 @@ export default async function MobileTripPage({
   return (
     <div>
       {portalId !== null && <RememberPortal portalId={portalId} />}
-      <Link href="/m/trips" className="text-sm text-primary hover:underline">
+      <Link href="/m/trips" className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         ← Trips
       </Link>
-      <h1 className="text-xl font-semibold mt-2 mb-3">{payload.itinerary.title}</h1>
+      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mt-2 mb-3">{payload.itinerary.title}</h1>
 
       <nav
         aria-label="Trip sections"
-        className="sticky top-14 z-30 bg-gray-50 -mx-4 px-4 py-2 flex gap-2 overflow-x-auto"
+        className="sticky top-14 z-30 bg-canvas -mx-4 px-4 py-2 flex gap-2 overflow-x-auto"
       >
         {[
           ["#plan", "Plan"],
@@ -133,7 +133,7 @@ export default async function MobileTripPage({
           <a
             key={href}
             href={href}
-            className="whitespace-nowrap rounded-full border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700"
+            className="whitespace-nowrap rounded-full border border-ui-border-strong bg-surface px-3.5 min-h-11 inline-flex items-center font-sans text-sm font-medium text-ui-text transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {label}
           </a>
@@ -141,7 +141,7 @@ export default async function MobileTripPage({
         {portalId !== null && (
           <Link
             href={`/m/portals/${portalId}/preview`}
-            className="whitespace-nowrap rounded-full border border-primary bg-primary px-3 py-1.5 text-sm font-medium text-white"
+            className="whitespace-nowrap rounded-full border border-primary bg-primary px-3.5 min-h-11 inline-flex items-center font-sans text-sm font-medium text-[var(--color-on-primary)] transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Preview
           </Link>

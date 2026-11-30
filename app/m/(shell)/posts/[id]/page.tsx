@@ -29,7 +29,7 @@ export default async function MobilePostEditPage({
     readOnlyContent = parsed ? (
       <PostRenderer blocks={parsed.blocks} template={parsed.template} isPreview={false} />
     ) : (
-      <p className="p-4 text-gray-500 italic">Content unavailable.</p>
+      <p className="p-4 text-ui-muted italic">Content unavailable.</p>
     );
   }
 

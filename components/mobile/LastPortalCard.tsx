@@ -21,10 +21,10 @@ export default function LastPortalCard({
   return (
     <PortalPreviewLink
       portalId={portal.id}
-      className="block bg-primary text-white rounded-lg p-4 shadow-sm mb-4 hover:opacity-90"
+      className="block bg-primary text-[var(--color-on-primary)] rounded-ui-lg p-4 shadow-card mb-4 transition duration-100 hover:opacity-90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
     >
-      <p className="text-xs opacity-80">Last opened</p>
-      <p className="font-semibold">{portal.name} →</p>
+      <p className="font-sans text-xs opacity-80">Last opened</p>
+      <p className="font-sans font-semibold">{portal.name} →</p>
     </PortalPreviewLink>
   );
 }

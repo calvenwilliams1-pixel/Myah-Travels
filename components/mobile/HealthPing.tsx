@@ -50,7 +50,7 @@ export default function HealthPing() {
 
   if (state === "ok") return null;
   return (
-    <div className="bg-amber-100 border-b border-amber-200 text-amber-900 text-sm text-center px-4 py-2">
+    <div className="bg-amber-100 border-b border-warning/30 text-amber-900 text-sm text-center px-4 py-2">
       {state === "offline"
         ? "You're offline. Anything you type is kept on this phone."
         : "Can't reach MyCalTravels right now. Anything you type is kept on this phone."}

@@ -10,23 +10,23 @@ export default async function MobilePreviewListPage() {
 
   return (
     <div>
-      <h1 className="text-xl font-semibold mb-1">Preview</h1>
-      <p className="text-sm text-gray-500 mb-4">
+      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mb-1">Preview</h1>
+      <p className="text-sm text-ui-muted mb-4">
         See a trip the way your client sees it.
       </p>
       <LastPortalCard portals={portals.map((p) => ({ id: p.id, name: p.name }))} />
       {portals.length === 0 ? (
-        <p className="text-sm text-gray-500">No portals yet.</p>
+        <p className="text-sm text-ui-muted">No portals yet.</p>
       ) : (
         <div className="space-y-3">
           {portals.map((portal) => (
             <PortalPreviewLink
               key={portal.id}
               portalId={portal.id}
-              className="flex items-center justify-between bg-white border border-gray-200 rounded-lg p-4 shadow-sm hover:border-gray-300"
+              className="flex items-center justify-between bg-surface border border-ui-border rounded-ui-lg p-4 shadow-card hover:border-ui-border-strong transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span className="font-medium text-gray-900">{portal.name}</span>
-              <span className="text-primary text-sm font-medium">View →</span>
+              <span className="font-medium text-ui-text">{portal.name}</span>
+              <span className="font-sans text-[var(--color-primary-text)] text-sm font-medium">View →</span>
             </PortalPreviewLink>
           ))}
         </div>

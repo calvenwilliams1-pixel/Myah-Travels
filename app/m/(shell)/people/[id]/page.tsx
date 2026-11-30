@@ -22,10 +22,10 @@ export default async function MobilePersonPage({
     if (err instanceof MobileApiError && err.status === 404) {
       return (
         <div>
-          <Link href="/m/people?tab=clients" className="text-sm font-medium text-primary">
+          <Link href="/m/people?tab=clients" className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             ← Clients
           </Link>
-          <p className="text-sm text-gray-500 mt-3">That client isn&apos;t here anymore.</p>
+          <p className="text-sm text-ui-muted mt-3">That client isn&apos;t here anymore.</p>
         </div>
       );
     }

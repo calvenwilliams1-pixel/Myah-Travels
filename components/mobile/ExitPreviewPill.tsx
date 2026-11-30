@@ -19,13 +19,13 @@ export default function ExitPreviewPill({ portalId }: { portalId: number }) {
           if (window.history.length > 1) router.back();
           else router.push(`/m/portals/${portalId}`);
         }}
-        className="fixed left-3 z-50 rounded-full bg-gray-900/85 text-white text-sm font-medium px-4 min-h-[44px] flex items-center shadow-lg backdrop-blur"
+        className="fixed left-3 z-50 rounded-full bg-ui-text/85 text-white font-sans text-sm font-medium px-4 min-h-[44px] flex items-center shadow-raise focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         style={{ top: "calc(env(safe-area-inset-top) + 0.75rem)" }}
       >
         ← Exit preview
       </button>
       <span
-        className="fixed left-1/2 -translate-x-1/2 z-50 rounded-full bg-gray-900/70 text-white text-xs font-medium px-3 py-1.5 pointer-events-none"
+        className="fixed left-1/2 -translate-x-1/2 z-50 rounded-full bg-ui-text/70 text-white font-sans text-xs font-medium px-3 py-1.5 pointer-events-none"
         style={{ bottom: "calc(env(safe-area-inset-bottom) + 0.75rem)" }}
       >
         Client Preview — nothing is recorded

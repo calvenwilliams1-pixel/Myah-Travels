@@ -30,11 +30,11 @@ export default async function MobilePostPreviewPage({
       <div className="flex items-center justify-between mb-3">
         <Link
           href={`/m/posts/${post.id}`}
-          className="text-sm text-primary hover:underline"
+          className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           ← Back to editing
         </Link>
-        <span className="text-xs font-medium rounded-full px-2.5 py-1 bg-gray-100 text-gray-600">
+        <span className="text-xs font-medium rounded-full px-2.5 py-1 bg-black/[0.05] text-ui-muted">
           {post.status === "published" ? "Live on your site" : "Preview — not live yet"}
         </span>
       </div>

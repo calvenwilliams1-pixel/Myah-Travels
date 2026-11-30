@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { FileText } from "lucide-react";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import { useRouter } from "next/navigation";
 import { compressImage } from "./imageCompress";
+import { Icon } from "@/components/ui/Icon";
 
 export interface DocumentCardData {
   id: number;
@@ -122,17 +124,17 @@ export default function DocumentsSection({
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <h2 className="font-semibold">Private documents — travellers can&apos;t see these ({documents.length})</h2>
+        <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Private documents — travellers can&apos;t see these ({documents.length})</h2>
         <button
           type="button"
           disabled={uploading}
           onClick={() => fileRef.current?.click()}
-          className="text-sm font-medium text-primary disabled:opacity-50"
+          className="font-sans text-sm font-medium text-[var(--color-primary-text)] disabled:opacity-50 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
         >
           {uploading ? "Uploading…" : "+ Add"}
         </button>
       </div>
-      <p className="text-xs text-gray-500 mb-3">
+      <p className="text-xs text-ui-muted mb-3">
         Confirmations and vouchers go here. Passports and ID stay out — clients keep those
         themselves. Want travellers to see something? Put it on the Wall instead.
       </p>
@@ -150,7 +152,7 @@ export default function DocumentsSection({
       />
 
       {idWarning && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 mb-3">
+        <div className="rounded-ui bg-warning/10 border border-warning/30 px-3 py-2 mb-3">
           <p className="text-sm text-amber-900 mb-2">
             "{idWarning.name}" looks like an ID document. Those don't belong here. If it
             isn't one, you can upload it anyway.
@@ -160,14 +162,14 @@ export default function DocumentsSection({
               type="button"
               disabled={uploading}
               onClick={() => upload(idWarning, true)}
-              className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Upload anyway
             </button>
             <button
               type="button"
               onClick={() => setIdWarning(null)}
-              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2"
+              className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Cancel
             </button>
@@ -175,31 +177,34 @@ export default function DocumentsSection({
         </div>
       )}
 
-      {notice && <p className="text-sm text-green-700 mb-2">{notice}</p>}
-      {error && <p className="text-sm text-red-700 mb-2">{error}</p>}
+      {notice && <p className="text-sm text-green-800 mb-2">{notice}</p>}
+      {error && <p className="text-sm text-red-800 mb-2">{error}</p>}
 
       {documents.length === 0 ? (
-        <p className="text-sm text-gray-500">No documents yet.</p>
+        <p className="text-sm text-ui-muted">No documents yet.</p>
       ) : (
         <div className="space-y-2">
           {documents.map((d) => (
             <div
               key={d.id}
-              className="flex items-center justify-between bg-white border border-gray-200 rounded-lg px-3 py-2.5 shadow-sm"
+              className="flex items-center justify-between bg-surface border border-ui-border rounded-ui px-3 py-2.5 shadow-card"
             >
               <a
                 href={`/api/uploads/${d.filePath}`}
                 target="_blank"
                 rel="noreferrer"
-                className="min-w-0"
+                className="min-w-0 flex items-center gap-2.5 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <p className="text-sm font-medium text-gray-900 truncate">{d.title}</p>
-                <p className="text-xs text-gray-500">{fmtDate(d.uploadedAt)}</p>
+                <Icon icon={FileText} size={18} className="text-ui-subtle shrink-0" />
+                <span className="min-w-0">
+                  <span className="block font-sans text-sm font-medium text-ui-text truncate">{d.title}</span>
+                  <span className="block font-sans text-xs text-ui-muted">{fmtDate(d.uploadedAt)}</span>
+                </span>
               </a>
               <button
                 type="button"
                 onClick={() => remove(d)}
-                className="text-sm font-medium text-red-600 ml-3 shrink-0"
+                className="font-sans text-sm font-medium text-danger ml-3 shrink-0 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Remove
               </button>
@@ -213,7 +218,7 @@ export default function DocumentsSection({
           <button
             type="button"
             onClick={() => setShowRemoved((v) => !v)}
-            className="text-sm font-medium text-gray-600"
+            className="font-sans text-sm font-medium text-ui-muted min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {showRemoved ? "−" : "+"} Recently removed ({removed.length})
           </button>
@@ -222,13 +227,13 @@ export default function DocumentsSection({
               {removed.map((r) => (
                 <div
                   key={r.tombstoneId}
-                  className="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-lg px-3 py-2"
+                  className="flex items-center justify-between bg-canvas border border-ui-border rounded-ui px-3 py-2"
                 >
-                  <span className="text-sm text-gray-700">{r.label}</span>
+                  <span className="text-sm text-ui-text">{r.label}</span>
                   <button
                     type="button"
                     onClick={() => bringBack(r.tombstoneId)}
-                    className="text-sm font-medium text-primary ml-3"
+                    className="font-sans text-sm font-medium text-[var(--color-primary-text)] ml-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     Bring back
                   </button>
@@ -240,7 +245,7 @@ export default function DocumentsSection({
       )}
 
       {toast && (
-        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-lg bg-gray-900 text-white px-4 py-3 shadow-lg">
+        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-ui bg-ui-text text-white px-4 py-3 shadow-lg">
           <span className="text-sm">{toast.label}</span>
           <button
             type="button"

@@ -21,11 +21,11 @@ export default async function MobilePortalEditPage({
     <div>
       <Link
         href={`/m/portals/${portal.id}`}
-        className="text-sm text-primary hover:underline"
+        className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         ← {portal.name}
       </Link>
-      <h1 className="text-xl font-semibold mt-2 mb-4">Trip Details &amp; Cover</h1>
+      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mt-2 mb-4">Trip Details &amp; Cover</h1>
       <PortalEditForm portal={portal} />
     </div>
   );

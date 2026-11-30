@@ -15,9 +15,9 @@ import { mutationFetch } from "@/lib/client/pending-mutations";
 
 const PRESET_SWATCH: Record<string, { className?: string; style?: React.CSSProperties; label: string }> = {
   brand: { style: { background: "linear-gradient(120deg, #4a7c59 0%, #33573f 100%)" }, label: "Brand" },
-  minimal: { className: "bg-white", label: "Minimal" },
+  minimal: { className: "bg-surface", label: "Minimal" },
   coastal: { className: "bg-gradient-to-r from-blue-700 to-cyan-700", label: "Coastal" },
-  dark: { className: "bg-gray-900", label: "Dark" },
+  dark: { className: "bg-ui-text", label: "Dark" },
   desert: { className: "bg-gradient-to-r from-amber-300 to-orange-400", label: "Desert" },
   alpine: { className: "bg-gradient-to-r from-emerald-700 to-teal-700", label: "Alpine" },
   tropical: { className: "bg-gradient-to-r from-teal-700 to-rose-600", label: "Tropical" },
@@ -140,27 +140,27 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
 
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">Trip name</label>
+      <label className="block font-sans text-sm font-medium text-ui-text mb-1">Trip name</label>
       <input
         type="text"
         value={name}
         onChange={(e) => setName(e.target.value)}
-        className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+        className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
         maxLength={120}
       />
 
       <div className="grid grid-cols-2 gap-3 mb-1">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Leaves</label>
+          <label className="block font-sans text-sm font-medium text-ui-text mb-1">Leaves</label>
           <input
             type="date"
             value={departureDate}
             onChange={(e) => setDepartureDate(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2.5"
+            className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Returns</label>
+          <label className="block font-sans text-sm font-medium text-ui-text mb-1">Returns</label>
           <input
             type="date"
             value={returnDate}
@@ -169,11 +169,11 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
               setReturnDate(e.target.value);
               setConfirmEarlier(false);
             }}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2.5"
+            className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
       </div>
-      <p className="text-xs text-gray-500 mb-4">
+      <p className="text-xs text-ui-muted mb-4">
         {portal.isPromo
           ? "This portal never expires."
           : displayPurge
@@ -181,7 +181,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
             : "No end date yet — add a return date and client access will end 90 days after the trip."}
       </p>
 
-      <label className="block text-sm font-medium text-gray-700 mb-1">
+      <label className="block font-sans text-sm font-medium text-ui-text mb-1">
         Cover title
       </label>
       <input
@@ -189,11 +189,11 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
         value={heroTitle}
         onChange={(e) => setHeroTitle(e.target.value)}
         placeholder={name || "Trip name"}
-        className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+        className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
         maxLength={200}
       />
 
-      <label className="block text-sm font-medium text-gray-700 mb-1">
+      <label className="block font-sans text-sm font-medium text-ui-text mb-1">
         Cover subtitle
       </label>
       <input
@@ -201,7 +201,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
         value={heroSubtitle}
         onChange={(e) => setHeroSubtitle(e.target.value)}
         placeholder="e.g. June 15–22, 2026"
-        className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-4"
+        className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-4"
         maxLength={300}
       />
 
@@ -218,7 +218,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
         />
       </div>
 
-      <label className="block text-sm font-medium text-gray-700 mb-2">
+      <label className="block font-sans text-sm font-medium text-ui-text mb-2">
         Cover style (used when there&apos;s no photo)
       </label>
       <div className="flex flex-wrap gap-2 mb-5">
@@ -230,15 +230,15 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
               key={preset}
               type="button"
               onClick={() => setHeroPreset(preset)}
-              className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium ${
+              className={`flex items-center gap-2 rounded-full border px-3.5 min-h-11 font-sans text-sm font-medium bg-surface transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 selected
-                  ? "border-primary ring-2 ring-primary/30 text-gray-900"
-                  : "border-gray-300 text-gray-700"
+                  ? "border-primary ring-2 ring-primary/30 text-ui-text"
+                  : "border-ui-border-strong text-ui-text"
               }`}
               aria-pressed={selected}
             >
               <span
-                className={`inline-block w-5 h-5 rounded-full border border-gray-300 ${sw.className ?? ""}`}
+                className={`inline-block w-5 h-5 rounded-full border border-ui-border-strong ${sw.className ?? ""}`}
                 style={sw.style}
                 aria-hidden="true"
               />
@@ -249,7 +249,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
       </div>
 
       {confirmEarlier && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 mb-3">
+        <div className="rounded-ui bg-warning/10 border border-warning/30 px-3 py-2 mb-3">
           <p className="text-sm text-amber-900 mb-2">
             This ends client access sooner — {fmtDate(displayPurge)}. Save anyway?
           </p>
@@ -258,14 +258,14 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
               type="button"
               disabled={saving}
               onClick={save}
-              className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Save anyway
             </button>
             <button
               type="button"
               onClick={() => setConfirmEarlier(false)}
-              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2"
+              className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Keep editing
             </button>
@@ -274,7 +274,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
       )}
 
       {error && (
-        <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+        <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
           {error}
         </p>
       )}
@@ -283,7 +283,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
         type="button"
         disabled={saving || name.trim() === ""}
         onClick={save}
-        className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+        className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         {saving ? "Saving…" : "Save"}
       </button>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { Chip, type ChipTone } from "@/components/ui/Chip";
 
 export interface MemberCardData {
   id: number;
@@ -125,31 +126,33 @@ export default function MemberCard({
   }
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-3 shadow-sm">
+    <div className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium text-gray-900 truncate">{displayName}</p>
+          <p className="font-sans font-medium text-ui-text truncate">{displayName}</p>
           {member.name && (
-            <p className="text-sm text-gray-600 break-all">{member.email}</p>
+            <p className="font-sans text-sm text-ui-muted break-all">{member.email}</p>
           )}
         </div>
-        <span
-          className={`text-xs px-2 py-0.5 rounded whitespace-nowrap ${
-            paused
-              ? "bg-red-100 text-red-700"
+        <Chip
+          tone={
+            (paused
+              ? "danger"
               : member.link.openedAt
-                ? "bg-green-100 text-green-800"
+                ? "success"
                 : member.link.hasLink
-                  ? "bg-amber-100 text-amber-800"
-                  : "bg-gray-100 text-gray-600"
-          }`}
+                  ? "warning"
+                  : "neutral") as ChipTone
+          }
+          dot
+          className="shrink-0"
         >
           {memberStateLabel(member)}
-        </span>
+        </Chip>
       </div>
 
       {!paused && (member.lastVisitedAt || member.documentsOpened > 0 || member.itineraryUpdatedSinceView) && (
-        <div className="text-xs text-gray-500 mt-1 space-y-0.5">
+        <div className="text-xs text-ui-muted mt-1 space-y-0.5">
           {member.lastVisitedAt && <p>Last visited {fmtDate(member.lastVisitedAt)}</p>}
           {member.documentsTotal > 0 && (
             <p>
@@ -161,11 +164,11 @@ export default function MemberCard({
         </div>
       )}
 
-      {notice && <p className="text-sm text-green-700 mt-2">{notice}</p>}
-      {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
+      {notice && <p className="text-sm text-green-800 mt-2">{notice}</p>}
+      {error && <p className="text-sm text-red-800 mt-2">{error}</p>}
 
       {confirmResend ? (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 mt-3">
+        <div className="rounded-ui bg-warning/10 border border-warning/30 px-3 py-2 mt-3">
           <p className="text-sm text-amber-900 mb-2">
             {displayName} already has a link
             {member.link.lastSentAt ? ` from ${fmtAgo(member.link.lastSentAt)}` : ""}. A new
@@ -176,21 +179,21 @@ export default function MemberCard({
               type="button"
               disabled={busy}
               onClick={send}
-              className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Send anyway
             </button>
             <button
               type="button"
               onClick={() => setConfirmResend(false)}
-              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2"
+              className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Keep old link
             </button>
           </div>
         </div>
       ) : confirmPause ? (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 mt-3">
+        <div className="rounded-ui bg-danger/10 border border-danger/20 px-3 py-2 mt-3">
           <p className="text-sm text-red-900 mb-2">
             Pause {displayName}'s access? Their links stop working right away.
           </p>
@@ -199,14 +202,14 @@ export default function MemberCard({
               type="button"
               disabled={busy}
               onClick={() => setPaused(true)}
-              className="rounded-lg bg-red-600 text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+              className="rounded-ui bg-danger text-white text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Pause access
             </button>
             <button
               type="button"
               onClick={() => setConfirmPause(false)}
-              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2"
+              className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Cancel
             </button>
@@ -219,7 +222,7 @@ export default function MemberCard({
               type="button"
               disabled={busy}
               onClick={() => setPaused(false)}
-              className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Resume access
             </button>
@@ -229,7 +232,7 @@ export default function MemberCard({
                 type="button"
                 disabled={busy || cooldown > 0}
                 onClick={() => (member.link.hasLink ? setConfirmResend(true) : send())}
-                className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+                className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 {busy
                   ? "Sending…"
@@ -243,7 +246,7 @@ export default function MemberCard({
                 type="button"
                 disabled={busy}
                 onClick={() => setConfirmPause(true)}
-                className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2 text-gray-700 disabled:opacity-50"
+                className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Pause
               </button>
@@ -256,7 +259,7 @@ export default function MemberCard({
         <p className="mt-2">
           <Link
             href={`/m/people/${member.personId}`}
-            className="text-sm font-medium text-primary"
+            className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Client notes →
           </Link>

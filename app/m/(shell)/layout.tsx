@@ -1,6 +1,7 @@
 import React from "react";
 import TabBar from "@/components/mobile/TabBar";
 import InstallButton from "@/components/mobile/InstallButton";
+import NewLookNote from "@/components/mobile/NewLookNote";
 
 /**
  * Phone companion chrome: sticky header, centred column, bottom tab
@@ -24,6 +25,7 @@ export default function MobileShellLayout({
         </div>
       </header>
       <main className="flex-1 w-full max-w-2xl mx-auto px-3 py-4 pb-28">
+        <NewLookNote />
         {children}
       </main>
       <TabBar />

@@ -27,7 +27,7 @@ export default function LookSection({
   }
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <div className="rounded-ui-lg border border-ui-border bg-surface p-4 shadow-card">
       <LookPicker themePack={themePack} themeArt={themeArt} onSave={onSave} />
     </div>
   );

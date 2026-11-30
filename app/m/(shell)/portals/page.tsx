@@ -1,7 +1,10 @@
 import React from "react";
 import Link from "next/link";
+import { Luggage } from "lucide-react";
 import { listPortalsForMobile } from "@/lib/mobile-api/portals";
 import NewPortalButton from "@/components/mobile/NewPortalButton";
+import { Chip } from "@/components/ui/Chip";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export const dynamic = "force-dynamic";
 
@@ -34,41 +37,39 @@ export default async function MobilePortalsPage() {
 
   return (
     <div>
-      <h1 className="text-xl font-semibold mb-1">Portals</h1>
-      <p className="text-sm text-gray-500 mb-4">
+      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mb-1">Portals</h1>
+      <p className="text-sm text-ui-muted mb-4">
         Client trips, links and documents
       </p>
 
       <NewPortalButton />
 
       {portals.length === 0 && (
-        <p className="text-sm text-gray-500 py-6 text-center">
-          No portals yet. Create your first one above.
-        </p>
+        <EmptyState icon={Luggage} title="No portals yet. Create your first one above." />
       )}
 
       {portals.map((portal) => (
         <Link
           key={portal.id}
           href={`/m/portals/${portal.id}`}
-          className="block rounded-xl bg-white border border-gray-200 p-4 mb-3"
+          className="block rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <div className="flex items-start justify-between gap-2">
-            <p className="font-medium text-gray-900">{portal.name}</p>
+            <p className="font-sans font-medium text-ui-text">{portal.name}</p>
             {portal.isPromo && (
-              <span className="text-xs font-semibold bg-primary/10 text-primary rounded-full px-2 py-0.5 shrink-0">
+              <Chip tone="brand" dot className="shrink-0">
                 Promo
-              </span>
+              </Chip>
             )}
           </div>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-ui-muted mt-1">
             {portal.isPromo
               ? "Permanent deals portal"
               : portal.departureDate || portal.returnDate
                 ? `${fmtDate(portal.departureDate) || "—"} to ${fmtDate(portal.returnDate) || "—"}`
                 : "No dates yet"}
           </p>
-          <p className="text-xs text-gray-400 mt-2">
+          <p className="text-xs text-ui-subtle mt-2">
             {portal.memberCount} traveller{portal.memberCount === 1 ? "" : "s"}
             {" · "}
             {fmtAgo(portal.lastActivityAt)}

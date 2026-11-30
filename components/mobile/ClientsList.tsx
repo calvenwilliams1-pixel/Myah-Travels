@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { Users } from "lucide-react";
+import { ListGroup } from "@/components/ui/ListGroup";
+import { ListRow } from "@/components/ui/ListRow";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 /**
  * Clients list (People hub, Clients segment) — the client book:
@@ -76,49 +79,72 @@ export default function ClientsList() {
         value={q}
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder="Search name or email"
-        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
         aria-label="Search clients"
       />
 
-      {error && <p className="text-sm text-red-700 mt-3">{error}</p>}
+      {error && <p className="font-sans text-sm text-red-800 mt-3">{error}</p>}
 
       {loading && items.length === 0 ? (
-        <p className="text-sm text-gray-500 mt-4">Loading…</p>
+        <p className="font-sans text-sm text-ui-muted mt-4">Loading…</p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-gray-500 mt-4">
-          {q.trim()
-            ? "Nothing matches that search."
-            : "Your client book is empty. People are added as you invite travellers."}
-        </p>
+        <EmptyState
+          icon={Users}
+          title={
+            q.trim()
+              ? "Nothing matches that search."
+              : "Your client book is empty. People are added as you invite travellers."
+          }
+        />
       ) : (
-        <div className="space-y-3 mt-3">
-          {items.map((person) => (
-            <Link
-              key={person.id}
-              href={`/m/people/${person.id}`}
-              className="block bg-white border border-gray-200 rounded-lg p-3 shadow-sm"
-            >
-              <p className="font-medium text-gray-900 truncate">{person.name}</p>
-              <p className="text-sm text-gray-600 break-all">{person.email}</p>
-              <p className="text-xs text-gray-500 mt-0.5">
-                {person.tripCount === 0
-                  ? "No trips yet"
-                  : `${person.tripCount} ${person.tripCount === 1 ? "trip" : "trips"}`}
-              </p>
-            </Link>
-          ))}
+        <>
+          <ListGroup className="mt-3">
+            {items.map((person) => (
+              <ListRow
+                key={person.id}
+                href={`/m/people/${person.id}`}
+                chevron
+                leading={
+                  <span
+                    className="h-11 w-11 rounded-full bg-primary/10 text-[var(--color-primary-text)] shrink-0 flex items-center justify-center font-sans text-sm font-semibold"
+                    aria-hidden="true"
+                  >
+                    {initials(person.name)}
+                  </span>
+                }
+                title={person.name}
+                subtitle={
+                  <>
+                    <span className="block break-all">{person.email}</span>
+                    <span className="block">
+                      {person.tripCount === 0
+                        ? "No trips yet"
+                        : `${person.tripCount} ${person.tripCount === 1 ? "trip" : "trips"}`}
+                    </span>
+                  </>
+                }
+              />
+            ))}
+          </ListGroup>
           {nextCursor && (
             <button
               type="button"
               disabled={loading}
               onClick={() => load({ append: true, cursor: nextCursor })}
-              className="w-full rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-medium text-gray-700 disabled:opacity-50"
+              className="w-full mt-3 rounded-ui border border-ui-border-strong bg-surface py-2.5 font-sans text-sm font-medium text-ui-text disabled:opacity-50 min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {loading ? "Loading…" : "Show more"}
             </button>
           )}
-        </div>
+        </>
       )}
     </div>
   );
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }

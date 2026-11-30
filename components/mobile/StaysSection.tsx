@@ -2,7 +2,10 @@
 
 import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { BedDouble, Palmtree, Ship, type LucideIcon } from "lucide-react";
 import StaySheet, { type StayCardData } from "./StaySheet";
+import { Icon } from "@/components/ui/Icon";
+import { SectionHeader } from "@/components/ui/SectionHeader";
 
 function fmtDate(iso: string): string {
   return new Date(iso + "T12:00:00").toLocaleDateString("en-CA", {
@@ -15,6 +18,13 @@ const KIND_LABELS: Record<string, string> = {
   hotel: "Hotel",
   resort: "Resort",
   cruise: "Cruise",
+};
+
+// UI polish pass: decorative kind glyphs on stay cards.
+const KIND_ICONS: Record<string, LucideIcon> = {
+  hotel: BedDouble,
+  resort: Palmtree,
+  cruise: Ship,
 };
 
 export default function StaysSection({
@@ -44,18 +54,21 @@ export default function StaysSection({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="font-semibold">Stays ({stays.length})</h2>
-        <button
-          type="button"
-          onClick={() => setSheet({})}
-          className="text-sm font-medium text-primary"
-        >
-          + Add
-        </button>
-      </div>
+      <SectionHeader
+        trailing={
+          <button
+            type="button"
+            onClick={() => setSheet({})}
+            className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            + Add
+          </button>
+        }
+      >
+        Stays ({stays.length})
+      </SectionHeader>
       {stays.length === 0 ? (
-        <p className="text-sm text-gray-500">No stays yet. Add the hotel, resort, or ship.</p>
+        <p className="text-sm text-ui-muted">No stays yet. Add the hotel, resort, or ship.</p>
       ) : (
         <div className="space-y-2">
           {stays.map((s) => (
@@ -63,10 +76,15 @@ export default function StaysSection({
               key={s.id}
               type="button"
               onClick={() => setSheet({ stay: s })}
-              className="block w-full text-left bg-white border border-gray-200 rounded-lg p-3 shadow-sm"
+              className="block w-full text-left bg-surface border border-ui-border rounded-ui p-3 shadow-card transition duration-100 active:scale-[0.99] active:bg-black/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <p className="font-medium text-gray-900">{s.hotelName}</p>
-              <p className="text-xs text-gray-500 mt-0.5">
+              <p className="font-sans font-medium text-ui-text flex items-center gap-1.5">
+                {KIND_ICONS[s.kind] && (
+                  <Icon icon={KIND_ICONS[s.kind]} size={16} className="text-ui-subtle shrink-0" />
+                )}
+                <span>{s.hotelName}</span>
+              </p>
+              <p className="font-sans text-xs text-ui-muted mt-0.5">
                 {KIND_LABELS[s.kind] ?? s.kind}
                 {s.cruiseLine ? ` · ${s.cruiseLine}` : ""}
                 {s.mealPlan ? ` · ${s.mealPlan}` : ""} · {fmtDate(s.checkInDate)} →{" "}
@@ -96,7 +114,7 @@ export default function StaysSection({
       )}
 
       {toast && (
-        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-lg bg-gray-900 text-white px-4 py-3 shadow-lg">
+        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-ui bg-ui-text text-white px-4 py-3 shadow-lg">
           <span className="text-sm">{toast.label}</span>
           <button
             type="button"

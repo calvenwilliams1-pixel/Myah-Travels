@@ -55,7 +55,7 @@ export default function MobilePostPreviewOverlay({
           <button
             type="button"
             onClick={onClose}
-            className="text-sm text-primary hover:underline min-h-[44px] flex items-center"
+            className="font-sans text-sm text-[var(--color-primary-text)] hover:underline min-h-[44px] flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             ← Back to editing
           </button>

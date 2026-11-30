@@ -21,12 +21,12 @@ export default async function MobileNoticesPage({
     <div>
       <Link
         href={`/m/portals/${portal.id}/wall`}
-        className="text-sm text-primary hover:underline"
+        className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         ← Wall Content
       </Link>
-      <h1 className="text-xl font-semibold mt-2 mb-1">Notices</h1>
-      <p className="text-sm text-gray-500 mb-4">
+      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mt-2 mb-1">Notices</h1>
+      <p className="text-sm text-ui-muted mb-4">
         Short announcements at the top of this trip&apos;s wall.
       </p>
       <NoticesManager
