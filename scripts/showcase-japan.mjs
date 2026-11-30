@@ -57,7 +57,7 @@ if (old) {
 const portalId = db
   .prepare(
     `INSERT INTO portals (name, slug, departure_date, return_date, is_active, hero_title, hero_subtitle, hero_image, hero_preset)
-     VALUES (?, ?, '2027-03-20', '2027-04-02', 1, ?, ?, '/images/welcome-banner.jpg', 'minimal')`
+     VALUES (?, ?, '2027-03-20', '2027-04-02', 1, ?, ?, NULL, 'minimal')`
   )
   .run("Japan in Bloom — Demo", SLUG, "Japan in Bloom", "Fourteen days, four bases, zero rushing.").lastInsertRowid;
 

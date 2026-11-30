@@ -152,7 +152,7 @@ export default function LookPicker({
                   title={id}
                 >
                   <span className="h-px flex-1 bg-current opacity-40" />
-                  <ArtPiece id={id} className="h-5 w-auto max-w-[40px] shrink-0" />
+                  <ArtPiece id={id} className="h-6 w-auto max-w-[44px] shrink-0" />
                   <span className="h-px flex-1 bg-current opacity-40" />
                 </button>
               ))}
@@ -167,6 +167,8 @@ export default function LookPicker({
           <div className="flex items-center justify-between">
             <p className="text-xs text-gray-500">
               Tap a piece to use it. The same divider repeats every day.
+              Colours and font come from the look unless you pick your
+              own below.
             </p>
             <button
               type="button"
