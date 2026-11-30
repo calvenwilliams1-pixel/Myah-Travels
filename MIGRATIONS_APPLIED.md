@@ -1,0 +1,12 @@
+# Migrations applied
+
+`db:migrate` is broken (no drizzle journal) — migrations are applied
+manually with sqlite3. This ledger records what has been applied
+where, so nobody re-runs one. Add a row whenever you apply one.
+
+| Migration | Work clone (~/mct-work) | Preview (~/mycaltravels-preview) | Prod (~/mycaltravels) |
+|---|---|---|---|
+| 0001–0037 | applied historically | applied historically | applied historically |
+| 0038_mobile_tombstones | 2026-11-29 | 2026-11-29 | 2026-11-29 |
+| 0039_theme_packs | 2026-11-29 | 2026-11-29 | 2026-11-29 |
+| 0040_itinerary_photos | 2026-11-30 | 2026-11-30 | 2026-11-30 |
