@@ -22,8 +22,7 @@ export function CoverHorizon({ assetId }: { assetId: ArtAssetId | null }) {
   if (!assetId) return null;
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] text-[#f9fafb] print:text-gray-300"
-      style={{ height: "clamp(48px, 9vw, 96px)" }}
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[clamp(48px,9vw,96px)] text-[#f9fafb] print:h-8 print:text-gray-300"
       aria-hidden="true"
     >
       <ArtPiece id={assetId} slice className="block h-full w-full" />
