@@ -1,7 +1,17 @@
 import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getMemberLinkInfo, getPortalById, getPortalMembers } from "@/lib/portal";
+import {
+  getMemberLinkInfo,
+  getPortalById,
+  getPortalDocuments,
+  getPortalMembers,
+} from "@/lib/portal";
+import {
+  listRemovedDocumentsForPortal,
+  purgeExpiredDocumentTombstones,
+} from "@/lib/mobile-api/documents";
+import DocumentsSection from "@/components/mobile/DocumentsSection";
 import { getMemberViewSummary } from "@/lib/tracking";
 import PeopleSection from "@/components/mobile/PeopleSection";
 import type { MemberCardData } from "@/components/mobile/MemberCard";
@@ -16,10 +26,13 @@ export default async function MobilePortalDetailPage({
   const portal = await getPortalById(Number(params.id));
   if (!portal) notFound();
 
-  const [members, linkInfo, viewInfo] = await Promise.all([
+  await purgeExpiredDocumentTombstones().catch(() => {});
+  const [members, linkInfo, viewInfo, documents, removedDocs] = await Promise.all([
     getPortalMembers(portal.id),
     getMemberLinkInfo(portal.id),
     getMemberViewSummary(portal.id),
+    getPortalDocuments(portal.id),
+    listRemovedDocumentsForPortal(portal.id),
   ]);
   const cards: MemberCardData[] = members.map((m) => {
     const link = linkInfo.get(m.id);
@@ -61,6 +74,21 @@ export default async function MobilePortalDetailPage({
       </Link>
 
       <PeopleSection portalId={portal.id} members={cards} />
+
+      <div className="mt-8">
+        <DocumentsSection
+          portalId={portal.id}
+          documents={documents.map((d) => ({
+            id: d.id,
+            title: d.title,
+            fileName: d.fileName,
+            fileType: d.fileType,
+            filePath: d.filePath,
+            uploadedAt: d.uploadedAt,
+          }))}
+          removed={removedDocs}
+        />
+      </div>
     </div>
   );
 }

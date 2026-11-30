@@ -10,6 +10,7 @@ import {
   itinerarySegments,
   itineraryTravelLegs,
   mobileUndoTombstones,
+  portalDocuments,
 } from "@/drizzle/schema";
 import { addDaysToISODate } from "@/lib/itineraries/dates";
 import { getSegmentsForDay } from "@/lib/itineraries";
@@ -557,6 +558,27 @@ export function undoTombstoneComposite(
         date: day.date,
         itineraryRevision: tombstone.itineraryId ? readRevision(tx, tombstone.itineraryId) : null,
       },
+    };
+  }
+
+  if (tombstone.kind === "document") {
+    const { documentId } = JSON.parse(tombstone.payloadJson) as { documentId: number };
+    const doc = tx
+      .select()
+      .from(portalDocuments)
+      .where(eq(portalDocuments.id, documentId))
+      .get();
+    if (!doc) {
+      throw new MobileApiError(410, "undo_expired", "That can no longer be brought back.");
+    }
+    tx.update(portalDocuments)
+      .set({ deletedAt: null })
+      .where(eq(portalDocuments.id, documentId))
+      .run();
+    tx.delete(mobileUndoTombstones).where(eq(mobileUndoTombstones.id, tombstoneId)).run();
+    return {
+      status: 200,
+      payload: { restored: true, kind: "document", documentId },
     };
   }
 
