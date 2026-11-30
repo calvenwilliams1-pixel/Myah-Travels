@@ -38,6 +38,7 @@ import {
   isRoundTripStable,
   parseMobilePostContent,
   sanitizeDoc,
+  validateBlockRemoval,
   type AppliedPhonePatch,
   type TipTapDoc,
 } from "@/lib/posts/mobile-content";
@@ -191,6 +192,8 @@ export interface LockedSection {
   label: string;
   /** True when the section has no content yet (won't show publicly). */
   empty: boolean;
+  /** True when the block carries a real id the phone may remove. */
+  removable: boolean;
 }
 
 export interface MobilePostDetail {
@@ -242,6 +245,7 @@ function detailPayload(row: PostRow): MobilePostDetail {
             ? "Writing section"
             : (getBlockDefinition(block.type)?.label ?? block.type),
         empty: isBlockDataEmpty(block),
+        removable: typeof block.id === "string",
       });
     });
   }
@@ -414,6 +418,7 @@ export const createPostSchema = z.object({
     .max(200, "That title is too long."),
   /** Start from a template instead of a blank post (0044-era). */
   templateId: z.string().trim().min(1).max(100).optional(),
+  blank: z.boolean().optional(),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 
@@ -495,6 +500,20 @@ export const patchPostSchema = z.object({
   doc: z.unknown().optional(),
   featuredImage: PhotoPathSchema,
   resolveConflict: z.boolean().optional(),
+  removeBlockIds: z.array(z.string().min(1)).max(50).optional(),
+  restoreBlocks: z
+    .array(
+      z.object({
+        block: z.object({
+          id: z.string().min(1),
+          type: z.string().min(1),
+          data: z.record(z.unknown()),
+        }),
+        index: z.number().int().min(0),
+      })
+    )
+    .max(50)
+    .optional(),
 });
 export type PatchPostInput = z.infer<typeof patchPostSchema>;
 
@@ -542,7 +561,9 @@ export function patchPostComposite(
         applied.before,
         applied.after,
         applied.editedIndices,
-        applied.insertedIndex
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds
       );
     } catch (err) {
       console.error("[m/posts] preservation invariant failed", err);
@@ -552,6 +573,37 @@ export function patchPostComposite(
   };
 
   const shape = classifyForPhone(row.content);
+
+  // Block removal/restore (2026-11-30): validated against the
+  // stored blocks before anything is applied. The title, the
+  // editable body, and the hero can never be removed from here.
+  const wantsRemoval =
+    (input.removeBlockIds?.length ?? 0) > 0 ||
+    (input.restoreBlocks?.length ?? 0) > 0;
+  let removedBlocks: { block: BlockData; index: number }[] = [];
+  if (wantsRemoval) {
+    if (!shape.editable || shape.reason !== "ok" || !shape.blocks || shape.bodyIndex === null) {
+      throw new MobileApiError(
+        422,
+        "desktop_layout",
+        "This post can't be edited on the phone. Open it on the computer to change its sections.",
+        { reason: shape.reason }
+      );
+    }
+    const removalError = validateBlockRemoval(
+      shape.blocks,
+      shape.bodyIndex,
+      input.removeBlockIds,
+      input.restoreBlocks as { block: BlockData; index: number }[] | undefined
+    );
+    if (removalError) {
+      throw new MobileApiError(400, "invalid_block_removal", removalError);
+    }
+    removedBlocks = (input.removeBlockIds ?? []).map((id) => {
+      const index = shape.blocks!.findIndex((b) => b.id === id);
+      return { block: shape.blocks![index], index };
+    });
+  }
 
   if (input.doc !== undefined) {
     const docJson = JSON.stringify(input.doc);
@@ -584,24 +636,38 @@ export function patchPostComposite(
         bodyDoc: clean,
         featuredImageUrl:
           input.featuredImage !== undefined ? nextFeaturedUrl : undefined,
+        removeBlockIds: input.removeBlockIds,
+        restoreBlocks: input.restoreBlocks as
+          | { block: BlockData; index: number }[]
+          | undefined,
       })
     );
     snapshotIfPublished(tx, row, newContent);
     patch.content = newContent;
   } else if (
-    (input.title !== undefined || input.featuredImage !== undefined) &&
+    (input.title !== undefined ||
+      input.featuredImage !== undefined ||
+      wantsRemoval) &&
     shape.editable &&
     shape.reason === "ok"
   ) {
-    // Title/cover-only change on a block post: sync those blocks
-    // without touching the body (dirty-only body send).
+    // Title/cover-only change (or a block removal) on a block
+    // post: sync those blocks without touching the body
+    // (dirty-only body send).
     patch.content = applyChecked(
       applyPhonePatch(row.content, {
         title: input.title,
         featuredImageUrl:
           input.featuredImage !== undefined ? nextFeaturedUrl : undefined,
+        removeBlockIds: input.removeBlockIds,
+        restoreBlocks: input.restoreBlocks as
+          | { block: BlockData; index: number }[]
+          | undefined,
       })
     );
+    if (wantsRemoval) {
+      snapshotIfPublished(tx, row, patch.content);
+    }
   }
 
   const updated = applyUpdate(tx, row, input.expectedRevision, patch);
@@ -613,6 +679,12 @@ export function patchPostComposite(
       slug: updated.slug,
       status: updated.status,
       ...(input.resolveConflict ? { conflictResolved: true } : {}),
+      ...(wantsRemoval
+        ? {
+            lockedSections: detailPayload(updated).lockedSections,
+            removedBlocks,
+          }
+        : {}),
     },
   };
 }

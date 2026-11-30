@@ -21,6 +21,7 @@ import { STARTER_TEMPLATES } from "@/lib/blocks/templates";
 import { getBlockDefinition } from "@/lib/blocks/registry";
 import { isValidLayout, sectionsFromLayout } from "@/lib/blocks/layout";
 import { emptyDoc } from "@/lib/posts/mobile-content";
+import { serializeBodyContent } from "@/lib/editor/body-content";
 import {
   seedBlocksForTemplate,
   templateSeedTypes,
@@ -159,6 +160,29 @@ export async function prepareTemplatePostContent(
     bodyDoc: emptyDoc(),
   });
   return JSON.stringify({ blocks, templateId: template.id });
+}
+
+/**
+ * Blank start (2026-11-30): exactly a title block + one body block —
+ * no hero, no extras, templateId "blank" (template resolution falls
+ * back to story for theme purposes; the blocks render as-is). The
+ * blocks come from the registry defaults, same as seedBlocksForTemplate,
+ * with the title carrying the post title and the body holding an empty
+ * doc in the v1 envelope so the phone editor round-trips it.
+ */
+export function prepareBlankPostContent(title: string): string {
+  const titleBlock = getBlockDefinition("title").getDefaultData();
+  const bodyBlock = getBlockDefinition("body").getDefaultData();
+  const blocks = [
+    { ...titleBlock, data: { text: title, level: 1 } },
+    {
+      ...bodyBlock,
+      data: {
+        tiptapJson: serializeBodyContent(JSON.stringify(emptyDoc())),
+      },
+    },
+  ];
+  return JSON.stringify({ blocks, templateId: "blank" });
 }
 
 // ---------------------------------------------------------------------

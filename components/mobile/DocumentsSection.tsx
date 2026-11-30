@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import { useRouter } from "next/navigation";
 import { compressImage } from "./imageCompress";
 
@@ -59,7 +60,7 @@ export default function DocumentsSection({
       const form = new FormData();
       form.set("file", prepared);
       if (acknowledgeNotId) form.set("acknowledgeNotId", "true");
-      const res = await fetch(`/api/m/portals/${portalId}/documents`, {
+      const res = await fetchWithUploadRetry(`/api/m/portals/${portalId}/documents`, {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: form,

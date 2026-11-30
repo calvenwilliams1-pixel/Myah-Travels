@@ -7,7 +7,8 @@ import type {
   MobileWallItem,
 } from "@/lib/mobile-api/portals";
 import { compressImage } from "./imageCompress";
-import { mutationFetch } from "@/lib/client/pending-mutations";
+import { mutationFetch, trackMutation } from "@/lib/client/pending-mutations";
+import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 
 /**
  * Wall Content (phone). Hide/show is the everyday action; remove
@@ -276,11 +277,13 @@ export default function WallScreen({
       if (upload.description.trim()) form.set("description", upload.description.trim());
       form.set("displayMode", upload.displayMode);
       if (acknowledgeNotId) form.set("acknowledgeNotId", "true");
-      const res = await mutationFetch(`/api/m/portals/${portalId}/items/upload`, {
-        method: "POST",
-        headers: { "Idempotency-Key": upload.idempotencyKey },
-        body: form,
-      });
+      const res = await trackMutation(
+        fetchWithUploadRetry(`/api/m/portals/${portalId}/items/upload`, {
+          method: "POST",
+          headers: { "Idempotency-Key": upload.idempotencyKey },
+          body: form,
+        })
+      );
       const data = await res.json().catch(() => null);
       if (res.status === 201) {
         closeUpload();

@@ -17,6 +17,7 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import { buildExtensions } from "@/lib/editor/extensions";
 import { writeDraft, readDraft, clearDraft } from "@/lib/drafts";
 import { downscaleImageFile } from "@/lib/client/downscale-image";
+import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import PhotoField from "@/components/shared/PhotoField";
 import PhotoLibraryPicker from "@/components/shared/PhotoLibraryPicker";
 import { photoUrl, photoVariantPath } from "@/lib/itinerary-photos-shared";
@@ -88,12 +89,22 @@ export default function MobilePostEditor({
   const [error, setError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [failedUpload, setFailedUpload] = useState<File | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [imageSheetOpen, setImageSheetOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [lockedOpen, setLockedOpen] = useState(false);
+  const [lockedSections, setLockedSections] = useState(
+    initial.lockedSections ?? []
+  );
+  const [removedToast, setRemovedToast] = useState<{
+    label: string;
+    block: BlockData;
+    index: number;
+  } | null>(null);
+  const removedToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
@@ -882,15 +893,117 @@ export default function MobilePostEditor({
     setPickerOpen(false);
   }
 
+  // Remove a locked section (2026-11-30). Flushes pending edits
+  // first so the revision is current; the server validates the id
+  // and echoes the removed block + index for the undo toast.
+  async function removeLockedSection(section: (typeof lockedSections)[number]) {
+    if (busyAction) return;
+    setBusyAction(true);
+    setError(null);
+    try {
+      await doSave();
+      if (conflictRef.current) {
+        setError("This post changed somewhere else. Sort that out first, then remove sections.");
+        return;
+      }
+      const res = await fetch(`/api/m/posts/${postId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          expectedRevision: revisionRef.current,
+          removeBlockIds: [section.id],
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.revision) {
+        revisionRef.current = data.revision;
+        if (Array.isArray(data.lockedSections)) {
+          setLockedSections(data.lockedSections);
+        }
+        const removed = Array.isArray(data.removedBlocks)
+          ? data.removedBlocks[0]
+          : null;
+        if (removed?.block) {
+          if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
+          setRemovedToast({
+            label: section.label,
+            block: removed.block as BlockData,
+            index: typeof removed.index === "number" ? removed.index : 0,
+          });
+          removedToastTimer.current = setTimeout(() => setRemovedToast(null), 6000);
+        }
+        if (lockedSections.length <= 1) setLockedOpen(false);
+      } else if (res.status === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+      } else {
+        setError(data?.error?.message ?? "Couldn't remove that section. Try again.");
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function undoRemoveSection() {
+    if (!removedToast) return;
+    const { block, index } = removedToast;
+    setRemovedToast(null);
+    if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/m/posts/${postId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          expectedRevision: revisionRef.current,
+          restoreBlocks: [{ block, index }],
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.revision) {
+        revisionRef.current = data.revision;
+        if (Array.isArray(data.lockedSections)) {
+          setLockedSections(data.lockedSections);
+        }
+      } else if (res.status === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+      } else {
+        setError(data?.error?.message ?? "Couldn't put that section back. Try again.");
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
   async function uploadAndInsert(file: File) {
     setBusyAction(true);
     setError(null);
+    setFailedUpload(null);
     try {
       const prepared = await downscaleImageFile(file);
       const form = new FormData();
       form.append("file", prepared);
       form.append("kind", "segment:other");
-      const res = await fetch("/api/m/itinerary-photos", {
+      // Resume-aware retries: if the phone sleeps mid-upload, the
+      // retry fires when she wakes it. Same key on every attempt.
+      const res = await fetchWithUploadRetry("/api/m/itinerary-photos", {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: form,
@@ -898,11 +1011,13 @@ export default function MobilePostEditor({
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.path) {
         setError(data?.error?.message ?? "That photo could not be saved.");
+        setFailedUpload(file);
         return;
       }
       insertImage(data.path as string, null);
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
+      setFailedUpload(file);
     } finally {
       setBusyAction(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -942,9 +1057,10 @@ export default function MobilePostEditor({
   const isScheduled = status === "scheduled";
   const toolbarBottom = kbOffset > 0 ? kbOffset : 64;
 
-  // Locked sections (templates plan, Slice 3): sections the phone
-  // preserves but can't edit, collapsed into one quiet row.
-  const lockedSections = initial.lockedSections ?? [];
+  // Locked sections (templates plan, Slice 3; removal added
+  // 2026-11-30): sections the phone preserves but can't edit,
+  // collapsed into one quiet row. State (not props) so removals
+  // update the row, the publish nudge, and the empty list at once.
   const emptyLocked = lockedSections.filter((s) => s.empty);
   const joinNames = (names: string[]): string =>
     names.length <= 1
@@ -954,8 +1070,8 @@ export default function MobilePostEditor({
     lockedSections.length === 0
       ? null
       : emptyLocked.length > 0
-        ? `${joinNames(emptyLocked.map((s) => s.label))} ${emptyLocked.length === 1 ? "is" : "are"} empty. ${emptyLocked.length === 1 ? "It" : "They"} won't show until you fill ${emptyLocked.length === 1 ? "it" : "them"} in on the computer.`
-        : `Also in this post: ${joinNames(lockedSections.map((s) => s.label))}. Kept as-is.`;
+        ? `${joinNames(emptyLocked.map((s) => s.label))} ${emptyLocked.length === 1 ? "is" : "are"} empty and won't show. Tap to manage.`
+        : `Also in this post: ${joinNames(lockedSections.map((s) => s.label))}. Tap to manage.`;
   const publishNudge =
     emptyLocked.length > 0
       ? `${joinNames(emptyLocked.map((s) => s.label))} ${emptyLocked.length === 1 ? "is" : "are"} empty and won't show.`
@@ -1015,7 +1131,17 @@ export default function MobilePostEditor({
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 mb-3 text-sm">
-          {error}
+          <p>{error}</p>
+          {failedUpload && (
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void uploadAndInsert(failedUpload)}
+              className="mt-2 rounded-lg bg-primary text-white font-medium px-4 py-2 disabled:opacity-50"
+            >
+              Try the photo again
+            </button>
+          )}
         </div>
       )}
 
@@ -1125,12 +1251,28 @@ export default function MobilePostEditor({
                   {lockedSections.map((s) => (
                     <li
                       key={s.id}
-                      className="text-sm text-gray-500 flex items-center justify-between gap-2"
+                      className="text-sm text-gray-500 flex items-center justify-between gap-2 py-1"
                     >
-                      <span>{s.label}</span>
-                      <span className="text-xs text-gray-400">
-                        {s.empty ? "Empty — fill in on the computer" : "Kept as-is"}
+                      <span>
+                        {s.label}
+                        {s.empty && (
+                          <span className="text-xs text-gray-400"> · Empty</span>
+                        )}
                       </span>
+                      {s.removable ? (
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => void removeLockedSection(s)}
+                          className="text-sm font-medium text-red-600 disabled:opacity-50 shrink-0"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <span className="text-xs text-gray-400 shrink-0">
+                          Fill in on the computer
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -1468,6 +1610,20 @@ export default function MobilePostEditor({
         </div>
       )}
     </div>
+    {removedToast && (
+      <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
+        <div className="flex items-center gap-3 rounded-full bg-gray-900 text-white text-sm px-4 py-2.5 shadow-lg">
+          <span>{removedToast.label} removed</span>
+          <button
+            type="button"
+            onClick={() => void undoRemoveSection()}
+            className="font-semibold text-amber-300"
+          >
+            Undo
+          </button>
+        </div>
+      </div>
+    )}
     {previewSnapshot && (
       <MobilePostPreviewOverlay
         snapshot={previewSnapshot}

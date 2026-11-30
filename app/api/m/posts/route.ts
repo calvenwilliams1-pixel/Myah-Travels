@@ -16,7 +16,10 @@ import {
   listPostsForMobile,
   parseCreatePost,
 } from "@/lib/mobile-api/posts";
-import { prepareTemplatePostContent } from "@/lib/mobile-api/templates";
+import {
+  prepareBlankPostContent,
+  prepareTemplatePostContent,
+} from "@/lib/mobile-api/templates";
 
 export const dynamic = "force-dynamic";
 
@@ -56,9 +59,11 @@ export async function POST(req: NextRequest) {
     const input = parseCreatePost(body);
     // Starting from a template: build the starting blocks before
     // the transaction (template load is async).
-    const preparedContent = input.templateId
-      ? await prepareTemplatePostContent(input.templateId, input.title)
-      : undefined;
+    const preparedContent = input.blank
+      ? prepareBlankPostContent(input.title)
+      : input.templateId
+        ? await prepareTemplatePostContent(input.templateId, input.title)
+        : undefined;
 
     const result = withIdempotency({
       key,

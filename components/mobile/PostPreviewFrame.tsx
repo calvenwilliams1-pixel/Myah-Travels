@@ -2,6 +2,7 @@ import React from "react";
 import type { BlockData, Template } from "@/types/blocks";
 import PostRenderer from "@/components/editor/renderers/PostRenderer";
 import PostSocialLinks from "@/components/feed/PostSocialLinks";
+import { isBlockEmpty } from "@/lib/blocks/validate";
 
 /**
  * The article body of a phone post preview — shared by the
@@ -24,13 +25,21 @@ export default function PostPreviewFrame({
   instagramUrl?: string | null;
   youtubeUrl?: string | null;
 }) {
+  const hasTitle = title.trim().length > 0;
+  const hasContent =
+    blocks?.some((b) => b.type !== "title" && !isBlockEmpty(b)) ?? false;
+  const nothingYet = !hasTitle && !hasContent && blocks !== null;
   return (
     <article className="bg-white border border-gray-200 rounded-lg px-4 py-6">
-      <h1 className="text-2xl font-semibold mb-2">{title}</h1>
+      <h1 className="text-2xl font-semibold mb-2">{hasTitle ? title : "Untitled"}</h1>
       <p className="text-sm text-gray-500 mb-6">
         {dateString ? new Date(dateString).toLocaleDateString() : ""}
       </p>
-      {blocks && template ? (
+      {nothingYet ? (
+        <p className="text-gray-500">
+          Nothing to preview yet. Add a title or some writing first.
+        </p>
+      ) : blocks && template ? (
         <PostRenderer blocks={blocks} template={template} isPreview={false} />
       ) : (
         <p className="text-gray-500 italic">Content unavailable.</p>

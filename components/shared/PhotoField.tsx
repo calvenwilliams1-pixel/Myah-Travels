@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { downscaleImageFile } from "@/lib/client/downscale-image";
+import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import {
   categoryForKind,
   photoUrl,
@@ -78,6 +79,7 @@ export default function PhotoField({
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedFile, setFailedFile] = useState<File | null>(null);
   const [thumbBroken, setThumbBroken] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [libraryNonEmpty, setLibraryNonEmpty] = useState(false);
@@ -96,13 +98,16 @@ export default function PhotoField({
   async function handleFile(file: File) {
     setBusy(true);
     setError(null);
+    setFailedFile(null);
     try {
       const prepared = await downscaleImageFile(file);
       const form = new FormData();
       form.append("file", prepared);
       if (uploadKind) form.append("kind", uploadKind);
       if (uploadLabel) form.append("label", uploadLabel);
-      const res = await fetch(uploadUrl, {
+      // Resume-aware retries (phone slept mid-upload): same headers
+      // — including the caller's Idempotency-Key — on every attempt.
+      const res = await fetchWithUploadRetry(uploadUrl, {
         method: "POST",
         headers: uploadHeaders,
         body: form,
@@ -114,6 +119,7 @@ export default function PhotoField({
             data?.error ??
             "That photo could not be saved. Please try again."
         );
+        setFailedFile(file);
         return;
       }
       setThumbBroken(false);
@@ -125,6 +131,7 @@ export default function PhotoField({
       onChange(data.path as string);
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
+      setFailedFile(file);
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
@@ -207,7 +214,21 @@ export default function PhotoField({
           )}
         </div>
       )}
-      {error && <p className="text-red-600 text-sm mt-1">{error}</p>}
+      {error && (
+        <p className="text-red-600 text-sm mt-1">
+          {error}{" "}
+          {failedFile && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleFile(failedFile)}
+              className="font-medium text-primary underline disabled:opacity-50"
+            >
+              Try again
+            </button>
+          )}
+        </p>
+      )}
       {libraryUrl && (
         <PhotoLibraryPicker
           open={pickerOpen}

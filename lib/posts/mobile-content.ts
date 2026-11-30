@@ -376,11 +376,20 @@ export function buildPhonePreviewBlocks(input: {
     const idx = input.baseBlocks.findIndex((b) => b.id === input.bodyBlockId);
     bodyTarget = idx >= 0 ? idx : null;
   }
+  // A cover still uploading must never reach the snapshot: only a
+  // stored path (set after a successful upload) may become the
+  // hero. blob:/data: URLs are pending by definition.
+  const featuredImageUrl =
+    input.featuredImageUrl &&
+    !input.featuredImageUrl.startsWith("blob:") &&
+    !input.featuredImageUrl.startsWith("data:")
+      ? input.featuredImageUrl
+      : null;
   return buildBlocksCore(input.baseBlocks, {
     title: input.title,
     bodyDoc: clean,
     bodyTarget,
-    featuredImageUrl: input.featuredImageUrl,
+    featuredImageUrl,
   }).blocks;
 }
 
@@ -395,6 +404,19 @@ export interface PhonePatch {
   bodyDoc?: TipTapDoc;
   /** Undefined = leave the hero block untouched; null = clear cover. */
   featuredImageUrl?: string | null;
+  /**
+   * Ids of locked blocks to remove (block-removal feature,
+   * 2026-11-30). Validated by validateBlockRemoval before apply:
+   * never the title, never the editable body, never the hero
+   * (cover-clear owns the hero).
+   */
+  removeBlockIds?: string[];
+  /**
+   * Blocks to put back (undo of a removal) at their original
+   * index. Validated the same way — never a title, never a
+   * duplicate id, never a second hero.
+   */
+  restoreBlocks?: { block: BlockData; index: number }[];
 }
 
 export interface AppliedPhonePatch {
@@ -403,6 +425,8 @@ export interface AppliedPhonePatch {
   after: BlockData[];
   editedIndices: number[];
   insertedIndex: number | null;
+  removedIds: string[];
+  restoredIds: string[];
 }
 
 /**
@@ -423,16 +447,48 @@ export function applyPhonePatch(
       after: [],
       editedIndices: [],
       insertedIndex: null,
+      removedIds: [],
+      restoredIds: [],
     };
   }
   if (!shape.editable || !shape.blocks || shape.bodyIndex === null) {
     throw new Error(`not phone-editable: ${shape.reason}`);
   }
 
-  const result = buildBlocksCore(shape.blocks, {
+  const removeIds = [...new Set(patch.removeBlockIds ?? [])];
+  const restores = patch.restoreBlocks ?? [];
+  const validationError = validateBlockRemoval(
+    shape.blocks,
+    shape.bodyIndex,
+    removeIds,
+    restores
+  );
+  if (validationError) {
+    throw new Error(`invalid block removal: ${validationError}`);
+  }
+
+  // Removals/restores are pure list ops on the stored blocks,
+  // applied BEFORE the title/body/hero sync so buildBlocksCore
+  // sees the final shape and its edited indices stay in
+  // after-space for assertPreserved.
+  let working = shape.blocks.filter(
+    (b) => !(typeof b.id === "string" && removeIds.includes(b.id))
+  );
+  const restoredIds: string[] = [];
+  for (const { block, index } of [...restores].sort((a, b) => a.index - b.index)) {
+    const at = Math.max(0, Math.min(index, working.length));
+    working = [...working.slice(0, at), block, ...working.slice(at)];
+    restoredIds.push(block.id as string);
+  }
+  const bodyIndex = working.findIndex((b) => b.type === "body");
+  if (bodyIndex < 0) {
+    throw new Error("invalid block removal: no body block would remain");
+  }
+
+  const result = buildBlocksCore(working, {
     title: patch.title,
     bodyDoc: patch.bodyDoc ?? null,
-    bodyTarget: shape.bodyIndex,
+    bodyTarget: bodyIndex,
     featuredImageUrl: patch.featuredImageUrl,
   });
 
@@ -445,7 +501,64 @@ export function applyPhonePatch(
     after: result.blocks,
     editedIndices: result.editedIndices,
     insertedIndex: result.insertedIndex,
+    removedIds: removeIds,
+    restoredIds,
   };
+}
+
+/**
+ * Validate a phone block-removal/restore request against the
+ * stored blocks. Returns an error message, or null when valid.
+ * The title block, the editable (first) body block, and the hero
+ * can never be removed from the phone; restores can never add a
+ * title, a duplicate id, or a second hero.
+ */
+export function validateBlockRemoval(
+  blocks: BlockData[],
+  bodyIndex: number,
+  removeBlockIds: string[] | undefined,
+  restoreBlocks: { block: BlockData; index: number }[] | undefined
+): string | null {
+  const removeIds = [...new Set(removeBlockIds ?? [])];
+  for (const id of removeIds) {
+    const idx = blocks.findIndex((b) => b.id === id);
+    if (idx < 0) return "That section isn't in this post anymore.";
+    const block = blocks[idx];
+    if (block.type === "title") return "The title can't be removed.";
+    if (idx === bodyIndex) return "Your writing section can't be removed.";
+    if (block.type === "hero") return "Use the cover photo control for the cover.";
+  }
+  const survivingIds = new Set(
+    blocks
+      .filter((b) => !(typeof b.id === "string" && removeIds.includes(b.id)))
+      .map((b) => b.id)
+      .filter((id): id is string => typeof id === "string")
+  );
+  const heroRemains = blocks.some(
+    (b) =>
+      b.type === "hero" &&
+      !(typeof b.id === "string" && removeIds.includes(b.id))
+  );
+  for (const { block, index } of restoreBlocks ?? []) {
+    if (!block || typeof block.id !== "string" || !block.id) {
+      return "That section couldn't be restored.";
+    }
+    if (typeof block.type !== "string" || !block.type) {
+      return "That section couldn't be restored.";
+    }
+    if (block.type === "title") return "The title can't be restored that way.";
+    if (block.type === "hero" && heroRemains) {
+      return "This post already has a cover photo.";
+    }
+    if (survivingIds.has(block.id)) {
+      return "That section is already in this post.";
+    }
+    if (!Number.isInteger(index) || index < 0) {
+      return "That section couldn't be restored.";
+    }
+    survivingIds.add(block.id);
+  }
+  return null;
 }
 
 /** Strict canonical form for preservation checks (keeps nulls). */
@@ -465,19 +578,30 @@ function strictCanonical(value: unknown): string {
 }
 
 /**
- * Runtime invariant (templates plan, Slice 2): a phone patch may
- * only change the blocks it owns. Every other block must survive
- * deep-equal, in the same relative order; the only length change
- * allowed is one inserted hero. Throws on violation — the save
- * route turns that into a loud 500 and writes nothing.
+ * Runtime invariant (templates plan, Slice 2; extended for block
+ * removal, 2026-11-30): a phone patch may only change the blocks
+ * it owns. Every other block must survive deep-equal, in the same
+ * relative order. Length may change only by: one inserted hero,
+ * the explicitly removed blocks, and the explicitly restored
+ * blocks. Removed ids must be gone; restored ids must be present;
+ * nothing unrequested may appear or vanish. Throws on violation
+ * — the save route turns that into a loud 500 and writes nothing.
  */
 export function assertPreserved(
   before: BlockData[],
   after: BlockData[],
   editedIndices: number[],
-  insertedIndex: number | null
+  insertedIndex: number | null,
+  removedIds: string[] = [],
+  restoredIds: string[] = []
 ): void {
-  const expectedLength = before.length + (insertedIndex !== null ? 1 : 0);
+  const removed = new Set(removedIds);
+  const restored = new Set(restoredIds);
+  const expectedLength =
+    before.length -
+    removed.size +
+    restored.size +
+    (insertedIndex !== null ? 1 : 0);
   if (after.length !== expectedLength) {
     throw new Error(
       `preservation: length changed ${before.length} -> ${after.length}`
@@ -486,19 +610,41 @@ export function assertPreserved(
   if (insertedIndex !== null && after[insertedIndex]?.type !== "hero") {
     throw new Error("preservation: inserted block is not a hero");
   }
+  const afterIds = new Set(
+    after.map((b) => b.id).filter((id): id is string => typeof id === "string")
+  );
+  for (const id of removed) {
+    if (afterIds.has(id)) {
+      throw new Error(`preservation: removed block ${id} still present`);
+    }
+  }
+  for (const id of restored) {
+    if (!afterIds.has(id)) {
+      throw new Error(`preservation: restored block ${id} missing`);
+    }
+  }
+  const survivors = before.filter(
+    (b) => !(typeof b.id === "string" && removed.has(b.id))
+  );
   const edited = new Set(editedIndices);
+  let survivorIdx = 0;
   for (let afterIdx = 0; afterIdx < after.length; afterIdx++) {
     if (afterIdx === insertedIndex) continue;
-    const beforeIdx =
-      insertedIndex !== null && afterIdx > insertedIndex
-        ? afterIdx - 1
-        : afterIdx;
+    const block = after[afterIdx];
+    if (typeof block.id === "string" && restored.has(block.id)) continue;
+    const expected = survivors[survivorIdx++];
+    if (!expected) {
+      throw new Error("preservation: unrequested block appeared");
+    }
     if (edited.has(afterIdx)) continue;
-    if (strictCanonical(before[beforeIdx]) !== strictCanonical(after[afterIdx])) {
+    if (strictCanonical(expected) !== strictCanonical(block)) {
       throw new Error(
-        `preservation: block ${beforeIdx} (${before[beforeIdx]?.type}) mutated`
+        `preservation: block (${expected.type}) mutated or moved`
       );
     }
+  }
+  if (survivorIdx !== survivors.length) {
+    throw new Error("preservation: a surviving block vanished");
   }
 }
 

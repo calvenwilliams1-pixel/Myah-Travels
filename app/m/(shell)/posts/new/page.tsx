@@ -32,11 +32,11 @@ export default function NewPostPage() {
     };
   }, []);
 
-  async function create(templateId?: string) {
+  async function create(templateId?: string, blank = false) {
     const trimmed = title.trim();
     if (busy) return;
     if (!trimmed) {
-      setError("Give it a title first, then pick a template.");
+      setError("Give it a title first, then pick how to start.");
       titleRef.current?.focus();
       return;
     }
@@ -51,7 +51,7 @@ export default function NewPostPage() {
         },
         body: JSON.stringify({
           title: trimmed,
-          ...(templateId ? { templateId } : {}),
+          ...(blank ? { blank: true } : templateId ? { templateId } : {}),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -87,7 +87,7 @@ export default function NewPostPage() {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") void create();
+          if (e.key === "Enter") void create(undefined, true);
         }}
         placeholder="e.g. Three days in Lisbon"
         autoFocus
@@ -95,14 +95,20 @@ export default function NewPostPage() {
         className="w-full border border-gray-300 rounded-lg px-3 py-3 text-lg mb-4"
       />
       {error && <p className="text-red-600 text-sm mb-4">{error}</p>}
-      <button
-        type="button"
-        disabled={!title.trim() || busy}
-        onClick={() => void create()}
-        className="w-full rounded-lg bg-primary text-white font-medium py-3 hover:opacity-90 disabled:opacity-50"
-      >
-        {busy ? "Creating…" : "Start writing"}
-      </button>
+
+      <div className="space-y-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void create(undefined, true)}
+          className="block w-full text-left bg-white border border-gray-200 rounded-xl p-3 shadow-sm hover:border-primary active:border-primary disabled:opacity-50"
+        >
+          <span className="block font-medium text-gray-900">Blank</span>
+          <span className="block text-xs text-gray-500 mt-0.5">
+            Just a title and your writing.
+          </span>
+        </button>
+      </div>
 
       {templates && templates.length > 0 && (
         <div className="mt-8">
