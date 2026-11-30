@@ -16,6 +16,7 @@ import {
   listPostsForMobile,
   parseCreatePost,
 } from "@/lib/mobile-api/posts";
+import { prepareTemplatePostContent } from "@/lib/mobile-api/templates";
 
 export const dynamic = "force-dynamic";
 
@@ -53,13 +54,18 @@ export async function POST(req: NextRequest) {
       throw new MobileApiError(400, "bad_request", "Something went wrong. Please try again.");
     }
     const input = parseCreatePost(body);
+    // Starting from a template: build the starting blocks before
+    // the transaction (template load is async).
+    const preparedContent = input.templateId
+      ? await prepareTemplatePostContent(input.templateId, input.title)
+      : undefined;
 
     const result = withIdempotency({
       key,
       endpoint: "POST /api/m/posts",
       userId: user.id,
       body: input,
-      execute: (tx) => createPostComposite(tx, input),
+      execute: (tx) => createPostComposite(tx, input, preparedContent),
     });
 
     return mobileJson(result.payload, result.status, {

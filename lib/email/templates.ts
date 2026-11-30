@@ -344,12 +344,16 @@ export function portalNoticeEmail(
   noticeTitle: string,
   noticeContent: string,
   portalUrl: string,
-  siteName?: string | null
+  siteName?: string | null,
+  opts?: { urgent?: boolean }
 ): { subject: string; html: string } {
   const safeName = escapeHtml(memberName || "there");
   const safePortalName = escapeHtml(portalName);
   const safeTitle = escapeHtml(noticeTitle);
   const safeContent = escapeHtml(noticeContent);
+  const urgent = opts?.urgent === true;
+  // Urgent pokes land the traveller right at the notices on the wall.
+  const linkUrl = urgent ? `${portalUrl}#notices` : portalUrl;
 
   const content = `
     <h2 style="color: #333; font-size: 20px;">${safeTitle}</h2>
@@ -357,20 +361,24 @@ export function portalNoticeEmail(
       Hi ${safeName},
     </p>
     <p style="color: #555; font-size: 16px; line-height: 1.6;">
-      A new notice has been posted to the <strong>${safePortalName}</strong> portal.
+      ${urgent
+        ? `There's an <strong>important update</strong> on your <strong>${safePortalName}</strong> trip — please take a look when you get a moment.`
+        : `A new notice has been posted to the <strong>${safePortalName}</strong> portal.`}
     </p>
     <div style="background-color: #f9f9f9; border-left: 4px solid ${BRAND_COLOR}; padding: 20px; margin: 20px 0; border-radius: 4px;">
       <p style="color: #333; font-size: 16px; margin: 0; white-space: pre-wrap;">${safeContent}</p>
     </div>
     <div style="text-align: center; margin: 30px 0;">
-      <a href="${portalUrl}" style="display: inline-block; background-color: ${BRAND_COLOR}; color: #ffffff; padding: 14px 30px; border-radius: 8px; text-decoration: none; font-size: 16px; font-weight: 600;">
-        View Portal
+      <a href="${linkUrl}" style="display: inline-block; background-color: ${BRAND_COLOR}; color: #ffffff; padding: 14px 30px; border-radius: 8px; text-decoration: none; font-size: 16px; font-weight: 600;">
+        ${urgent ? "See the update" : "View Portal"}
       </a>
     </div>
   `;
 
   return {
-    subject: `[${safePortalName}] ${safeTitle}`,
+    subject: urgent
+      ? `[${safePortalName}] Important: ${safeTitle}`
+      : `[${safePortalName}] ${safeTitle}`,
     html: baseTemplate(content, siteName),
   };
 }

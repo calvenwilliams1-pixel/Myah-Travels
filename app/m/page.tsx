@@ -68,7 +68,7 @@ export default function MobileHomePage() {
           <Link
             key={b.href}
             href={b.href}
-            className="block bg-white border border-gray-200 rounded-xl p-4 shadow-sm hover:border-primary active:border-primary"
+            className="block bg-white border border-gray-200 rounded-xl p-3 shadow-sm hover:border-primary active:border-primary"
           >
             <span className="text-primary">{b.icon}</span>
             <span className="block font-semibold text-gray-900 mt-2">{b.label}</span>

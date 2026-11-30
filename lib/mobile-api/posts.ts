@@ -343,6 +343,8 @@ export const createPostSchema = z.object({
     .trim()
     .min(1, "Give the post a title first.")
     .max(200, "That title is too long."),
+  /** Start from a template instead of a blank post (0044-era). */
+  templateId: z.string().trim().min(1).max(100).optional(),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 
@@ -378,10 +380,12 @@ function uniqueSlugTx(tx: Tx, baseSlug: string): string {
 
 export function createPostComposite(
   tx: Tx,
-  input: CreatePostInput
+  input: CreatePostInput,
+  /** Prebuilt content when starting from a template (async prepare). */
+  preparedContent?: string
 ): { status: number; payload: unknown } {
   const baseSlug = generateSlug(input.title) || "post";
-  const content = createMobilePostContent(input.title);
+  const content = preparedContent ?? createMobilePostContent(input.title);
 
   // Retry on the unique constraint (the index is the real guard if a
   // desktop create races us between the check and the insert).

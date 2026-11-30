@@ -17,6 +17,8 @@ export interface PortalWallNotice {
   content: string;
   isPinned: boolean | number | null;
   createdAt: string | null;
+  /** Urgent notices carry an Important badge (0044). */
+  isUrgent?: boolean | number | null;
 }
 
 const VISIBLE_COUNT = 3;
@@ -57,12 +59,13 @@ function formatNoticeDate(createdAt: string | null): string {
 
 function NoticeCard({ notice }: { notice: PortalWallNotice }) {
   const pinned = Boolean(notice.isPinned);
+  const urgent = Boolean(notice.isUrgent);
   const [expanded, setExpanded] = useState(pinned);
   const date = formatNoticeDate(notice.createdAt);
 
   return (
     <article
-      className={`relative bg-white border rounded-lg shadow-sm p-4 ${
+      className={`relative bg-white border rounded-lg shadow-sm p-3 sm:p-4 ${
         pinned ? "border-primary/40 border-l-4 border-l-primary" : "border-gray-200"
       }`}
     >
@@ -70,6 +73,11 @@ function NoticeCard({ notice }: { notice: PortalWallNotice }) {
         {pinned && (
           <span className="text-xs font-semibold uppercase tracking-wide text-primary">
             Pinned
+          </span>
+        )}
+        {urgent && (
+          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-800">
+            Important
           </span>
         )}
         <h3 className="font-semibold text-gray-900">{notice.title}</h3>
@@ -113,7 +121,7 @@ export default function NoticeStrip({ notices }: { notices: PortalWallNotice[] }
   const earlier = notices.slice(VISIBLE_COUNT);
 
   return (
-    <section aria-label="Notices" className="wall-notices mb-6">
+    <section id="notices" aria-label="Notices" className="wall-notices mb-6">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500 mb-2">
         Notices
       </h2>

@@ -36,7 +36,7 @@ export default async function MobilePortalPreviewPage({
       <p className="text-xs text-gray-500 mt-2 mb-3">
         Preview — this is what your client sees. Nothing here is recorded.
       </p>
-      <div className="-mx-4">
+      <div className="-mx-3">
         <PortalWall
           portal={portal}
           items={itemsWithDerived}

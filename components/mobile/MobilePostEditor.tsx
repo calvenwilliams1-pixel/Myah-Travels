@@ -80,6 +80,11 @@ export default function MobilePostEditor({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [templateSaved, setTemplateSaved] = useState<string | null>(null);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [templateKey, setTemplateKey] = useState<string>(() => crypto.randomUUID());
   const [kbOffset, setKbOffset] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -513,6 +518,60 @@ export default function MobilePostEditor({
     }
   }
 
+  async function saveAsTemplate() {
+    const name = templateName.trim();
+    if (!name || busyAction) return;
+    setBusyAction(true);
+    setTemplateError(null);
+    try {
+      // Flush pending edits first so the template snapshots the
+      // latest arrangement (same as Publish).
+      if (editable) {
+        const saved = await doSave();
+        if (!saved && conflictRef.current) {
+          setTemplateError("This post changed on another device — resolve that first.");
+          return;
+        }
+      }
+      const res = await fetch(`/api/m/posts/${postId}/save-as-template`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": templateKey,
+        },
+        body: JSON.stringify({
+          name,
+          expectedRevision: revisionRef.current,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.template?.name) {
+        if (typeof data.revision === "number") {
+          revisionRef.current = data.revision;
+        }
+        setTemplateOpen(false);
+        setTemplateName("");
+        setTemplateKey(crypto.randomUUID());
+        setTemplateSaved(data.template.name);
+        return;
+      }
+      if (res.status === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+        setTemplateOpen(false);
+        return;
+      }
+      setTemplateError(data?.error?.message ?? "That template could not be saved.");
+    } catch {
+      setTemplateError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
   async function deletePost() {
     setDeleteOpen(false);
     setBusyAction(true);
@@ -852,6 +911,22 @@ export default function MobilePostEditor({
             </button>
           </>
         )}
+        {templateSaved && (
+          <p className="text-sm text-green-700">
+            Saved as the “{templateSaved}” template — new posts can start from it.
+          </p>
+        )}
+        <button
+          type="button"
+          disabled={busyAction}
+          onClick={() => {
+            setTemplateError(null);
+            setTemplateOpen(true);
+          }}
+          className="w-full rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700 disabled:opacity-50"
+        >
+          Save as template
+        </button>
         <button
           type="button"
           disabled={busyAction}
@@ -1030,6 +1105,48 @@ export default function MobilePostEditor({
                 className="flex-1 rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
               >
                 Not yet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Save as template */}
+      {templateOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Save as template">
+          <div className="bg-white w-full rounded-t-2xl p-4 pb-8">
+            <p className="font-semibold mb-2">Save as template</p>
+            <p className="text-sm text-gray-500 mb-4">
+              Saves this post&apos;s layout so new posts can start from it.
+            </p>
+            {templateError && (
+              <p className="text-sm text-red-600 mb-3">{templateError}</p>
+            )}
+            <input
+              type="text"
+              value={templateName}
+              onChange={(e) => setTemplateName(e.target.value)}
+              placeholder="Template name — e.g. Stories"
+              maxLength={100}
+              autoFocus
+              aria-label="Template name"
+              className="w-full border border-gray-300 rounded-lg px-3 py-3 mb-4"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busyAction || !templateName.trim()}
+                onClick={() => void saveAsTemplate()}
+                className="flex-1 rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+              >
+                {busyAction ? "Saving…" : "Save template"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTemplateOpen(false)}
+                className="flex-1 rounded-lg border border-gray-300 bg-white font-medium py-3 text-gray-700"
+              >
+                Cancel
               </button>
             </div>
           </div>

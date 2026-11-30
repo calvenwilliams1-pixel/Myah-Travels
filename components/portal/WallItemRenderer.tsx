@@ -93,7 +93,7 @@ export default function WallItemRenderer({
     const embeddable = ext === "pdf" || ext === "txt";
     const fileUrl = resolvedFilePath ? `/api/uploads/${resolvedFilePath}` : null;
     return (
-      <div className="relative bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+      <div className="relative bg-white border border-gray-200 rounded-lg p-3 sm:p-4 shadow-sm">
         <div className="text-4xl mb-3">{icon}</div>
         <h3 className="font-semibold">{resolvedTitle}</h3>
         {resolvedDescription && (
@@ -201,7 +201,7 @@ export default function WallItemRenderer({
             </span>
           </DocumentViewer>
         )}
-        <div className="p-4">
+        <div className="p-3 sm:p-4">
           <h3 className="font-semibold">
             <span className="mr-2">{icon}</span>
             {resolvedTitle}
@@ -226,7 +226,7 @@ export default function WallItemRenderer({
     return (
       <a
         href={href}
-        className="group relative flex flex-col bg-gradient-to-br from-primary/5 to-primary/10 border border-primary/20 rounded-xl p-5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all"
+        className="group relative flex flex-col bg-gradient-to-br from-primary/5 to-primary/10 border border-primary/20 rounded-xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:border-primary/40 transition-all"
       >
         <div className="flex items-center gap-2 mb-3">
           <span className="text-2xl">📋</span>
@@ -265,7 +265,7 @@ export default function WallItemRenderer({
 
   // Text type, full mode: as before 0043.
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+    <div className="bg-white border border-gray-200 rounded-lg p-3 sm:p-4 shadow-sm">
       <h3 className="font-semibold">
         <span className="mr-2">{icon}</span>
         {resolvedTitle}

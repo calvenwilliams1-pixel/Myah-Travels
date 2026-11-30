@@ -1,19 +1,45 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { MobileTemplate } from "@/lib/mobile-api/templates";
 
 export default function NewPostPage() {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<MobileTemplate[] | null>(null);
   const keyRef = useRef(crypto.randomUUID());
+  const titleRef = useRef<HTMLInputElement>(null);
 
-  async function create() {
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/m/templates");
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok && Array.isArray(data?.templates)) {
+          setTemplates(data.templates);
+        }
+      } catch {
+        // Templates are a bonus — the blank start always works.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function create(templateId?: string) {
     const trimmed = title.trim();
-    if (!trimmed || busy) return;
+    if (busy) return;
+    if (!trimmed) {
+      setError("Give it a title first, then pick a template.");
+      titleRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -23,7 +49,10 @@ export default function NewPostPage() {
           "Content-Type": "application/json",
           "Idempotency-Key": keyRef.current,
         },
-        body: JSON.stringify({ title: trimmed }),
+        body: JSON.stringify({
+          title: trimmed,
+          ...(templateId ? { templateId } : {}),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.post?.id) {
@@ -53,6 +82,7 @@ export default function NewPostPage() {
         Start with a title. You can change it any time.
       </p>
       <input
+        ref={titleRef}
         type="text"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
@@ -73,6 +103,46 @@ export default function NewPostPage() {
       >
         {busy ? "Creating…" : "Start writing"}
       </button>
+
+      {templates && templates.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold mb-1">Or start from a template</h2>
+          <p className="text-sm text-gray-500 mb-3">
+            The post starts with the template&apos;s layout already in place.
+          </p>
+          <div className="space-y-2">
+            {templates.map((t) =>
+              t.phoneEditable ? (
+                <button
+                  key={t.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void create(t.id)}
+                  className="block w-full text-left bg-white border border-gray-200 rounded-xl p-3 shadow-sm hover:border-primary active:border-primary disabled:opacity-50"
+                >
+                  <span className="block font-medium text-gray-900">{t.name}</span>
+                  {t.description && (
+                    <span className="block text-xs text-gray-500 mt-0.5">{t.description}</span>
+                  )}
+                </button>
+              ) : (
+                <div
+                  key={t.id}
+                  className="block w-full bg-gray-50 border border-gray-200 rounded-xl p-3 opacity-70"
+                >
+                  <span className="block font-medium text-gray-700">{t.name}</span>
+                  {t.description && (
+                    <span className="block text-xs text-gray-500 mt-0.5">{t.description}</span>
+                  )}
+                  <span className="block text-xs text-gray-500 mt-1">
+                    Needs the computer — this layout can&apos;t be edited on the phone.
+                  </span>
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

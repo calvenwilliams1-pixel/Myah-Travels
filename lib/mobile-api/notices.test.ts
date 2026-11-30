@@ -108,6 +108,16 @@ describe("notice schemas", () => {
     expectMobileError(() => parsePatchNotice({ emailTravellers: true }), 400, "unknown_field");
     expectMobileError(() => parsePatchNotice({}), 422, "validation_failed");
   });
+
+  it("rejects a non-ISO expiresAt; accepts null to clear", () => {
+    expectMobileError(
+      () => parseCreateNotice({ title: "Hi", content: "There", expiresAt: "next week" }),
+      422,
+      "validation_failed"
+    );
+    expect(parsePatchNotice({ expiresAt: null }).expiresAt).toBeNull();
+    expect(parseCreateNotice({ title: "Hi", content: "There", isUrgent: true }).isUrgent).toBe(true);
+  });
 });
 
 describe("notice create", () => {
@@ -258,6 +268,91 @@ describe("notice patch/delete/restore", () => {
     const ids = (await getPortalNotices(portal.id)).map((n) => n.id);
     const idOf = (r: { payload: unknown }) => (r.payload as { notice: { id: number } }).notice.id;
     expect(ids).toEqual([idOf(pinned), idOf(newest), idOf(first)]);
+  });
+});
+
+describe("notice expiry + urgent (0044)", () => {
+  const past = () => new Date(Date.now() - 60_000).toISOString();
+  const future = () => new Date(Date.now() + 7 * 24 * 3600_000).toISOString();
+
+  it("an expired notice leaves the wall but stays in the manager list", async () => {
+    const portal = await makePortal();
+    const input = parseCreateNotice({
+      title: `Expired ${uniq()}`,
+      content: "x",
+      expiresAt: past(),
+    });
+    const res = tx((t) => createNoticeComposite(t, portal.id, input, []));
+    const noticeId = (res.payload as { notice: { id: number } }).notice.id;
+    // Wall + previews (default read): gone.
+    expect((await getPortalNotices(portal.id)).map((n) => n.id)).not.toContain(noticeId);
+    // Manager: still listed, flagged expired.
+    const listed = await listNoticesForMobile(portal.id);
+    const mine = listed.notices.find((n) => n.id === noticeId);
+    expect(mine?.isExpired).toBe(true);
+    expect(mine?.expiresAt).toBeTruthy();
+  });
+
+  it("a future expiry keeps the notice on the wall; clearing it restores Never", async () => {
+    const portal = await makePortal();
+    const input = parseCreateNotice({
+      title: `Timed ${uniq()}`,
+      content: "x",
+      expiresAt: future(),
+    });
+    const res = tx((t) => createNoticeComposite(t, portal.id, input, []));
+    const noticeId = (res.payload as { notice: { id: number } }).notice.id;
+    expect((await getPortalNotices(portal.id)).map((n) => n.id)).toContain(noticeId);
+    // Expire it via patch, then clear back to Never.
+    tx((t) => patchNoticeComposite(t, portal.id, noticeId, parsePatchNotice({ expiresAt: past() })));
+    expect((await getPortalNotices(portal.id)).map((n) => n.id)).not.toContain(noticeId);
+    const cleared = tx((t) =>
+      patchNoticeComposite(t, portal.id, noticeId, parsePatchNotice({ expiresAt: null }))
+    );
+    expect((cleared.payload as { notice: { expiresAt: unknown } }).notice.expiresAt).toBeNull();
+    expect((await getPortalNotices(portal.id)).map((n) => n.id)).toContain(noticeId);
+  });
+
+  it("urgent implies email with attention copy, even without the email toggle", async () => {
+    const portal = await makePortal();
+    const active = await makeMember(portal.id, "Urgent One");
+    await makeMember(portal.id, "Urgent Banned", "banned");
+    const input = parseCreateNotice({
+      title: `Urgent ${uniq()}`,
+      content: "Flight changed",
+      isUrgent: true,
+    });
+    const emails = await prepareNoticeEmails(portal.id, input);
+    expect(emails.map((e) => e.memberId)).toEqual([active.id]);
+    expect(emails[0].subject).toContain("Important");
+    expect(emails[0].body).toContain("#notices");
+    const res = tx((t) => createNoticeComposite(t, portal.id, input, emails));
+    const payload = res.payload as {
+      notice: { id: number; isUrgent: boolean };
+      emailsQueued: number;
+    };
+    expect(payload.notice.isUrgent).toBe(true);
+    expect(payload.emailsQueued).toBe(1);
+    // Toggling urgent off in an edit never re-emails.
+    tx((t) => patchNoticeComposite(t, portal.id, payload.notice.id, parsePatchNotice({ isUrgent: false })));
+    expect(await queuedForNotice(payload.notice.id)).toHaveLength(1);
+    const listed = await listNoticesForMobile(portal.id);
+    expect(listed.notices.find((n) => n.id === payload.notice.id)?.isUrgent).toBe(false);
+  });
+
+  it("lib createPortalNotice stores expiry/urgent and mails with urgent copy", async () => {
+    const portal = await makePortal();
+    await makeMember(portal.id, "Lib Urgent");
+    const loud = await createPortalNotice(
+      portal.id,
+      { title: `Lib urgent ${uniq()}`, content: "x", isUrgent: true, expiresAt: future() },
+      { emailTravellers: true }
+    );
+    expect(loud.notice.isUrgent).toBe(true);
+    expect(loud.notice.expiresAt).toBeTruthy();
+    const queued = await queuedForNotice(loud.notice.id);
+    expect(queued).toHaveLength(1);
+    expect(queued[0].subject).toContain("Important");
   });
 });
 

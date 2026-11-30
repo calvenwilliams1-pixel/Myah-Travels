@@ -49,6 +49,19 @@ describe("NoticeStrip", () => {
     expect(unpinnedBody?.className).not.toContain("line-clamp-2");
   });
 
+  it("urgent notices carry an Important badge; others don't", () => {
+    render(
+      <NoticeStrip
+        notices={[
+          notice(1, { isUrgent: true, title: "Urgent one" }),
+          notice(2, { title: "Calm one" }),
+        ]}
+      />
+    );
+    expect(screen.getByText("Important")).toBeTruthy();
+    expect(screen.getAllByText("Important")).toHaveLength(1);
+  });
+
   it("renders content as plain text (HTML is escaped, URLs link)", () => {
     render(
       <NoticeStrip

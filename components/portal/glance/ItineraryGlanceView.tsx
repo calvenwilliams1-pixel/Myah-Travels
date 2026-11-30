@@ -47,7 +47,7 @@ function formatDate(raw: string): string {
 
 export default function ItineraryGlanceView({ glance }: ItineraryGlanceViewProps) {
   return (
-    <div className="glance-view day-card p-6">
+    <div className="glance-view day-card p-4 sm:p-6">
       <div className="flex items-center justify-between mb-1 print:hidden">
         <p className="text-xs uppercase tracking-wider text-primary font-semibold">
           Trip Summary · At a Glance

@@ -113,7 +113,7 @@ export default function PortalWall({
 
       {/* Day by Day banner — renders each itinerary_today item attached to this portal */}
       {todayItems.length > 0 && (
-        <div className="max-w-6xl mx-auto px-4 pt-6">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-6">
           <div className="space-y-4">
             {todayItems.map((item) => (
               <div
@@ -139,7 +139,7 @@ export default function PortalWall({
         </div>
       )}
 
-      <div className="max-w-6xl mx-auto py-8 px-4">
+      <div className="max-w-6xl mx-auto py-8 px-3 sm:px-4">
         {/* Notices strip — full width above the grid/sidebar layout */}
         {notices && notices.length > 0 && <NoticeStrip notices={notices} />}
         {visibleItems.length === 0 ? (

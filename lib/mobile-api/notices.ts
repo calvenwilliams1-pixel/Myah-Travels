@@ -21,7 +21,7 @@ import { db } from "@/lib/db";
 import { emailQueue, portalNotices } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { assertPortalWritable, loadPortalTx, parseStrict } from "./portals";
-import { getPortalById, getPortalMembers, getPortalNotices } from "@/lib/portal";
+import { getPortalById, getPortalMembers, getPortalNotices, isNoticeExpired } from "@/lib/portal";
 import { isEmailSuppressed } from "@/lib/email";
 import { loadEmailIdentity } from "@/lib/wording";
 import { portalNoticeEmail } from "@/lib/email/templates";
@@ -43,6 +43,12 @@ export interface MobileNotice {
   content: string;
   isPinned: boolean;
   createdAt: string;
+  /** Auto-expire time (ISO) or null = stays on the wall. */
+  expiresAt: string | null;
+  /** Urgent flag: emailed on first post + Important badge. */
+  isUrgent: boolean;
+  /** True once expiresAt has passed — travellers no longer see it. */
+  isExpired: boolean;
 }
 
 function noticePayload(row: NoticeRow): MobileNotice {
@@ -52,6 +58,9 @@ function noticePayload(row: NoticeRow): MobileNotice {
     content: row.content,
     isPinned: Boolean(row.isPinned),
     createdAt: row.createdAt ?? "",
+    expiresAt: row.expiresAt ?? null,
+    isUrgent: Boolean(row.isUrgent),
+    isExpired: isNoticeExpired(row.expiresAt),
   };
 }
 
@@ -64,7 +73,9 @@ export async function listNoticesForMobile(portalId: number): Promise<{
     throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
   }
   const [notices, members] = await Promise.all([
-    getPortalNotices(portalId),
+    // The manager still lists expired notices (marked as such) so
+    // they can be edited or deleted; the wall never shows them.
+    getPortalNotices(portalId, { includeExpired: true }),
     getPortalMembers(portalId),
   ]);
   return {
@@ -85,6 +96,10 @@ export const createNoticeSchema = z
     content: z.string().trim().min(1, "Write the notice.").max(10000),
     isPinned: z.boolean().optional(),
     emailTravellers: z.boolean().optional(),
+    // Auto-expire (0044): ISO timestamp, or null/omitted = never.
+    expiresAt: z.string().datetime().nullable().optional(),
+    // Urgent implies email on first post (attention copy).
+    isUrgent: z.boolean().optional(),
   })
   .strict();
 export type CreateNoticeInput = z.infer<typeof createNoticeSchema>;
@@ -98,6 +113,9 @@ export const patchNoticeSchema = z
     title: z.string().trim().min(1, "Give the notice a title.").max(200).optional(),
     content: z.string().trim().min(1, "Write the notice.").max(10000).optional(),
     isPinned: z.boolean().optional(),
+    // null clears the auto-expire (back to Never).
+    expiresAt: z.string().datetime().nullable().optional(),
+    isUrgent: z.boolean().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing to change." });
@@ -121,14 +139,17 @@ export interface PreparedNoticeEmail {
 /**
  * Build the traveller emails for a notice post. Empty when the
  * phone didn't ask to email, or when the portal has no active
- * members. Suppressed addresses are dropped here; the queue insert
- * also dedupes on (noticeId, memberId).
+ * members. An urgent notice always emails (attention copy) — the
+ * phone's urgent toggle turns the email toggle on, and this is the
+ * server-side guarantee behind it. Suppressed addresses are
+ * dropped here; the queue insert also dedupes on (noticeId,
+ * memberId).
  */
 export async function prepareNoticeEmails(
   portalId: number,
   input: CreateNoticeInput
 ): Promise<PreparedNoticeEmail[]> {
-  if (!input.emailTravellers) return [];
+  if (!input.emailTravellers && !input.isUrgent) return [];
   const portal = await getPortalById(portalId);
   if (!portal || portal.deletedAt) {
     throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
@@ -148,7 +169,8 @@ export async function prepareNoticeEmails(
       input.title,
       input.content,
       portalUrl,
-      identity.siteName
+      identity.siteName,
+      { urgent: input.isUrgent ?? false }
     );
     prepared.push({
       memberId: member.id,
@@ -203,6 +225,8 @@ export function createNoticeComposite(
       // Global announcements are a desktop-only blast; the phone
       // schema can't even name the field.
       isGlobalAnnouncement: false,
+      expiresAt: input.expiresAt ?? null,
+      isUrgent: input.isUrgent ?? false,
       createdAt: nowIso(),
     })
     .returning()
@@ -244,6 +268,8 @@ export function patchNoticeComposite(
   if (input.title !== undefined) patch.title = input.title;
   if (input.content !== undefined) patch.content = input.content;
   if (input.isPinned !== undefined) patch.isPinned = input.isPinned;
+  if (input.expiresAt !== undefined) patch.expiresAt = input.expiresAt;
+  if (input.isUrgent !== undefined) patch.isUrgent = input.isUrgent;
   tx.update(portalNotices).set(patch).where(eq(portalNotices.id, noticeId)).run();
   const updated = tx
     .select()

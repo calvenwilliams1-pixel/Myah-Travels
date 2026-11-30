@@ -346,23 +346,23 @@ export default function BlockEditor({
   return (
     <div className="grid grid-cols-1 gap-6">
       <div className="space-y-4">
-      <div className="flex gap-3 items-center">
+      <div className="flex flex-wrap gap-3 items-center">
         <button
           type="button"
           onClick={() => {
             handlePreviewClick();
             if (popup.isBlocked) setPreviewOpen(true);
           }}
-          className="px-3 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50"
+          className="shrink-0 px-3 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50"
           title="Open preview"
         >
           Preview
         </button>
-        <label className="text-sm font-medium">Template:</label>
+        <label className="shrink-0 text-sm font-medium">Template:</label>
         <select
           value={templateId}
           onChange={(e) => handleTemplateChange(e.target.value)}
-          className="px-3 py-2 border border-gray-300 rounded text-sm"
+          className="min-w-0 flex-1 sm:flex-none px-3 py-2 border border-gray-300 rounded text-sm"
         >
           {listTemplates().map((t) => (
             <option key={t.id} value={t.id}>{t.name}</option>
@@ -375,7 +375,7 @@ export default function BlockEditor({
               setShowSavePanel((v) => !v);
               setSaveState({ kind: "idle" });
             }}
-            className="px-3 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50"
+            className="shrink-0 px-3 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50"
             title="Save this arrangement of blocks as a new template you can reuse"
           >
             Save as template

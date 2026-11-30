@@ -57,7 +57,7 @@ function formatTime(raw: string | null): string {
 export default function DayByDayView({ dayByDay, itineraryTitle }: DayByDayViewProps) {
   if (dayByDay.state === "post-trip") {
     return (
-      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-6 text-center">
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6 text-center">
         <p className="text-2xl mb-2">🌴</p>
         <p className="text-lg font-semibold text-gray-900">Welcome home</p>
         <p className="text-sm text-gray-600">Safe travels. See you on the next one.</p>
@@ -71,7 +71,7 @@ export default function DayByDayView({ dayByDay, itineraryTitle }: DayByDayViewP
 
   if (dayByDay.state === "no-plan-today") {
     return (
-      <div className="day-by-day-banner bg-gray-50 border border-gray-200 rounded-lg p-6 text-center">
+      <div className="day-by-day-banner bg-gray-50 border border-gray-200 rounded-lg p-4 sm:p-6 text-center">
         <p className="text-sm text-gray-600">Nothing scheduled today. Enjoy the free time.</p>
       </div>
     );
@@ -79,7 +79,7 @@ export default function DayByDayView({ dayByDay, itineraryTitle }: DayByDayViewP
 
   if (dayByDay.state === "pre-trip") {
     return (
-      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-6">
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6">
         <p className="text-xs uppercase tracking-wider text-primary font-semibold mb-1">Coming up</p>
         <p className="text-2xl font-semibold text-gray-900 mb-1">
           {dayByDay.daysUntil === 0
@@ -97,7 +97,7 @@ export default function DayByDayView({ dayByDay, itineraryTitle }: DayByDayViewP
   const day = dayByDay.day;
   return (
     <div className="day-by-day-banner day-card">
-      <div className="bg-primary/5 border-b border-primary/20 px-6 py-3">
+      <div className="bg-primary/5 border-b border-primary/20 px-4 sm:px-6 py-3">
         <p className="text-xs uppercase tracking-wider text-primary font-semibold">
           Today's Plan · {itineraryTitle}
         </p>
@@ -113,7 +113,7 @@ export default function DayByDayView({ dayByDay, itineraryTitle }: DayByDayViewP
         </p>
       </div>
 
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         {day.stay && (
           <div className="flex items-start gap-3 pb-3 border-b border-gray-100">
             <span className="text-xl">{stayKindIcon(day.stay.kind)}</span>

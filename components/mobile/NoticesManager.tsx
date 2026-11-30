@@ -8,7 +8,40 @@ import type { MobileNotice } from "@/lib/mobile-api/notices";
  * announcement at the top of the client wall. Emailing travellers
  * is opt-in per post and OFF by default — the toggle says exactly
  * how many people would get it. Edits never re-email.
+ *
+ * Auto-expire is preset-only (guardrailed, no freeform dates): the
+ * notice comes off the wall on its own after the chosen stretch.
+ * Urgent implies email on first post — the toggle turns the email
+ * switch on and the mail goes out with attention copy.
  */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type ExpiryPreset = "never" | "1d" | "3d" | "1w" | "2w" | "1m" | "keep";
+
+const EXPIRY_PRESETS: { key: Exclude<ExpiryPreset, "keep">; label: string; ms: number | null }[] = [
+  { key: "never", label: "Never", ms: null },
+  { key: "1d", label: "1 day", ms: DAY_MS },
+  { key: "3d", label: "3 days", ms: 3 * DAY_MS },
+  { key: "1w", label: "1 week", ms: 7 * DAY_MS },
+  { key: "2w", label: "2 weeks", ms: 14 * DAY_MS },
+  { key: "1m", label: "1 month", ms: 30 * DAY_MS },
+];
+
+/** Which preset an existing notice's expiry matches (from posting). */
+function presetForNotice(notice: MobileNotice): ExpiryPreset {
+  if (!notice.expiresAt) return "never";
+  const created = new Date(
+    notice.createdAt.includes("T") ? notice.createdAt : `${notice.createdAt.replace(" ", "T")}Z`
+  ).getTime();
+  const expires = new Date(notice.expiresAt).getTime();
+  if (Number.isNaN(created) || Number.isNaN(expires)) return "keep";
+  const diff = expires - created;
+  for (const p of EXPIRY_PRESETS) {
+    if (p.ms !== null && Math.abs(diff - p.ms) <= DAY_MS / 2) return p.key;
+  }
+  return "keep";
+}
 
 function fmtDate(iso: string): string {
   const normalized = iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`;
@@ -28,6 +61,12 @@ interface SheetState {
   content: string;
   isPinned: boolean;
   emailTravellers: boolean;
+  isUrgent: boolean;
+  expiryPreset: ExpiryPreset;
+  /** Posting time for edit mode — presets count from here. */
+  createdAt: string | null;
+  /** Stored expiry for edit mode (shown when preset is "keep"). */
+  currentExpiresAt: string | null;
   /** One key per form session — retries replay instead of duplicating. */
   idempotencyKey: string;
 }
@@ -80,6 +119,10 @@ export default function NoticesManager({
       content: "",
       isPinned: false,
       emailTravellers: false,
+      isUrgent: false,
+      expiryPreset: "never",
+      createdAt: null,
+      currentExpiresAt: null,
       idempotencyKey: crypto.randomUUID(),
     });
   }
@@ -93,8 +136,27 @@ export default function NoticesManager({
       content: notice.content,
       isPinned: notice.isPinned,
       emailTravellers: false,
+      isUrgent: notice.isUrgent,
+      expiryPreset: presetForNotice(notice),
+      createdAt: notice.createdAt,
+      currentExpiresAt: notice.expiresAt,
       idempotencyKey: crypto.randomUUID(),
     });
+  }
+
+  /** The expiry the current sheet selection produces, if any. */
+  function sheetExpiresAt(s: SheetState): string | null | undefined {
+    if (s.expiryPreset === "keep") return undefined; // leave stored value alone
+    if (s.expiryPreset === "never") return null;
+    const preset = EXPIRY_PRESETS.find((p) => p.key === s.expiryPreset);
+    if (!preset?.ms) return null;
+    const base =
+      s.mode === "edit" && s.createdAt
+        ? new Date(
+            s.createdAt.includes("T") ? s.createdAt : `${s.createdAt.replace(" ", "T")}Z`
+          ).getTime()
+        : Date.now();
+    return new Date(base + preset.ms).toISOString();
   }
 
   async function save() {
@@ -106,14 +168,23 @@ export default function NoticesManager({
       const url = isCreate
         ? `/api/m/portals/${portalId}/notices`
         : `/api/m/portals/${portalId}/notices/${sheet.noticeId}`;
+      const expiresAt = sheetExpiresAt(sheet);
       const body = isCreate
         ? {
             title: sheet.title,
             content: sheet.content,
             isPinned: sheet.isPinned,
             emailTravellers: sheet.emailTravellers,
+            isUrgent: sheet.isUrgent,
+            expiresAt: expiresAt ?? null,
           }
-        : { title: sheet.title, content: sheet.content, isPinned: sheet.isPinned };
+        : {
+            title: sheet.title,
+            content: sheet.content,
+            isPinned: sheet.isPinned,
+            isUrgent: sheet.isUrgent,
+            ...(expiresAt !== undefined ? { expiresAt } : {}),
+          };
       const res = await fetch(url, {
         method: isCreate ? "POST" : "PATCH",
         headers: {
@@ -233,12 +304,17 @@ export default function NoticesManager({
           key={notice.id}
           className={`rounded-xl bg-white border p-3 mb-2 ${
             notice.isPinned ? "border-primary/40 border-l-4 border-l-primary" : "border-gray-200"
-          }`}
+          } ${notice.isExpired ? "opacity-70" : ""}`}
         >
           <div className="flex items-baseline gap-2">
             {notice.isPinned && (
               <span className="text-xs font-semibold uppercase tracking-wide text-primary">
                 Pinned
+              </span>
+            )}
+            {notice.isUrgent && (
+              <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-800">
+                Important
               </span>
             )}
             <p className="flex-1 min-w-0 text-sm font-medium text-gray-900 truncate">
@@ -249,6 +325,15 @@ export default function NoticesManager({
           <p className="mt-1 text-sm text-gray-600 line-clamp-2 whitespace-pre-wrap">
             {notice.content}
           </p>
+          {notice.isExpired ? (
+            <p className="mt-1 text-xs font-medium text-amber-700">
+              Expired — travellers can&apos;t see this
+            </p>
+          ) : notice.expiresAt ? (
+            <p className="mt-1 text-xs text-gray-500">
+              Comes down {fmtDate(notice.expiresAt)}
+            </p>
+          ) : null}
           <div className="flex items-center gap-2 mt-3">
             <button
               type="button"
@@ -353,12 +438,79 @@ export default function NoticesManager({
               </span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                const next = !sheet.isUrgent;
+                setSheet({
+                  ...sheet,
+                  isUrgent: next,
+                  // Urgent implies email on first post.
+                  emailTravellers: next ? true : sheet.emailTravellers,
+                });
+              }}
+              aria-pressed={sheet.isUrgent}
+              className="flex w-full items-center justify-between rounded-lg border border-gray-300 px-3 py-3 mb-3"
+            >
+              <span className="text-left">
+                <span className="block text-sm font-medium text-gray-900">Mark as urgent</span>
+                <span className="block text-xs text-gray-500">
+                  {sheet.mode === "create"
+                    ? "Emails travellers right away and marks it Important on the wall."
+                    : "Shows as Important on the wall. Email only goes out when a notice is first posted."}
+                </span>
+              </span>
+              <span
+                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                  sheet.isUrgent ? "bg-primary" : "bg-gray-300"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                    sheet.isUrgent ? "left-[22px]" : "left-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+
+            <p className="text-sm font-medium text-gray-700 mb-1">Take this down after</p>
+            <div className="flex flex-wrap gap-2 mb-1" role="group" aria-label="Take this down after">
+              {EXPIRY_PRESETS.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => setSheet({ ...sheet, expiryPreset: p.key })}
+                  aria-pressed={sheet.expiryPreset === p.key}
+                  className={`min-h-[44px] rounded-full border px-3.5 text-sm font-medium ${
+                    sheet.expiryPreset === p.key
+                      ? "border-primary bg-primary text-white"
+                      : "border-gray-300 bg-white text-gray-700"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500 mb-3">
+              {sheet.expiryPreset === "keep" && sheet.currentExpiresAt
+                ? `Comes down ${fmtDate(sheet.currentExpiresAt)} — tap a length to change it.`
+                : sheet.expiryPreset === "never"
+                  ? "It stays on the wall until you delete it."
+                  : `It will come off the wall on ${fmtDate(sheetExpiresAt(sheet) ?? "")}.`}
+            </p>
+
             {sheet.mode === "create" && memberCount > 0 && (
               <button
                 type="button"
-                onClick={() =>
-                  setSheet({ ...sheet, emailTravellers: !sheet.emailTravellers })
-                }
+                onClick={() => {
+                  const next = !sheet.emailTravellers;
+                  setSheet({
+                    ...sheet,
+                    emailTravellers: next,
+                    // Turning email off also turns urgent off.
+                    isUrgent: next ? sheet.isUrgent : false,
+                  });
+                }}
                 aria-pressed={sheet.emailTravellers}
                 className="flex w-full items-center justify-between rounded-lg border border-gray-300 px-3 py-3 mb-3"
               >
@@ -395,7 +547,7 @@ export default function NoticesManager({
                 ? "Saving…"
                 : sheet.mode === "edit"
                   ? "Save changes"
-                  : sheet.emailTravellers
+                  : sheet.emailTravellers && memberCount > 0
                     ? "Post and email"
                     : "Post notice"}
             </button>

@@ -726,10 +726,33 @@ export async function sendMagicLinkEmails(
 // NOTICES
 // ============================================
 
-export async function getPortalNotices(portalId: number) {
-  return db.select().from(portalNotices)
+/**
+ * Is a notice's auto-expire time in the past? Accepts both the ISO
+ * strings the app writes and SQLite CURRENT_TIMESTAMP format.
+ * No expires_at = never expires.
+ */
+export function isNoticeExpired(
+  expiresAt: string | null | undefined,
+  now: number = Date.now()
+): boolean {
+  if (!expiresAt) return false;
+  const iso = expiresAt.includes("T") ? expiresAt : `${expiresAt.replace(" ", "T")}Z`;
+  const t = new Date(iso).getTime();
+  return !Number.isNaN(t) && t <= now;
+}
+
+export async function getPortalNotices(
+  portalId: number,
+  options?: { includeExpired?: boolean }
+) {
+  const rows = await db.select().from(portalNotices)
     .where(and(eq(portalNotices.portalId, portalId), isNull(portalNotices.deletedAt)))
     .orderBy(desc(portalNotices.isPinned), desc(portalNotices.createdAt), desc(portalNotices.id));
+  // Auto-expire (0044) is a read filter: expired notices vanish from
+  // the client wall and previews, but the /m manager still lists
+  // them (includeExpired) so they can be edited or deleted.
+  if (options?.includeExpired) return rows;
+  return rows.filter((r) => !isNoticeExpired(r.expiresAt));
 }
 
 /**
@@ -743,7 +766,16 @@ export async function getPortalNotices(portalId: number) {
  */
 export async function createPortalNotice(
   portalId: number,
-  data: { title: string; content: string; isPinned?: boolean; isGlobalAnnouncement?: boolean },
+  data: {
+    title: string;
+    content: string;
+    isPinned?: boolean;
+    isGlobalAnnouncement?: boolean;
+    /** ISO timestamp; the notice leaves the wall after this. */
+    expiresAt?: string | null;
+    /** Urgent: attention email on first post + Important badge. */
+    isUrgent?: boolean;
+  },
   options?: { emailTravellers?: boolean }
 ) {
   const notice = await db.insert(portalNotices).values({
@@ -752,6 +784,8 @@ export async function createPortalNotice(
     content: data.content,
     isPinned: data.isPinned ?? false,
     isGlobalAnnouncement: data.isGlobalAnnouncement ?? false,
+    expiresAt: data.expiresAt ?? null,
+    isUrgent: data.isUrgent ?? false,
   }).returning();
   const noticeRow = notice[0];
 
@@ -787,7 +821,7 @@ export async function createPortalNotice(
           // them the notice content either.
           if (member.status !== "active") continue;
           const portalUrl = `${process.env.SITE_URL || "http://localhost:3000"}/portal/${portal.slug}`;
-          const email = portalNoticeEmail(member.name, portal.name, data.title, data.content, portalUrl, identity.siteName);
+          const email = portalNoticeEmail(member.name, portal.name, data.title, data.content, portalUrl, identity.siteName, { urgent: data.isUrgent ?? false });
           emails.push({
             toEmail: member.email,
             subject: email.subject,

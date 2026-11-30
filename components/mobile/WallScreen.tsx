@@ -358,7 +358,7 @@ export default function WallScreen({
     <div>
       <Link
         href={`/m/portals/${portalId}/notices`}
-        className="flex items-center justify-between rounded-xl bg-white border border-gray-200 px-4 py-3 mb-3"
+        className="flex items-center justify-between rounded-xl bg-white border border-gray-200 px-3 py-3 mb-3"
       >
         <span className="text-sm font-medium text-gray-900">
           📣 Notices
