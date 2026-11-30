@@ -61,7 +61,7 @@ interface PurgeResult {
  * Returns null when the portal has no return_date and no keep_until — those
  * are treated as "not eligible for purge" (indefinite retention).
  */
-function computePurgeDate(portal: {
+export function computePurgeDate(portal: {
   returnDate: string | null;
   keepUntil: string | null;
 }): Date | null {

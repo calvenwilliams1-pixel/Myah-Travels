@@ -13,6 +13,8 @@ import {
   media,
   mobileUndoTombstones,
   portalDocuments,
+  portalItems,
+  portals,
 } from "@/drizzle/schema";
 import { addDaysToISODate } from "@/lib/itineraries/dates";
 import { getSegmentsForDay } from "@/lib/itineraries";
@@ -671,6 +673,34 @@ export function undoTombstoneComposite(
     return {
       status: 200,
       payload: { restored: true, kind: "stay", stayId: stay.id },
+    };
+  }
+
+  if (tombstone.kind === "portal_item") {
+    const { item } = JSON.parse(tombstone.payloadJson) as {
+      item: typeof portalItems.$inferSelect;
+    };
+    const portal = tx
+      .select({ id: portals.id })
+      .from(portals)
+      .where(eq(portals.id, item.portalId))
+      .get();
+    if (!portal) {
+      throw new MobileApiError(409, "portal_gone", "That portal is gone, so the item can't go back.");
+    }
+    const clash = tx
+      .select({ id: portalItems.id })
+      .from(portalItems)
+      .where(eq(portalItems.id, item.id))
+      .get();
+    if (clash) {
+      throw new MobileApiError(409, "already_restored", "That item is already back.");
+    }
+    tx.insert(portalItems).values(item).run();
+    tx.delete(mobileUndoTombstones).where(eq(mobileUndoTombstones.id, tombstoneId)).run();
+    return {
+      status: 200,
+      payload: { restored: true, kind: "portal_item", itemId: item.id },
     };
   }
 

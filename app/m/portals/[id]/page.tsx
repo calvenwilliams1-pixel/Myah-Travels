@@ -7,6 +7,8 @@ import {
   getPortalDocuments,
   getPortalMembers,
 } from "@/lib/portal";
+import { getNotepadEntries } from "@/lib/notepad";
+import { getPortalItems } from "@/lib/portal-items";
 import {
   listRemovedDocumentsForPortal,
   purgeExpiredDocumentTombstones,
@@ -21,20 +23,25 @@ export const dynamic = "force-dynamic";
 
 export default async function MobilePortalDetailPage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams?: { new?: string };
 }) {
   const portal = await getPortalById(Number(params.id));
   if (!portal) notFound();
 
   await purgeExpiredDocumentTombstones().catch(() => {});
-  const [members, linkInfo, viewInfo, documents, removedDocs] = await Promise.all([
-    getPortalMembers(portal.id),
-    getMemberLinkInfo(portal.id),
-    getMemberViewSummary(portal.id),
-    getPortalDocuments(portal.id),
-    listRemovedDocumentsForPortal(portal.id),
-  ]);
+  const [members, linkInfo, viewInfo, documents, removedDocs, notes, wallItems] =
+    await Promise.all([
+      getPortalMembers(portal.id),
+      getMemberLinkInfo(portal.id),
+      getMemberViewSummary(portal.id),
+      getPortalDocuments(portal.id),
+      listRemovedDocumentsForPortal(portal.id),
+      getNotepadEntries(portal.id),
+      getPortalItems(portal.id),
+    ]);
   const cards: MemberCardData[] = members.map((m) => {
     const link = linkInfo.get(m.id);
     const v = viewInfo.get(m.id);
@@ -58,8 +65,8 @@ export default async function MobilePortalDetailPage({
   return (
     <div>
       <RememberPortal portalId={portal.id} />
-      <Link href="/m/people" className="text-sm text-primary hover:underline">
-        ← People
+      <Link href="/m/portals" className="text-sm text-primary hover:underline">
+        ← Portals
       </Link>
       <h1 className="text-xl font-semibold mt-2">{portal.name}</h1>
       <p className="text-sm text-gray-500 mb-4">
@@ -68,12 +75,39 @@ export default async function MobilePortalDetailPage({
           : `${portal.departureDate || "—"} to ${portal.returnDate || "—"}`}
       </p>
 
+      {searchParams?.new && (
+        <p className="rounded-lg bg-green-50 border border-green-200 text-green-900 text-sm px-3 py-2 mb-4">
+          Portal ready. Add your first traveler below.
+        </p>
+      )}
+
       <Link
         href={`/m/portals/${portal.id}/preview`}
-        className="block bg-primary text-white text-center font-medium rounded-lg px-4 py-3 mb-5 hover:opacity-90"
+        className="block bg-primary text-white text-center font-medium rounded-lg px-4 py-3 mb-3 hover:opacity-90"
       >
         Preview what clients see
       </Link>
+
+      <div className="grid grid-cols-3 gap-2 mb-5">
+        <Link
+          href={`/m/portals/${portal.id}/notepad`}
+          className="rounded-lg bg-white border border-gray-200 text-center font-medium px-2 py-3 text-sm"
+        >
+          Notes ({notes.length})
+        </Link>
+        <Link
+          href={`/m/portals/${portal.id}/edit`}
+          className="rounded-lg bg-white border border-gray-200 text-center font-medium px-2 py-3 text-sm"
+        >
+          Trip Details &amp; Cover
+        </Link>
+        <Link
+          href={`/m/portals/${portal.id}/wall`}
+          className="rounded-lg bg-white border border-gray-200 text-center font-medium px-2 py-3 text-sm"
+        >
+          Wall Content ({wallItems.length})
+        </Link>
+      </div>
 
       <PeopleSection portalId={portal.id} members={cards} />
 
