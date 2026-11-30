@@ -5,6 +5,7 @@ import ThemeProvider from "@/components/theme/ThemeProvider";
 import TabBar from "@/components/mobile/TabBar";
 import InstallButton from "@/components/mobile/InstallButton";
 import ServiceWorker from "@/components/mobile/ServiceWorker";
+import HealthPing from "@/components/mobile/HealthPing";
 
 export const viewport = {
   themeColor: "#374151",
@@ -48,6 +49,7 @@ export default async function MobileLayout({
             <InstallButton />
           </div>
         </header>
+        <HealthPing />
         <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-4 pb-28">
           {children}
         </main>

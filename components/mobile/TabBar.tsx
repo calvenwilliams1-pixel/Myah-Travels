@@ -6,21 +6,21 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   {
-    href: "/m/portals",
-    label: "Portals",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-6 h-6" aria-hidden="true">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 0 0-3-3.87M9 20H4v-2a4 4 0 0 1 3-3.87m6-1.13a4 4 0 1 0-4-4m4 4a4 4 0 0 1 4-4m-4 4v.01" />
-        <circle cx="9" cy="7" r="4" />
-      </svg>
-    ),
-  },
-  {
     href: "/m/trips",
     label: "Trips",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-6 h-6" aria-hidden="true">
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.5-2.5v-13L9 7l6-2.5L20.5 7v13L15 17.5 9 20Zm0 0V7m6 10.5v-13" />
+      </svg>
+    ),
+  },
+  {
+    href: "/m/people",
+    label: "People",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-6 h-6" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 0 0-3-3.87M9 20H4v-2a4 4 0 0 1 3-3.87m6-1.13a4 4 0 1 0-4-4m4 4a4 4 0 0 1 4-4m-4 4v.01" />
+        <circle cx="9" cy="7" r="4" />
       </svg>
     ),
   },

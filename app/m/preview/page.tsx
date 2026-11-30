@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { getPortals } from "@/lib/portal";
+import LastPortalCard from "@/components/mobile/LastPortalCard";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +12,9 @@ export default async function MobilePreviewListPage() {
     <div>
       <h1 className="text-xl font-semibold mb-1">Preview</h1>
       <p className="text-sm text-gray-500 mb-4">
-        See a portal the way your client sees it.
+        See a trip the way your client sees it.
       </p>
+      <LastPortalCard portals={portals.map((p) => ({ id: p.id, name: p.name }))} />
       {portals.length === 0 ? (
         <p className="text-sm text-gray-500">No portals yet.</p>
       ) : (

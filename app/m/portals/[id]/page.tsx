@@ -14,6 +14,7 @@ import {
 import DocumentsSection from "@/components/mobile/DocumentsSection";
 import { getMemberViewSummary } from "@/lib/tracking";
 import PeopleSection from "@/components/mobile/PeopleSection";
+import RememberPortal from "@/components/mobile/RememberPortal";
 import type { MemberCardData } from "@/components/mobile/MemberCard";
 
 export const dynamic = "force-dynamic";
@@ -56,8 +57,9 @@ export default async function MobilePortalDetailPage({
 
   return (
     <div>
-      <Link href="/m/portals" className="text-sm text-primary hover:underline">
-        ← Portals
+      <RememberPortal portalId={portal.id} />
+      <Link href="/m/people" className="text-sm text-primary hover:underline">
+        ← People
       </Link>
       <h1 className="text-xl font-semibold mt-2">{portal.name}</h1>
       <p className="text-sm text-gray-500 mb-4">

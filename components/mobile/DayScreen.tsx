@@ -90,6 +90,10 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
       const res = await fetch(`/api/m/itineraries/${itineraryId}`, {
         headers: { Accept: "application/json" },
       });
+      if (res.status === 401) {
+        window.location.href = "/admin/login";
+        return;
+      }
       if (res.ok) {
         const data = (await res.json()) as MobileItineraryPayload;
         setDays(data.days);
