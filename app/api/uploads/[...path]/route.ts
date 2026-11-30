@@ -169,10 +169,12 @@ export async function GET(
       }
 
       // Itinerary card photos live on segment/stay rows, not
-      // portal_items. The -1100 variant is derived from the stored
-      // 1600 path, so match on the base path.
+      // portal_items. The -1100/-320 variants are derived from the
+      // stored 1600 path, so match on the base path. Note: this
+      // deliberately never consults media.deleted_at — hiding a
+      // photo from the library picker must not break live portals.
       if (rel.startsWith("itinerary-photos/")) {
-        const baseRel = rel.replace(/-1100\.webp$/, ".webp");
+        const baseRel = rel.replace(/-(1100|320)\.webp$/, ".webp");
         const segHit = await db
           .select({ id: itinerarySegments.id })
           .from(itinerarySegments)

@@ -1,32 +1,97 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { downscaleImageFile } from "@/lib/client/downscale-image";
-import { photoUrl } from "@/lib/itinerary-photos-shared";
+import {
+  categoryForKind,
+  photoUrl,
+  type PhotoKind,
+} from "@/lib/itinerary-photos-shared";
+import PhotoLibraryPicker from "./PhotoLibraryPicker";
 
 /**
  * "Add photo" control shared by the desktop editor and the /m
  * sheets. Pick → downscale → upload → onChange(stored path). The
  * parent persists the path through its normal save. Remove only
  * clears the path (files are never deleted here).
+ *
+ * Library (migration 0041): when `libraryUrl` is given, a "Choose
+ * saved photo" button opens the saved-photo picker — but only once
+ * the library has at least one photo (progressive disclosure: a
+ * fresh site looks exactly as before). Uploads carry the editor
+ * context (`uploadKind` + `uploadLabel`) so the server can auto-file
+ * the photo into a category with a name label.
  */
+
+// One count check per list URL per page load, shared by every
+// PhotoField on the page.
+const libraryTotalCache = new Map<string, Promise<number>>();
+
+function fetchLibraryTotal(listUrl: string): Promise<number> {
+  const cached = libraryTotalCache.get(listUrl);
+  if (cached) return cached;
+  const promise = (async () => {
+    try {
+      const url = new URL(listUrl, window.location.origin);
+      url.searchParams.set("limit", "1");
+      const res = await fetch(url.toString());
+      if (!res.ok) return 0;
+      const data = await res.json().catch(() => null);
+      if (typeof data?.total === "number") return data.total;
+      return Array.isArray(data?.items) ? data.items.length : 0;
+    } catch {
+      return 0;
+    }
+  })();
+  libraryTotalCache.set(listUrl, promise);
+  return promise;
+}
+
 export default function PhotoField({
   value,
   onChange,
   uploadUrl,
   uploadHeaders,
   label = "Photo (optional)",
+  uploadKind,
+  uploadLabel,
+  libraryUrl,
+  propertyName,
+  pickerVariant = "desktop",
 }: {
   value: string | null;
-  onChange: (path: string | null) => void;
+  /** pickedAlt is set only when the photo came from the library picker. */
+  onChange: (path: string | null, pickedAlt?: string | null) => void;
   uploadUrl: string;
   uploadHeaders?: Record<string, string>;
   label?: string;
+  /** Editor context for library auto-filing (see PHOTO_KINDS). */
+  uploadKind?: PhotoKind;
+  /** Current stay name / segment title, stored as the photo's label. */
+  uploadLabel?: string;
+  /** Saved-photo list endpoint; omit to hide the library button. */
+  libraryUrl?: string;
+  /** Stay editors: enables "Used before for this property" in the picker. */
+  propertyName?: string;
+  pickerVariant?: "desktop" | "mobile";
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [thumbBroken, setThumbBroken] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [libraryNonEmpty, setLibraryNonEmpty] = useState(false);
+
+  useEffect(() => {
+    if (!libraryUrl) return;
+    let cancelled = false;
+    void fetchLibraryTotal(libraryUrl).then((total) => {
+      if (!cancelled && total > 0) setLibraryNonEmpty(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [libraryUrl]);
 
   async function handleFile(file: File) {
     setBusy(true);
@@ -35,6 +100,8 @@ export default function PhotoField({
       const prepared = await downscaleImageFile(file);
       const form = new FormData();
       form.append("file", prepared);
+      if (uploadKind) form.append("kind", uploadKind);
+      if (uploadLabel) form.append("label", uploadLabel);
       const res = await fetch(uploadUrl, {
         method: "POST",
         headers: uploadHeaders,
@@ -50,6 +117,11 @@ export default function PhotoField({
         return;
       }
       setThumbBroken(false);
+      // The library now has at least this photo — reveal the picker.
+      if (libraryUrl) {
+        libraryTotalCache.set(libraryUrl, Promise.resolve(1));
+        setLibraryNonEmpty(true);
+      }
       onChange(data.path as string);
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
@@ -60,6 +132,7 @@ export default function PhotoField({
   }
 
   const showThumb = !!value && !thumbBroken;
+  const showLibraryButton = !!libraryUrl && libraryNonEmpty;
 
   return (
     <div>
@@ -83,7 +156,7 @@ export default function PhotoField({
             onError={() => setThumbBroken(true)}
             className="h-14 w-20 rounded-md object-cover border border-gray-200"
           />
-          <div className="flex gap-2">
+          <div className="flex gap-3 flex-wrap">
             <button
               type="button"
               disabled={busy}
@@ -92,6 +165,16 @@ export default function PhotoField({
             >
               {busy ? "Uploading…" : "Replace"}
             </button>
+            {showLibraryButton && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPickerOpen(true)}
+                className="text-sm text-primary hover:underline disabled:opacity-50"
+              >
+                Choose saved
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
@@ -103,16 +186,42 @@ export default function PhotoField({
           </div>
         </div>
       ) : (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => inputRef.current?.click()}
-          className="w-full py-2 text-sm border border-dashed border-gray-300 rounded-lg text-gray-600 hover:border-primary hover:text-primary disabled:opacity-50"
-        >
-          {busy ? "Uploading…" : "📷 Add photo"}
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+            className="flex-1 py-2 text-sm border border-dashed border-gray-300 rounded-lg text-gray-600 hover:border-primary hover:text-primary disabled:opacity-50"
+          >
+            {busy ? "Uploading…" : "📷 Add photo"}
+          </button>
+          {showLibraryButton && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPickerOpen(true)}
+              className="flex-1 py-2 text-sm border border-dashed border-gray-300 rounded-lg text-gray-600 hover:border-primary hover:text-primary disabled:opacity-50"
+            >
+              Choose saved photo
+            </button>
+          )}
+        </div>
       )}
       {error && <p className="text-red-600 text-sm mt-1">{error}</p>}
+      {libraryUrl && (
+        <PhotoLibraryPicker
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          onPick={(path, alt) => {
+            setThumbBroken(false);
+            onChange(path, alt);
+          }}
+          listUrl={libraryUrl}
+          initialCategory={uploadKind ? categoryForKind(uploadKind) : "all"}
+          propertyName={propertyName}
+          variant={pickerVariant}
+        />
+      )}
     </div>
   );
 }

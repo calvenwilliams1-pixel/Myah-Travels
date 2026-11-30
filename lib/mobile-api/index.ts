@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
@@ -10,12 +10,18 @@ import {
   itinerarySegments,
   itineraryStays,
   itineraryTravelLegs,
+  media,
   mobileUndoTombstones,
   portalDocuments,
 } from "@/drizzle/schema";
 import { addDaysToISODate } from "@/lib/itineraries/dates";
 import { getSegmentsForDay } from "@/lib/itineraries";
-import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
+import {
+  PHOTO_FOLDER,
+  PhotoAltSchema,
+  PhotoPathSchema,
+  cleanPhotoLabel,
+} from "@/lib/itinerary-photos-shared";
 
 /**
  * Companion app REST composites (/api/m/*), Phase 2a.
@@ -361,6 +367,52 @@ function readRevision(tx: Tx, itineraryId: number): number {
 // Composites
 // ---------------------------------------------------------------------
 
+/**
+ * Library check for photo writes (tx version of the lib/itineraries
+ * guard): a newly attached path must match a media row in the
+ * itinerary-photos folder. Unchanged paths are exempt so re-saves
+ * never break after a photo is hidden from the library.
+ */
+function guardPhotoPathTx(tx: Tx, imagePath: unknown, currentPath?: string | null) {
+  if (typeof imagePath !== "string") return;
+  if (imagePath === currentPath) return;
+  const row = tx
+    .select({ id: media.id, folder: media.folder })
+    .from(media)
+    .where(eq(media.filePath, imagePath))
+    .get();
+  if (!row || row.folder !== PHOTO_FOLDER) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      "That photo could not be saved. Please try again."
+    );
+  }
+}
+
+/** Fill a photo's auto-label if empty (meal/activity titles only). */
+function backfillSegmentCaptionTx(
+  tx: Tx,
+  imagePath: string | null | undefined,
+  type: string | null | undefined,
+  title: string | null | undefined
+) {
+  if (!imagePath) return;
+  if (type !== "meal" && type !== "activity") return;
+  const caption = cleanPhotoLabel(title);
+  if (!caption) return;
+  tx.update(media)
+    .set({ caption })
+    .where(
+      and(
+        eq(media.filePath, imagePath),
+        eq(media.folder, PHOTO_FOLDER),
+        or(isNull(media.caption), eq(media.caption, ""))
+      )
+    )
+    .run();
+}
+
 export function createSegmentComposite(
   tx: Tx,
   itineraryId: number,
@@ -376,6 +428,8 @@ export function createSegmentComposite(
   }
 
   const { day, created } = findOrCreateDay(tx, itineraryId, input.date);
+
+  guardPhotoPathTx(tx, input.imagePath);
 
   const maxRow = tx
     .select({ max: sql<number>`COALESCE(MAX(position), 0)` })
@@ -399,6 +453,8 @@ export function createSegmentComposite(
     })
     .returning()
     .get();
+
+  backfillSegmentCaptionTx(tx, segment.imagePath, segment.type, segment.title);
 
   const daySegments = tx
     .select()
@@ -936,6 +992,7 @@ export function updateSegmentComposite(
   }
 
   if (Object.keys(patch).length > 0) {
+    guardPhotoPathTx(tx, patch.imagePath, segment.imagePath);
     tx.update(itinerarySegments).set(patch).where(eq(itinerarySegments.id, segmentId)).run();
   }
 
@@ -944,6 +1001,7 @@ export function updateSegmentComposite(
     .from(itinerarySegments)
     .where(eq(itinerarySegments.id, segmentId))
     .get()!;
+  backfillSegmentCaptionTx(tx, updated.imagePath, updated.type, updated.title);
   const daySegments = tx
     .select()
     .from(itinerarySegments)

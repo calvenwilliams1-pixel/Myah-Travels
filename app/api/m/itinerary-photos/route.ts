@@ -18,9 +18,10 @@ export const dynamic = "force-dynamic";
 /**
  * Upload one segment/stay photo from the phone (multipart, field
  * "file"). Same multipart carve-out as documents: the idempotency
- * hash covers the file bytes + filename, so a retried upload
- * replays instead of duplicating. Returns the stored relative
- * path; the sheet persists it via the normal segment/stay save.
+ * hash covers the file bytes + filename + library context (kind /
+ * label), so a retried upload replays instead of duplicating.
+ * Returns the stored relative path; the sheet persists it via the
+ * normal segment/stay save.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -34,11 +35,15 @@ export async function POST(req: NextRequest) {
     if (!form || !(file instanceof File)) {
       throw new MobileApiError(422, "validation_failed", "Pick a photo first.");
     }
+    const kind = form.get("kind");
+    const label = form.get("label");
 
     const bytes = Buffer.from(await file.arrayBuffer());
     const requestHash = createHash("sha256")
       .update(bytes)
       .update(file.name)
+      .update(typeof kind === "string" ? kind : "")
+      .update(typeof label === "string" ? label : "")
       .digest("hex");
 
     const existing = await db
@@ -63,7 +68,7 @@ export async function POST(req: NextRequest) {
 
     let result;
     try {
-      result = await processItineraryPhoto(bytes, file.name);
+      result = await processItineraryPhoto(bytes, file.name, { kind, label });
     } catch (err) {
       if (err instanceof PhotoError) {
         throw new MobileApiError(err.status, "validation_failed", err.message);

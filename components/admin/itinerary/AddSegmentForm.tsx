@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/Input";
 import AutocompleteInput from "@/components/ui/AutocompleteInput";
 import { FIELD_KEYS } from "@/lib/suggestions/field-keys";
 import PhotoField from "@/components/shared/PhotoField";
+import { kindForSegmentType } from "@/lib/itinerary-photos-shared";
 
 interface AddSegmentFormProps {
   dayId: number;
@@ -78,6 +79,7 @@ export default function AddSegmentForm({
   const [referenceType, setReferenceType] = useState("");
   const [referenceLabel, setReferenceLabel] = useState("");
   const [imagePath, setImagePath] = useState<string | null>(null);
+  const [imageAlt, setImageAlt] = useState<string | null>(null);
 
   // Travel-only: multi-leg list
   const [legs, setLegs] = useState<TravelLegDraft[]>([{ ...EMPTY_LEG }]);
@@ -126,6 +128,7 @@ export default function AddSegmentForm({
       referenceType: referenceType || undefined,
       referenceLabel: referenceType === "other" ? (referenceLabel.trim() || undefined) : undefined,
       imagePath: imagePath ?? undefined,
+      imageAlt: imageAlt ?? undefined,
     };
 
     // Travel legs are created after the segment is saved — see below.
@@ -313,8 +316,17 @@ export default function AddSegmentForm({
 
         <PhotoField
           value={imagePath}
-          onChange={setImagePath}
+          onChange={(p, alt) => {
+            setImagePath(p);
+            if (alt && !imageAlt) setImageAlt(alt);
+          }}
           uploadUrl="/api/itinerary-photos"
+          uploadKind={kindForSegmentType(
+            type,
+            legs.some((l) => l.travelMode === "flight")
+          )}
+          uploadLabel={title}
+          libraryUrl="/api/media?scope=itinerary"
         />
 
         <div>

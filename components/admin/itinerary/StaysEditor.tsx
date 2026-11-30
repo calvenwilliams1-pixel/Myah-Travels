@@ -141,10 +141,17 @@ function StayRow({
 
       <PhotoField
         value={stay.imagePath}
-        onChange={(p) => {
-          void update({ imagePath: p }).then(onChanged);
+        onChange={(p, alt) => {
+          void update({
+            imagePath: p,
+            ...(alt && !stay.imageAlt ? { imageAlt: alt } : {}),
+          }).then(onChanged);
         }}
         uploadUrl="/api/itinerary-photos"
+        uploadKind="stay"
+        uploadLabel={stay.hotelName}
+        libraryUrl="/api/media?scope=itinerary"
+        propertyName={stay.hotelName}
       />
 
       {isCruise && (

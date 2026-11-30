@@ -109,6 +109,56 @@ describe("processItineraryPhoto", () => {
     expect(resolved?.srcSet).toContain("1100w");
     expect(resolved?.srcSet).toContain("1600w");
   });
+
+  it("writes a 320px grid thumb variant", async () => {
+    const src = await makeJpeg(2000, 1000);
+    const out = await processItineraryPhoto(src, "thumb.jpg");
+    const thumbAbs = path.join(tmpRoot, out.path.replace(".webp", "-320.webp"));
+    expect(fs.existsSync(thumbAbs)).toBe(true);
+    const thumbMeta = await sharp(thumbAbs).metadata();
+    expect(thumbMeta.width).toBe(320);
+    expect(thumbMeta.format).toBe("webp");
+  });
+
+  it("files the media row by kind with an auto-label", async () => {
+    const { addMediaRecord } = await import("@/lib/media");
+    const mock = addMediaRecord as unknown as { mock: { calls: unknown[][] } };
+    mock.mock.calls.length = 0;
+    const src = await makeJpeg(800, 600);
+    await processItineraryPhoto(src, "hotel.jpg", {
+      kind: "stay",
+      label: "  Hotel Niwa   Tokyo ",
+    });
+    expect(mock.mock.calls).toHaveLength(1);
+    const arg = mock.mock.calls[0][0] as Record<string, unknown>;
+    expect(arg.category).toBe("stays");
+    expect(arg.caption).toBe("Hotel Niwa Tokyo");
+  });
+
+  it("never labels flight photos (titles can contain client names)", async () => {
+    const { addMediaRecord } = await import("@/lib/media");
+    const mock = addMediaRecord as unknown as { mock: { calls: unknown[][] } };
+    mock.mock.calls.length = 0;
+    const src = await makeJpeg(800, 600);
+    await processItineraryPhoto(src, "plane.jpg", {
+      kind: "segment:flight",
+      label: "Flight for the Smiths",
+    });
+    const arg = mock.mock.calls[0][0] as Record<string, unknown>;
+    expect(arg.category).toBe("transport");
+    expect(arg.caption).toBeUndefined();
+  });
+
+  it("unknown kinds fall back to other without failing the upload", async () => {
+    const { addMediaRecord } = await import("@/lib/media");
+    const mock = addMediaRecord as unknown as { mock: { calls: unknown[][] } };
+    mock.mock.calls.length = 0;
+    const src = await makeJpeg(800, 600);
+    const out = await processItineraryPhoto(src, "misc.jpg", { kind: "bogus" });
+    expect(out.path).toMatch(/\.webp$/);
+    const arg = mock.mock.calls[0][0] as Record<string, unknown>;
+    expect(arg.category).toBe("other");
+  });
 });
 
 afterAll(() => {

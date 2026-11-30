@@ -16,11 +16,20 @@ export const media = sqliteTable(
     deletedAt: text("deleted_at"),
     isLibrary: integer("is_library", { mode: "boolean" }).notNull().default(false),
     folderId: integer("folder_id"),
+    // Flat photo-library category slug (migration 0041). App-validated
+    // against PHOTO_CATEGORIES; NULL reads as "other".
+    category: text("category"),
   },
   (table) => ({
     idxMediaFolder: index("idx_media_folder").on(table.folder),
     idxMediaDeletedAt: index("idx_media_deleted_at").on(table.deletedAt),
     idxMediaLibrary: index("idx_media_library").on(table.isLibrary, table.uploadedAt),
     idxMediaFolderId: index("idx_media_folder_id").on(table.folderId),
+    mediaPickerIdx: index("media_picker_idx").on(
+      table.folder,
+      table.deletedAt,
+      table.category,
+      table.id
+    ),
   })
 );

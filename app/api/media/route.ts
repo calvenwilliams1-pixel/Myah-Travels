@@ -3,6 +3,7 @@ import { AuthError, requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { media } from "@/drizzle/schema";
 import { and, isNull, like, desc, eq, sql } from "drizzle-orm";
+import { listItineraryPhotos } from "@/lib/media";
 
 function escapeLike(q: string): string {
   return q.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
@@ -13,6 +14,25 @@ export async function GET(req: NextRequest) { try {
     await requireAuth();
 
     const url = new URL(req.url);
+
+    // Saved-photo library for itinerary editors (migration 0041):
+    // category chips + caption search + keyset pagination. Separate
+    // response shape from the post-editor scopes below, which are
+    // unchanged.
+    if (url.searchParams.get("scope") === "itinerary") {
+      const limitRaw = parseInt(url.searchParams.get("limit") || "24", 10);
+      const cursorRaw = url.searchParams.get("cursor");
+      const cursor = cursorRaw ? parseInt(cursorRaw, 10) : null;
+      const result = await listItineraryPhotos({
+        category: url.searchParams.get("category"),
+        q: url.searchParams.get("q"),
+        limit: isNaN(limitRaw) ? 24 : limitRaw,
+        cursor: cursor !== null && !isNaN(cursor) ? cursor : null,
+        property: url.searchParams.get("property"),
+      });
+      return NextResponse.json(result);
+    }
+
     const scope = url.searchParams.get("scope") === "all" ? "all" : "library";
     const q = url.searchParams.get("q") || "";
     const limitRaw = parseInt(url.searchParams.get("limit") || "24", 10);

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { MobileDay, MobileSegment } from "@/lib/mobile-api";
 import PhotoField from "@/components/shared/PhotoField";
+import { kindForSegmentType } from "@/lib/itinerary-photos-shared";
 
 export interface SavedSegmentResult {
   segment: MobileSegment & { date: string; dayId: number };
@@ -18,6 +19,7 @@ interface Draft {
   location: string;
   description: string;
   imagePath?: string | null;
+  imageAlt?: string | null;
   idempotencyKey: string;
   savedAt: number;
 }
@@ -121,6 +123,11 @@ export default function SegmentSheet({
       ? existing.imagePath
       : segment?.imagePath ?? null
   );
+  const [imageAlt, setImageAlt] = useState<string | null>(
+    existing?.imageAlt !== undefined
+      ? existing.imageAlt
+      : segment?.imageAlt ?? null
+  );
   const [showMore, setShowMore] = useState(
     !!(
       (existing?.endTime ?? segment?.endTime) ||
@@ -160,13 +167,14 @@ export default function SegmentSheet({
       location,
       description,
       imagePath,
+      imageAlt,
       idempotencyKey: keyRef.current,
       savedAt: Date.now(),
     };
     try {
       localStorage.setItem(draftKey, JSON.stringify(draft));
     } catch {}
-  }, [draftKey, type, title, startTime, endTime, location, description, imagePath]);
+  }, [draftKey, type, title, startTime, endTime, location, description, imagePath, imageAlt]);
 
   const clearDraft = () => {
     try {
@@ -203,6 +211,7 @@ export default function SegmentSheet({
             location: location.trim() || null,
             description: description.trim() || null,
             imagePath,
+            imageAlt,
             expectedRevision: revision,
             ...(moveDate && moveDate !== day.date ? { date: moveDate } : {}),
           }
@@ -215,6 +224,7 @@ export default function SegmentSheet({
             location: location.trim() || null,
             description: description.trim() || null,
             imagePath,
+            imageAlt,
           };
       const res = await api(url, {
         method: editing ? "PATCH" : "POST",
@@ -419,9 +429,16 @@ export default function SegmentSheet({
         <div className="mb-3">
           <PhotoField
             value={imagePath}
-            onChange={setImagePath}
+            onChange={(p, alt) => {
+              setImagePath(p);
+              if (alt && !imageAlt) setImageAlt(alt);
+            }}
             uploadUrl="/api/m/itinerary-photos"
             uploadHeaders={{ "Idempotency-Key": crypto.randomUUID() }}
+            uploadKind={kindForSegmentType(type)}
+            uploadLabel={title}
+            libraryUrl="/api/m/media"
+            pickerVariant="mobile"
           />
         </div>
 

@@ -6,7 +6,10 @@ import { fileTypeFromBuffer } from "file-type";
 import { addMediaRecord } from "@/lib/media";
 import {
   PHOTO_FOLDER,
+  categoryForKind,
+  cleanPhotoLabel,
   isValidPhotoPath,
+  kindKeepsLabel,
   photoUrl,
   photoVariantPath,
   type PhotoUrls,
@@ -14,11 +17,17 @@ import {
 
 /**
  * Server-side processing for segment/stay photos (consensus
- * 2026-11-30). One upload → two WebP variants (1600 + 1100) under
- * data/uploads/itinerary-photos/, EXIF orientation baked in then
- * stripped, random immutable filenames, a media row for later
- * library reuse/GC. Files are NEVER deleted here — removal only
+ * 2026-11-30). One upload → three WebP variants (1600 + 1100 + 320
+ * grid thumb) under data/uploads/itinerary-photos/, EXIF orientation
+ * baked in then stripped, random immutable filenames, a media row
+ * for library reuse/GC. Files are NEVER deleted here — removal only
  * nulls the row; a sweep script handles orphans.
+ *
+ * Library filing (migration 0041): the caller passes the editor
+ * context `kind` (+ current `label` text); the media row gets the
+ * mapped category and — for stay/meal/activity kinds only — the
+ * label as its caption. Flight/transfer titles can contain client
+ * names and are never stored as labels.
  */
 
 const UPLOADS_DIR =
@@ -44,9 +53,17 @@ export interface ProcessedPhoto {
   bytes: number;
 }
 
+export interface PhotoUploadContext {
+  /** Editor context kind (see PHOTO_KINDS); unknown → "other". */
+  kind?: unknown;
+  /** Current stay name / segment title text, for the auto-label. */
+  label?: unknown;
+}
+
 export async function processItineraryPhoto(
   buffer: Buffer,
-  originalName: string
+  originalName: string,
+  context?: PhotoUploadContext
 ): Promise<ProcessedPhoto> {
   if (buffer.length === 0) {
     throw new PhotoError("Pick a photo first.");
@@ -75,8 +92,10 @@ export async function processItineraryPhoto(
   const id = randomBytes(12).toString("base64url"); // 16 chars
   const fullName = `${id}.webp`;
   const smallName = `${id}-1100.webp`;
+  const thumbName = `${id}-320.webp`;
   const fullPath = path.join(folderPath, fullName);
   const smallPath = path.join(folderPath, smallName);
+  const thumbPath = path.join(folderPath, thumbName);
 
   let meta: sharp.Metadata;
   try {
@@ -96,6 +115,7 @@ export async function processItineraryPhoto(
 
   const fullTmp = `${fullPath}.tmp`;
   const smallTmp = `${smallPath}.tmp`;
+  const thumbTmp = `${thumbPath}.tmp`;
   try {
     const full = await base.clone().webp({ quality: 80, effort: 4 }).toBuffer();
     const small = await base
@@ -103,12 +123,23 @@ export async function processItineraryPhoto(
       .resize({ width: 1100, withoutEnlargement: true })
       .webp({ quality: 78, effort: 4 })
       .toBuffer();
+    const thumb = await base
+      .clone()
+      .resize({ width: 320, withoutEnlargement: true })
+      .webp({ quality: 70, effort: 4 })
+      .toBuffer();
     await fs.promises.writeFile(fullTmp, full);
     await fs.promises.writeFile(smallTmp, small);
+    await fs.promises.writeFile(thumbTmp, thumb);
     await fs.promises.rename(fullTmp, fullPath);
     await fs.promises.rename(smallTmp, smallPath);
+    await fs.promises.rename(thumbTmp, thumbPath);
 
     const relPath = `${PHOTO_FOLDER}/${fullName}`;
+    const category = categoryForKind(context?.kind);
+    const caption = kindKeepsLabel(context?.kind)
+      ? cleanPhotoLabel(context?.label)
+      : null;
     await addMediaRecord({
       filePath: relPath,
       fileName: originalName || fullName,
@@ -116,6 +147,8 @@ export async function processItineraryPhoto(
       fileSize: full.length,
       folder: PHOTO_FOLDER,
       isLibrary: false,
+      category,
+      caption: caption ?? undefined,
     });
 
     const outMeta = await sharp(full).metadata();
@@ -127,7 +160,7 @@ export async function processItineraryPhoto(
     };
   } catch (err) {
     // Roll back partial writes so a failed upload leaves nothing behind.
-    for (const p of [fullTmp, smallTmp, fullPath, smallPath]) {
+    for (const p of [fullTmp, smallTmp, thumbTmp, fullPath, smallPath, thumbPath]) {
       await fs.promises.unlink(p).catch(() => {});
     }
     if (err instanceof PhotoError) throw err;

@@ -7,7 +7,8 @@ import { Table } from "@/components/ui/Table";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import FolderTree from "@/components/admin/media/FolderTree";
-import MediaRowActions from "@/components/admin/media/MediaRowActions";
+import MediaRowActions, { CategorySelect } from "@/components/admin/media/MediaRowActions";
+import { PHOTO_FOLDER } from "@/lib/itinerary-photos-shared";
 import { uploadMediaAction, deleteMediaAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -135,7 +136,23 @@ export default async function MediaPage({ searchParams }: MediaPageProps) {
                 },
                 {
                   header: "Name",
-                  accessor: (item: any) => item.fileName,
+                  accessor: (item: any) => (
+                    <div>
+                      <div>{item.fileName}</div>
+                      {item.caption && (
+                        <div className="text-xs text-gray-500">{item.caption}</div>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  header: "Category",
+                  accessor: (item: any) =>
+                    item.folder === PHOTO_FOLDER ? (
+                      <CategorySelect mediaId={item.id} category={item.category ?? null} />
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    ),
                 },
                 {
                   header: "Type",
@@ -153,6 +170,7 @@ export default async function MediaPage({ searchParams }: MediaPageProps) {
                       mediaId={item.id}
                       fileName={item.fileName || `File ${item.id}`}
                       currentFolderId={item.folderId ?? null}
+                      folder={item.folder ?? null}
                       deleteAction={deleteMediaAction}
                     />
                   ),

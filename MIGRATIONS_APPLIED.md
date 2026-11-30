@@ -10,3 +10,4 @@ where, so nobody re-runs one. Add a row whenever you apply one.
 | 0038_mobile_tombstones | 2026-11-29 | 2026-11-29 | 2026-11-29 |
 | 0039_theme_packs | 2026-11-29 | 2026-11-29 | 2026-11-29 |
 | 0040_itinerary_photos | 2026-11-30 | 2026-11-30 | 2026-11-30 |
+| 0041_media_category | 2026-11-30 | pending | pending |

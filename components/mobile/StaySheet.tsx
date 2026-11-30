@@ -69,6 +69,7 @@ export default function StaySheet({
   const [address, setAddress] = useState(stay?.address ?? "");
   const [notes, setNotes] = useState(stay?.notes ?? "");
   const [imagePath, setImagePath] = useState<string | null>(stay?.imagePath ?? null);
+  const [imageAlt, setImageAlt] = useState<string | null>(stay?.imageAlt ?? null);
   const [showMore, setShowMore] = useState(
     !!(stay?.address || stay?.notes || stay?.cabin || stay?.embarkPort)
   );
@@ -117,6 +118,7 @@ export default function StaySheet({
         address: address.trim() || null,
         notes: notes.trim() || null,
         imagePath,
+        imageAlt,
       };
       const res = await fetch(
         editing
@@ -322,9 +324,17 @@ export default function StaySheet({
         <div className="mb-3">
           <PhotoField
             value={imagePath}
-            onChange={setImagePath}
+            onChange={(p, alt) => {
+              setImagePath(p);
+              if (alt && !imageAlt) setImageAlt(alt);
+            }}
             uploadUrl="/api/m/itinerary-photos"
             uploadHeaders={{ "Idempotency-Key": crypto.randomUUID() }}
+            uploadKind="stay"
+            uploadLabel={name}
+            libraryUrl="/api/m/media"
+            propertyName={name}
+            pickerVariant="mobile"
           />
         </div>
 

@@ -8,7 +8,9 @@ export const dynamic = "force-dynamic";
  * Upload one segment/stay photo (multipart, field "file"). Processes
  * to WebP variants and returns the stored relative path; the editor
  * persists it via the normal segment/stay save. Does not write any
- * itinerary row.
+ * itinerary row. Optional form fields "kind" (editor context enum)
+ * and "label" (current stay name / segment title) file the photo
+ * into the saved-photo library — see lib/itinerary-photos-shared.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -19,7 +21,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Pick a photo first." }, { status: 422 });
     }
     const buffer = Buffer.from(await file.arrayBuffer());
-    const result = await processItineraryPhoto(buffer, file.name);
+    const result = await processItineraryPhoto(buffer, file.name, {
+      kind: form.get("kind"),
+      label: form.get("label"),
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (e) {
     if (e instanceof AuthError) {

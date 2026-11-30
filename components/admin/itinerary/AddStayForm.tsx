@@ -54,6 +54,7 @@ export default function AddStayForm({
   const [transfersIncluded, setTransfersIncluded] = useState(false);
   const [transfersNote, setTransfersNote] = useState("");
   const [imagePath, setImagePath] = useState<string | null>(null);
+  const [imageAlt, setImageAlt] = useState<string | null>(null);
 
   // Booking-paste (Phase 8 Batch 3)
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -173,6 +174,7 @@ export default function AddStayForm({
         transfersNote: isResort && transfersIncluded ? transfersNote.trim() || undefined : undefined,
         portsList: isCruise && portsList ? portsList : undefined,
         imagePath: imagePath ?? undefined,
+        imageAlt: imageAlt ?? undefined,
       }),
     });
 
@@ -440,8 +442,15 @@ export default function AddStayForm({
 
         <PhotoField
           value={imagePath}
-          onChange={setImagePath}
+          onChange={(p, alt) => {
+            setImagePath(p);
+            if (alt && !imageAlt) setImageAlt(alt);
+          }}
           uploadUrl="/api/itinerary-photos"
+          uploadKind="stay"
+          uploadLabel={hotelName}
+          libraryUrl="/api/media?scope=itinerary"
+          propertyName={hotelName}
         />
 
         <div className="flex gap-3 justify-end">

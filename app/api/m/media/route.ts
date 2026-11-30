@@ -1,0 +1,32 @@
+import { NextRequest } from "next/server";
+import { mobileError, mobileJson, requireMobileAuth } from "@/lib/mobile-api/http";
+import { listItineraryPhotos } from "@/lib/media";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Saved-photo library for the phone picker. Read-only, so mobile
+ * auth only (no origin check / idempotency key). Same listing as
+ * the desktop GET /api/media?scope=itinerary: category chips,
+ * caption search, keyset pagination on id DESC.
+ * Query: ?category=&q=&limit=24&cursor=&property=
+ */
+export async function GET(req: NextRequest) {
+  try {
+    await requireMobileAuth();
+    const url = new URL(req.url);
+    const limitRaw = parseInt(url.searchParams.get("limit") || "24", 10);
+    const cursorRaw = url.searchParams.get("cursor");
+    const cursor = cursorRaw ? parseInt(cursorRaw, 10) : null;
+    const result = await listItineraryPhotos({
+      category: url.searchParams.get("category"),
+      q: url.searchParams.get("q"),
+      limit: isNaN(limitRaw) ? 24 : limitRaw,
+      cursor: cursor !== null && !isNaN(cursor) ? cursor : null,
+      property: url.searchParams.get("property"),
+    });
+    return mobileJson(result);
+  } catch (err) {
+    return mobileError(err);
+  }
+}

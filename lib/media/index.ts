@@ -1,6 +1,17 @@
 import { db } from "@/lib/db";
 import { media, posts, guides, reviews, settings, certifications } from "@/drizzle/schema";
-import { eq, isNull, like, desc, and, or } from "drizzle-orm";
+import { eq, isNull, like, desc, and, or, lt, sql, isNotNull, notInArray } from "drizzle-orm";
+import {
+  PHOTO_CATEGORIES,
+  PHOTO_CATEGORY_SLUGS,
+  PHOTO_FOLDER,
+  isPhotoCategory,
+  normalizePhotoCategory,
+  normalizePropertyName,
+  photoThumbPath,
+  photoVariantPath,
+  type PhotoCategory,
+} from "@/lib/itinerary-photos-shared";
 import sharp from "sharp";
 import fs from "fs";
 import path from "path";
@@ -119,6 +130,7 @@ export async function addMediaRecord(data: {
   altText?: string;
   caption?: string;
   isLibrary?: boolean;
+  category?: string;
 }) {
   return db.insert(media).values({
     filePath: data.filePath,
@@ -129,6 +141,7 @@ export async function addMediaRecord(data: {
     isLibrary: data.isLibrary ?? false,
     altText: data.altText ?? null,
     caption: data.caption ?? null,
+    category: data.category ?? null,
   }).returning();
 }
 
@@ -304,4 +317,218 @@ export async function getStorageUsage(): Promise<{
     totalFiles: allMedia.length,
     totalSize,
   };
+}
+
+// ============================================
+// ITINERARY PHOTO LIBRARY (migration 0041)
+// ============================================
+
+/** Media row for a stored file path (any deleted state), or null. */
+export async function findMediaByPath(filePath: string) {
+  const result = await db
+    .select()
+    .from(media)
+    .where(eq(media.filePath, filePath))
+    .limit(1);
+  return result[0] ?? null;
+}
+
+/**
+ * Fill in a photo's auto-label if it doesn't have one yet. Called
+ * from segment/stay saves when the name wasn't known at upload time
+ * (unsaved stay). Never overwrites an existing caption, and never
+ * touches alt_text (alt reaches client views; captions don't).
+ */
+export async function backfillMediaCaption(
+  filePath: string | null | undefined,
+  caption: string | null | undefined
+) {
+  if (!filePath || !caption) return;
+  await db
+    .update(media)
+    .set({ caption })
+    .where(
+      and(
+        eq(media.filePath, filePath),
+        eq(media.folder, PHOTO_FOLDER),
+        or(isNull(media.caption), eq(media.caption, ""))
+      )
+    );
+}
+
+export interface LibraryPhotoItem {
+  id: number;
+  path: string;
+  thumbPath: string;
+  alt: string | null;
+  category: PhotoCategory;
+  label: string | null;
+}
+
+export interface LibraryPhotoList {
+  items: LibraryPhotoItem[];
+  nextCursor: number | null;
+  categories: { slug: PhotoCategory; label: string; count: number }[];
+  total: number;
+  propertyItems: LibraryPhotoItem[];
+}
+
+function escapeLikePattern(q: string): string {
+  return q.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
+
+function toLibraryItem(row: {
+  id: number;
+  filePath: string;
+  altText: string | null;
+  caption: string | null;
+  category: string | null;
+}): LibraryPhotoItem {
+  const thumbRel = photoThumbPath(row.filePath);
+  const thumbAbs = path.join(UPLOADS_DIR, thumbRel);
+  return {
+    id: row.id,
+    path: row.filePath,
+    // Fall back to the 1100px variant when a 320 thumb is missing
+    // (pre-0041 uploads before the backfill script runs).
+    thumbPath: fs.existsSync(thumbAbs) ? thumbRel : photoVariantPath(row.filePath),
+    alt: row.altText,
+    category: normalizePhotoCategory(row.category),
+    label: row.caption,
+  };
+}
+
+/**
+ * The saved-photo library listing behind both pickers (desktop
+ * GET /api/media?scope=itinerary and GET /api/m/media). Scope is
+ * fixed: itinerary-photos folder, not hidden. Newest first, keyset
+ * pagination on id DESC. Category NULL/unknown reads as "other".
+ */
+export async function listItineraryPhotos(opts: {
+  category?: string | null;
+  q?: string | null;
+  limit?: number;
+  cursor?: number | null;
+  property?: string | null;
+}): Promise<LibraryPhotoList> {
+  const limit = Math.min(Math.max(1, opts.limit ?? 24), 48);
+  const base = [eq(media.folder, PHOTO_FOLDER), isNull(media.deletedAt)];
+
+  // Category counts across the whole library (for the chip row) +
+  // total (for progressive disclosure).
+  const countRows = await db
+    .select({ category: media.category, count: sql<number>`count(*)` })
+    .from(media)
+    .where(and(...base))
+    .groupBy(media.category);
+  const counts = new Map<PhotoCategory, number>();
+  let total = 0;
+  for (const row of countRows) {
+    const slug = normalizePhotoCategory(row.category);
+    counts.set(slug, (counts.get(slug) ?? 0) + Number(row.count));
+    total += Number(row.count);
+  }
+  const categories = PHOTO_CATEGORIES.filter((c) => (counts.get(c.slug) ?? 0) > 0).map(
+    (c) => ({ slug: c.slug, label: c.label, count: counts.get(c.slug) ?? 0 })
+  );
+
+  const conditions = [...base];
+  if (opts.category && opts.category !== "all") {
+    if (opts.category === "other") {
+      conditions.push(
+        or(
+          isNull(media.category),
+          eq(media.category, "other"),
+          notInArray(media.category, [...PHOTO_CATEGORY_SLUGS])
+        )!
+      );
+    } else if (isPhotoCategory(opts.category)) {
+      conditions.push(eq(media.category, opts.category));
+    }
+  }
+  const q = opts.q?.trim();
+  if (q) {
+    const pattern = `%${escapeLikePattern(q)}%`;
+    conditions.push(
+      or(like(media.caption, pattern), like(media.fileName, pattern))!
+    );
+  }
+  if (opts.cursor != null && Number.isFinite(opts.cursor)) {
+    conditions.push(lt(media.id, opts.cursor));
+  }
+
+  const rows = await db
+    .select({
+      id: media.id,
+      filePath: media.filePath,
+      altText: media.altText,
+      caption: media.caption,
+      category: media.category,
+    })
+    .from(media)
+    .where(and(...conditions))
+    .orderBy(desc(media.id))
+    .limit(limit);
+
+  const items = rows.map(toLibraryItem);
+  const nextCursor = items.length === limit ? items[items.length - 1].id : null;
+
+  // "Used before for this property": stays-category photos whose
+  // auto-label matches the property name (normalized). Broad LIKE on
+  // the longest word, exact normalized match in JS.
+  let propertyItems: LibraryPhotoItem[] = [];
+  const normalizedProperty = normalizePropertyName(opts.property);
+  if (normalizedProperty) {
+    const words = normalizedProperty.split(" ").filter((w) => w.length >= 3);
+    const needle = words.sort((a, b) => b.length - a.length)[0] ?? normalizedProperty;
+    const candidates = await db
+      .select({
+        id: media.id,
+        filePath: media.filePath,
+        altText: media.altText,
+        caption: media.caption,
+        category: media.category,
+      })
+      .from(media)
+      .where(
+        and(
+          ...base,
+          eq(media.category, "stays"),
+          isNotNull(media.caption),
+          sql`lower(${media.caption}) LIKE ${`%${escapeLikePattern(needle)}%`}`
+        )
+      )
+      .orderBy(desc(media.id))
+      .limit(100);
+    propertyItems = candidates
+      .filter((r) => normalizePropertyName(r.caption) === normalizedProperty)
+      .slice(0, 8)
+      .map(toLibraryItem);
+  }
+
+  return { items, nextCursor, categories, total, propertyItems };
+}
+
+/**
+ * Hide an itinerary photo from the library picker (soft-delete the
+ * media row only). The file is never unlinked and segment/stay
+ * references keep rendering — the uploads route authorizes by
+ * reference, not by media row. Deliberately NOT softDeleteMedia:
+ * that refuses when in use, which is exactly the case here.
+ */
+export async function hideItineraryPhoto(id: number) {
+  return db
+    .update(media)
+    .set({ deletedAt: new Date().toISOString() })
+    .where(and(eq(media.id, id), eq(media.folder, PHOTO_FOLDER)))
+    .returning();
+}
+
+/** Move an itinerary photo to another library category. */
+export async function setItineraryPhotoCategory(id: number, category: PhotoCategory) {
+  return db
+    .update(media)
+    .set({ category })
+    .where(and(eq(media.id, id), eq(media.folder, PHOTO_FOLDER)))
+    .returning();
 }

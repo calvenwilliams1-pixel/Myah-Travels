@@ -12,6 +12,7 @@ import { REFERENCE_TYPES } from "@/lib/itineraries/referenceTypes";
 import TravelLegFields, { type TravelLegDraft, type TravelMode } from "./TravelLegFields";
 import type { Segment, TravelLeg } from "./ItineraryEditor";
 import PhotoField from "@/components/shared/PhotoField";
+import { kindForSegmentType } from "@/lib/itinerary-photos-shared";
 
 interface SegmentsEditorProps {
   dayId: number;
@@ -409,10 +410,19 @@ function SegmentRow({
 
               <PhotoField
                 value={segment.imagePath}
-                onChange={(p) => {
-                  void update({ imagePath: p }).then(onChanged);
+                onChange={(p, alt) => {
+                  void update({
+                    imagePath: p,
+                    ...(alt && !segment.imageAlt ? { imageAlt: alt } : {}),
+                  }).then(onChanged);
                 }}
                 uploadUrl="/api/itinerary-photos"
+                uploadKind={kindForSegmentType(
+                  segment.type,
+                  !!(segment.airline || segment.flightNumber)
+                )}
+                uploadLabel={segment.title}
+                libraryUrl="/api/media?scope=itinerary"
               />
           </div>
         </div>

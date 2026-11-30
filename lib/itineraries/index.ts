@@ -12,8 +12,13 @@ import { eq, ne, and, isNull, desc, asc, inArray } from "drizzle-orm";
 import { getLegsForSegments, getLegsForSegment } from "./travelLegs";
 import { addDaysToISODate, todayISOInTimezone } from "./dates";
 import { getBlocksForDays } from "./blocks";
-import { isValidPhotoPath } from "@/lib/itinerary-photos-shared";
+import {
+  PHOTO_FOLDER,
+  cleanPhotoLabel,
+  isValidPhotoPath,
+} from "@/lib/itinerary-photos-shared";
 import { resolvePhoto } from "@/lib/itinerary-photos";
+import { backfillMediaCaption, findMediaByPath } from "@/lib/media";
 
 /**
  * Guard for photo writes (desktop PATCH routes pass raw bodies):
@@ -31,6 +36,40 @@ function assertPhotoFields(data: { imagePath?: unknown; imageAlt?: unknown }) {
   ) {
     throw new Error("Invalid photo description");
   }
+}
+
+/**
+ * Library check for photo writes: a newly attached path must match a
+ * media row in the itinerary-photos folder (i.e. it really came
+ * through the upload pipeline). Paths already attached to the row
+ * being edited are exempt, so re-saving an item whose photo was
+ * hidden from the library (or whose media row was hard-deleted)
+ * never breaks. Hidden (soft-deleted) media rows still count —
+ * hiding only affects the picker.
+ */
+async function guardPhotoPath(imagePath: unknown, currentPath?: string | null) {
+  if (typeof imagePath !== "string") return;
+  if (imagePath === currentPath) return;
+  const row = await findMediaByPath(imagePath);
+  if (!row || row.folder !== PHOTO_FOLDER) {
+    throw new Error("Invalid photo path");
+  }
+}
+
+/**
+ * Auto-label backfill: when a segment/stay with a photo is saved and
+ * the photo has no caption yet, label it with the venue/property
+ * name. Meals and activities only for segments — flight/transfer
+ * titles can contain client names.
+ */
+async function backfillSegmentCaption(
+  imagePath: string | null | undefined,
+  type: string | null | undefined,
+  title: string | null | undefined
+) {
+  if (!imagePath) return;
+  if (type !== "meal" && type !== "activity") return;
+  await backfillMediaCaption(imagePath, cleanPhotoLabel(title));
 }
 
 // ============================================
@@ -299,7 +338,8 @@ export async function createSegment(dayId: number, data: {
   imageAlt?: string | null;
 }) {
   assertPhotoFields(data);
-  return db.insert(itinerarySegments).values({
+  await guardPhotoPath(data.imagePath);
+  const created = await db.insert(itinerarySegments).values({
     dayId,
     type: data.type,
     startTime: data.startTime ?? null,
@@ -319,6 +359,8 @@ export async function createSegment(dayId: number, data: {
     imagePath: data.imagePath ?? null,
     imageAlt: data.imageAlt ?? null,
   }).returning();
+  await backfillSegmentCaption(data.imagePath, data.type, data.title);
+  return created;
 }
 
 export async function updateSegment(id: number, data: Partial<{
@@ -342,7 +384,19 @@ export async function updateSegment(id: number, data: Partial<{
   imageAlt: string | null;
 }>) {
   assertPhotoFields(data);
-  return db.update(itinerarySegments).set(data).where(eq(itinerarySegments.id, id)).returning();
+  const currentRows = await db
+    .select()
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.id, id))
+    .limit(1);
+  const current = currentRows[0] ?? null;
+  await guardPhotoPath(data.imagePath, current?.imagePath);
+  const updated = await db.update(itinerarySegments).set(data).where(eq(itinerarySegments.id, id)).returning();
+  const effectivePath = data.imagePath !== undefined ? data.imagePath : current?.imagePath;
+  const effectiveType = data.type ?? current?.type;
+  const effectiveTitle = data.title ?? current?.title;
+  await backfillSegmentCaption(effectivePath, effectiveType, effectiveTitle);
+  return updated;
 }
 
 export async function deleteSegment(id: number) {
@@ -391,7 +445,8 @@ export interface StayData {
 
 export async function createStay(sectionId: number, data: StayData) {
   assertPhotoFields(data);
-  return db.insert(itineraryStays).values({
+  await guardPhotoPath(data.imagePath);
+  const created = await db.insert(itineraryStays).values({
     sectionId,
     hotelName: data.hotelName,
     address: data.address ?? null,
@@ -414,11 +469,23 @@ export async function createStay(sectionId: number, data: StayData) {
     imagePath: data.imagePath ?? null,
     imageAlt: data.imageAlt ?? null,
   }).returning();
+  if (data.imagePath) {
+    await backfillMediaCaption(data.imagePath, cleanPhotoLabel(data.hotelName));
+  }
+  return created;
 }
 
 export async function updateStay(id: number, data: Partial<StayData>) {
   assertPhotoFields(data);
-  return db.update(itineraryStays).set(data).where(eq(itineraryStays.id, id)).returning();
+  const current = await getStayById(id);
+  await guardPhotoPath(data.imagePath, current?.imagePath);
+  const updated = await db.update(itineraryStays).set(data).where(eq(itineraryStays.id, id)).returning();
+  const effectivePath = data.imagePath !== undefined ? data.imagePath : current?.imagePath;
+  const effectiveName = data.hotelName ?? current?.hotelName;
+  if (effectivePath) {
+    await backfillMediaCaption(effectivePath, cleanPhotoLabel(effectiveName));
+  }
+  return updated;
 }
 
 export async function deleteStay(id: number) {
