@@ -1,17 +1,26 @@
-// Mobile post content shape handling (/m/posts, migration 0042).
+// Mobile post content shape handling (/m/posts, migration 0042;
+// templates dual-version plan, 2026-11-30).
 //
 // posts.content is block JSON — { blocks: BlockData[], templateId } —
 // where a "body" block carries TipTap JSON in a versioned envelope
-// (see lib/editor/body-content.ts). The phone editor edits exactly one
-// body block's TipTap doc. Everything else about the post (title
-// block, hero block, template) is preserved structurally.
+// (see lib/editor/body-content.ts). The phone editor edits the FIRST
+// body block's TipTap doc plus the title and cover. Every other
+// block (gallery, pros/cons, verdict, later body blocks, unknown
+// future types) is preserved untouched — the phone never drops,
+// reorders, or mutates a block it doesn't own.
 //
-// Editable rule: the post is editable on the phone only when its
-// blocks are a subset of { title (≤1), hero (≤1), body (exactly 1) }
-// — the shape the phone itself creates. Anything richer (galleries,
-// quotes, pros/cons, multiple body blocks) is "desktop layout": the
-// phone shows it read-only rather than risk mangling it. Legacy bare
-// TipTap docs (pre-block content) are editable and stay in that shape.
+// Editable rule (classifyForPhone): title ≤1, hero ≤1, body ≥1.
+// Rich posts are editable on the phone with their extra sections
+// locked; only pathological shapes refuse (no body block, multiple
+// titles/heroes). Legacy bare TipTap docs (pre-block content) stay
+// editable in their own shape, as shipped in 0042.
+//
+// Phone saves are patches: the client sends { title?, bodyDoc?,
+// featuredImageUrl? } and the server applies them to the CURRENT
+// stored blocks (applyPhonePatch). The body is only sent when it
+// actually changed, so an open-and-save can never rewrite an
+// untouched body through TipTap normalization. assertPreserved is
+// the runtime invariant the save route checks before writing.
 //
 // Pure module: no db/fs imports, safe for client and server.
 
@@ -56,23 +65,83 @@ function asDoc(value: unknown): TipTapDoc | null {
   return doc;
 }
 
-/** Parse posts.content into the shape the phone editor works with. */
-export function parseMobilePostContent(raw: string): MobileContentParse {
+function freshBlocks(): BlockData[] {
+  return [
+    { id: newBlockId(), type: "title", data: { text: "", level: 1 } },
+    {
+      id: newBlockId(),
+      type: "body",
+      data: { tiptapJson: serializeBodyContent(JSON.stringify(emptyDoc())) },
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------
+// Classification
+// ---------------------------------------------------------------------
+
+export type PhoneShapeReason =
+  | "ok"
+  | "no_body"
+  | "multiple_title"
+  | "multiple_hero"
+  | "legacy_doc"
+  | "not_json"
+  | "unknown_shape";
+
+export interface PhoneShape {
+  editable: boolean;
+  reason: PhoneShapeReason;
+  templateId: string | null;
+  /** Parsed blocks when the content is block-shaped, else null. */
+  blocks: BlockData[] | null;
+  /** Index of the phone-editable (first) body block, when editable. */
+  bodyIndex: number | null;
+  bodyBlockId: string | null;
+  /** TipTap doc of the editable body block (or the legacy doc). */
+  doc: TipTapDoc | null;
+  /** Ids of blocks the phone must preserve untouched. */
+  lockedBlockIds: string[];
+}
+
+function lockedIds(blocks: BlockData[], bodyIndex: number): string[] {
+  const titleIndex = blocks.findIndex((b) => b.type === "title");
+  const heroIndex = blocks.findIndex((b) => b.type === "hero");
+  return blocks
+    .filter((_, i) => i !== bodyIndex && i !== titleIndex && i !== heroIndex)
+    .map((b) => b.id)
+    .filter((id): id is string => typeof id === "string");
+}
+
+/**
+ * Classify posts.content for the phone editor. The single source of
+ * truth for "can the phone edit this, and which body block is hers".
+ */
+export function classifyForPhone(raw: string): PhoneShape {
+  const base: PhoneShape = {
+    editable: false,
+    reason: "unknown_shape",
+    templateId: null,
+    blocks: null,
+    bodyIndex: null,
+    bodyBlockId: null,
+    doc: null,
+    lockedBlockIds: [],
+  };
+
   if (!raw || !raw.trim()) {
-    // Brand-new/empty content: treat as a fresh single-body post.
+    // Brand-new/empty content: a fresh single-body post.
+    const blocks = freshBlocks();
     return {
-      kind: "blocks",
+      ...base,
+      editable: true,
+      reason: "ok",
       templateId: "story",
-      blocks: [
-        { id: newBlockId(), type: "title", data: { text: "", level: 1 } },
-        {
-          id: newBlockId(),
-          type: "body",
-          data: { tiptapJson: serializeBodyContent(JSON.stringify(emptyDoc())) },
-        },
-      ],
+      blocks,
       bodyIndex: 1,
+      bodyBlockId: blocks[1].id,
       doc: emptyDoc(),
+      lockedBlockIds: [],
     };
   }
 
@@ -80,13 +149,13 @@ export function parseMobilePostContent(raw: string): MobileContentParse {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { kind: "unsupported", reason: "not-json" };
+    return { ...base, reason: "not_json" };
   }
 
-  // Legacy bare TipTap doc.
+  // Legacy bare TipTap doc — editable in its own shape (0042).
   const bareDoc = asDoc(parsed);
   if (bareDoc) {
-    return { kind: "legacy-doc", doc: bareDoc };
+    return { ...base, editable: true, reason: "legacy_doc", doc: bareDoc };
   }
 
   if (
@@ -94,7 +163,7 @@ export function parseMobilePostContent(raw: string): MobileContentParse {
     typeof parsed !== "object" ||
     !Array.isArray((parsed as { blocks?: unknown }).blocks)
   ) {
-    return { kind: "unsupported", reason: "unknown-shape" };
+    return base;
   }
 
   const blocks = (parsed as { blocks: BlockData[] }).blocks;
@@ -103,56 +172,106 @@ export function parseMobilePostContent(raw: string): MobileContentParse {
       ? ((parsed as { templateId: string }).templateId as string)
       : "story";
 
-  const bodyIndexes = blocks
-    .map((b, i) => (b.type === "body" ? i : -1))
-    .filter((i) => i >= 0);
   const titleCount = blocks.filter((b) => b.type === "title").length;
   const heroCount = blocks.filter((b) => b.type === "hero").length;
-  const hasOtherTypes = blocks.some(
-    (b) => b.type !== "title" && b.type !== "hero" && b.type !== "body"
-  );
+  const bodyIndex = blocks.findIndex((b) => b.type === "body");
 
-  if (hasOtherTypes || bodyIndexes.length !== 1 || titleCount > 1 || heroCount > 1) {
-    return { kind: "unsupported", reason: "desktop-layout" };
+  if (titleCount > 1) {
+    return { ...base, reason: "multiple_title", templateId, blocks };
+  }
+  if (heroCount > 1) {
+    return { ...base, reason: "multiple_hero", templateId, blocks };
+  }
+  if (bodyIndex < 0) {
+    return { ...base, reason: "no_body", templateId, blocks };
   }
 
-  const bodyIndex = bodyIndexes[0];
   const bodyBlock = blocks[bodyIndex];
   const doc =
     bodyBlock.type === "body"
       ? asDoc(deserializeBodyContent(bodyBlock.data.tiptapJson)) ?? emptyDoc()
       : emptyDoc();
 
-  return { kind: "blocks", templateId, blocks, bodyIndex, doc };
+  return {
+    editable: true,
+    reason: "ok",
+    templateId,
+    blocks,
+    bodyIndex,
+    bodyBlockId: typeof bodyBlock.id === "string" ? bodyBlock.id : null,
+    doc,
+    lockedBlockIds: lockedIds(blocks, bodyIndex),
+  };
+}
+
+/** Parse posts.content into the shape the phone editor works with. */
+export function parseMobilePostContent(raw: string): MobileContentParse {
+  const shape = classifyForPhone(raw);
+  if (shape.reason === "legacy_doc" && shape.doc) {
+    return { kind: "legacy-doc", doc: shape.doc };
+  }
+  if (
+    shape.editable &&
+    shape.blocks &&
+    shape.bodyIndex !== null &&
+    shape.doc
+  ) {
+    return {
+      kind: "blocks",
+      templateId: shape.templateId ?? "story",
+      blocks: shape.blocks,
+      bodyIndex: shape.bodyIndex,
+      doc: shape.doc,
+    };
+  }
+  return { kind: "unsupported", reason: shape.reason };
+}
+
+// ---------------------------------------------------------------------
+// Block building core (save + preview share this)
+// ---------------------------------------------------------------------
+
+interface BuildResult {
+  blocks: BlockData[];
+  /** Indices in the RESULT array the phone intentionally changed. */
+  editedIndices: number[];
+  /** Index of an inserted hero block in the result, or null. */
+  insertedIndex: number | null;
 }
 
 /**
- * Shared block-building core for save AND preview (preview plan
- * Slice 1). Given the post's existing blocks, sync the title block
- * to the post title, replace the edited body block's TipTap doc
- * (bodyBlockId null = every body block — the save path, where the
- * phone shape has exactly one), and sync the hero block to the
- * featured image (inserted after the title when missing, removed
- * when cleared). Every other block is preserved untouched.
+ * Shared block-building core. Syncs the title block (when a title
+ * is given), replaces the target body block's TipTap doc (when a
+ * doc is given), and syncs the hero block to the featured image
+ * (when the field is provided at all): merge in place when a hero
+ * exists, insert after the title when missing, and when cleared
+ * null the image fields — phone saves never delete a block.
+ * Every other block is returned as the exact same object.
+ *
+ * bodyTarget: a block index, "all" (preview legacy semantics), or
+ * null (no body replacement).
  */
-function buildBlocks(
+function buildBlocksCore(
   baseBlocks: BlockData[],
   input: {
-    title: string;
+    title?: string;
     bodyDoc: TipTapDoc | null;
-    bodyBlockId: string | null;
-    featuredImageUrl: string | null;
+    bodyTarget: number | "all" | null;
+    featuredImageUrl?: string | null;
   }
-): BlockData[] {
-  const blocks: BlockData[] = baseBlocks.map((block) => {
-    if (block.type === "title") {
+): BuildResult {
+  const edited = new Set<number>();
+  const blocks: BlockData[] = baseBlocks.map((block, i) => {
+    if (block.type === "title" && input.title !== undefined) {
+      edited.add(i);
       return { ...block, data: { ...block.data, text: input.title } };
     }
     if (
       block.type === "body" &&
       input.bodyDoc &&
-      (input.bodyBlockId === null || block.id === input.bodyBlockId)
+      (input.bodyTarget === "all" || input.bodyTarget === i)
     ) {
+      edited.add(i);
       return {
         ...block,
         data: {
@@ -163,39 +282,58 @@ function buildBlocks(
     return block;
   });
 
-  const heroIndex = blocks.findIndex((b) => b.type === "hero");
-  if (input.featuredImageUrl) {
-    if (heroIndex >= 0) {
+  let insertedIndex: number | null = null;
+  if (input.featuredImageUrl !== undefined) {
+    const heroIndex = blocks.findIndex((b) => b.type === "hero");
+    if (input.featuredImageUrl) {
+      if (heroIndex >= 0) {
+        const hero = blocks[heroIndex];
+        if (hero.type === "hero") {
+          blocks[heroIndex] = {
+            ...hero,
+            data: { ...hero.data, imageUrl: input.featuredImageUrl },
+          };
+          edited.add(heroIndex);
+        }
+      } else {
+        const titleIndex = blocks.findIndex((b) => b.type === "title");
+        const hero: BlockData = {
+          id: newBlockId(),
+          type: "hero",
+          data: { imageUrl: input.featuredImageUrl, alt: "" },
+        };
+        insertedIndex = titleIndex >= 0 ? titleIndex + 1 : 0;
+        blocks.splice(insertedIndex, 0, hero);
+        // Indices at/after the insert point shifted by one.
+        const shifted = new Set<number>();
+        for (const idx of edited) {
+          shifted.add(idx >= insertedIndex ? idx + 1 : idx);
+        }
+        edited.clear();
+        for (const idx of shifted) edited.add(idx);
+      }
+    } else if (heroIndex >= 0) {
+      // Cover cleared: keep the hero block, empty its image fields.
+      // skip-empty rendering hides it publicly; the slot survives
+      // for the computer.
       const hero = blocks[heroIndex];
       if (hero.type === "hero") {
         blocks[heroIndex] = {
           ...hero,
-          data: { ...hero.data, imageUrl: input.featuredImageUrl },
+          data: { ...hero.data, imageUrl: "" },
         };
+        edited.add(heroIndex);
       }
-    } else {
-      const titleIndex = blocks.findIndex((b) => b.type === "title");
-      const hero: BlockData = {
-        id: newBlockId(),
-        type: "hero",
-        data: { imageUrl: input.featuredImageUrl, alt: "" },
-      };
-      blocks.splice(titleIndex >= 0 ? titleIndex + 1 : 0, 0, hero);
     }
-  } else if (heroIndex >= 0) {
-    blocks.splice(heroIndex, 1);
   }
 
-  return blocks;
+  return { blocks, editedIndices: [...edited], insertedIndex };
 }
 
 /**
- * Serialize the phone editor's state back into posts.content.
- * For block posts: title block text follows the post title, the hero
- * block follows the featured image (inserted after the title when
- * missing, removed when the featured image is cleared), and the body
- * block gets the new TipTap doc in the v1 envelope. Other blocks are
- * preserved untouched.
+ * Serialize the phone editor's full state back into posts.content.
+ * Kept for existing callers/tests; the save route uses
+ * applyPhonePatch, which only touches what actually changed.
  */
 export function buildMobilePostContent(
   parsed: Extract<MobileContentParse, { kind: "blocks" | "legacy-doc" }>,
@@ -205,10 +343,10 @@ export function buildMobilePostContent(
     return JSON.stringify(input.doc);
   }
 
-  const blocks = buildBlocks(parsed.blocks, {
+  const { blocks } = buildBlocksCore(parsed.blocks, {
     title: input.title,
     bodyDoc: input.doc,
-    bodyBlockId: null,
+    bodyTarget: parsed.bodyIndex,
     featuredImageUrl: input.featuredImageUrl,
   });
 
@@ -221,10 +359,7 @@ export function buildMobilePostContent(
  * blocks instead of a serialized envelope so PostRenderer can render
  * unsaved editor state. The body doc is schema-sanitized here —
  * the same sanitizeDoc the server applies before saving — so what
- * she previews is what a save would store. (If sanitization ever
- * rejected an editor-produced doc, fall back to the raw doc rather
- * than previewing nothing; editor docs are schema-clean by
- * construction.)
+ * she previews is what a save would store.
  */
 export function buildPhonePreviewBlocks(input: {
   baseBlocks: BlockData[];
@@ -236,12 +371,135 @@ export function buildPhonePreviewBlocks(input: {
   const clean = input.bodyDoc
     ? (sanitizeDoc(input.bodyDoc) ?? input.bodyDoc)
     : null;
-  return buildBlocks(input.baseBlocks, {
+  let bodyTarget: number | "all" | null = "all";
+  if (input.bodyBlockId !== null) {
+    const idx = input.baseBlocks.findIndex((b) => b.id === input.bodyBlockId);
+    bodyTarget = idx >= 0 ? idx : null;
+  }
+  return buildBlocksCore(input.baseBlocks, {
     title: input.title,
     bodyDoc: clean,
-    bodyBlockId: input.bodyBlockId,
+    bodyTarget,
     featuredImageUrl: input.featuredImageUrl,
+  }).blocks;
+}
+
+// ---------------------------------------------------------------------
+// Server-side patch + preservation invariant
+// ---------------------------------------------------------------------
+
+export interface PhonePatch {
+  /** Undefined = leave the title block untouched. */
+  title?: string;
+  /** Undefined = leave the body block untouched (dirty-only send). */
+  bodyDoc?: TipTapDoc;
+  /** Undefined = leave the hero block untouched; null = clear cover. */
+  featuredImageUrl?: string | null;
+}
+
+export interface AppliedPhonePatch {
+  content: string;
+  before: BlockData[];
+  after: BlockData[];
+  editedIndices: number[];
+  insertedIndex: number | null;
+}
+
+/**
+ * Apply a phone patch to the CURRENT stored content. Only the
+ * fields present in the patch are touched; every other block is
+ * preserved as the exact same object. Throws when the content is
+ * not phone-editable — callers classify first.
+ */
+export function applyPhonePatch(
+  content: string,
+  patch: PhonePatch
+): AppliedPhonePatch {
+  const shape = classifyForPhone(content);
+  if (shape.reason === "legacy_doc") {
+    return {
+      content: patch.bodyDoc ? JSON.stringify(patch.bodyDoc) : content,
+      before: [],
+      after: [],
+      editedIndices: [],
+      insertedIndex: null,
+    };
+  }
+  if (!shape.editable || !shape.blocks || shape.bodyIndex === null) {
+    throw new Error(`not phone-editable: ${shape.reason}`);
+  }
+
+  const result = buildBlocksCore(shape.blocks, {
+    title: patch.title,
+    bodyDoc: patch.bodyDoc ?? null,
+    bodyTarget: shape.bodyIndex,
+    featuredImageUrl: patch.featuredImageUrl,
   });
+
+  return {
+    content: JSON.stringify({
+      blocks: result.blocks,
+      templateId: shape.templateId ?? "story",
+    }),
+    before: shape.blocks,
+    after: result.blocks,
+    editedIndices: result.editedIndices,
+    insertedIndex: result.insertedIndex,
+  };
+}
+
+/** Strict canonical form for preservation checks (keeps nulls). */
+function strictCanonical(value: unknown): string {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(v as Record<string, unknown>).sort()) {
+        out[key] = walk((v as Record<string, unknown>)[key]);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(walk(value));
+}
+
+/**
+ * Runtime invariant (templates plan, Slice 2): a phone patch may
+ * only change the blocks it owns. Every other block must survive
+ * deep-equal, in the same relative order; the only length change
+ * allowed is one inserted hero. Throws on violation — the save
+ * route turns that into a loud 500 and writes nothing.
+ */
+export function assertPreserved(
+  before: BlockData[],
+  after: BlockData[],
+  editedIndices: number[],
+  insertedIndex: number | null
+): void {
+  const expectedLength = before.length + (insertedIndex !== null ? 1 : 0);
+  if (after.length !== expectedLength) {
+    throw new Error(
+      `preservation: length changed ${before.length} -> ${after.length}`
+    );
+  }
+  if (insertedIndex !== null && after[insertedIndex]?.type !== "hero") {
+    throw new Error("preservation: inserted block is not a hero");
+  }
+  const edited = new Set(editedIndices);
+  for (let afterIdx = 0; afterIdx < after.length; afterIdx++) {
+    if (afterIdx === insertedIndex) continue;
+    const beforeIdx =
+      insertedIndex !== null && afterIdx > insertedIndex
+        ? afterIdx - 1
+        : afterIdx;
+    if (edited.has(afterIdx)) continue;
+    if (strictCanonical(before[beforeIdx]) !== strictCanonical(after[afterIdx])) {
+      throw new Error(
+        `preservation: block ${beforeIdx} (${before[beforeIdx]?.type}) mutated`
+      );
+    }
+  }
 }
 
 /** Content for a brand-new phone-created post. */

@@ -20,6 +20,7 @@ import PreviewPopout from "../PreviewPopout";
 import { usePreviewPopup } from "@/lib/hooks/usePreviewPopup";
 import { useRouter } from "next/navigation";
 import { sectionsFromLayout, isLayoutTemplate } from "@/lib/blocks/layout";
+import { seedBlocksForTemplate } from "@/lib/templates/seed";
 import type { Template } from "@/types/blocks";
 
 const IMPLEMENTED_BLOCKS: BlockType[] = [
@@ -98,35 +99,10 @@ export default function BlockEditor({
     const template = resolveTemplate(newTemplateId);
     if (!template) return;
 
-    const newBlocks: BlockData[] = [];
-
-    const pushDefault = (type: BlockType) => {
-      const def = getBlockDefinition(type);
-      if (!def || typeof def.getDefaultData !== "function") {
-        // Malformed block type — skip it rather than crashing the
-        // whole editor. Log so it's diagnosable if it happens again.
-        console.warn(
-          "[BlockEditor] unknown block type in template " + template.id + ":",
-          type
-        );
-        return;
-      }
-      newBlocks.push(def.getDefaultData());
-    };
-
-    if (Array.isArray(template.layout) && template.layout.length > 0) {
-      // Saved layout: place the full arrangement, in order, duplicates
-      // included — this is the setup the writer actually made.
-      template.layout.forEach(pushDefault);
-    } else {
-      // Rules-only template: seed the required blocks.
-      // Defensive: some legacy rows may have sections undefined.
-      const sections = Array.isArray(template.sections) ? template.sections : [];
-      sections.forEach((section) => {
-        if (section.state !== "required") return;
-        pushDefault(section.type);
-      });
-    }
+    // One shared seed path for both surfaces (templates plan,
+    // Slice 1): saved layouts place the full arrangement in order,
+    // rules-only templates seed their required blocks.
+    const newBlocks = seedBlocksForTemplate(template);
 
     setBlocks(newBlocks);
     setTemplateId(newTemplateId);

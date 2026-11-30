@@ -112,7 +112,7 @@ export default function NewPostPage() {
           </p>
           <div className="space-y-2">
             {templates.map((t) =>
-              t.phoneEditable ? (
+              t.startable ? (
                 <button
                   key={t.id}
                   type="button"
@@ -123,6 +123,13 @@ export default function NewPostPage() {
                   <span className="block font-medium text-gray-900">{t.name}</span>
                   {t.description && (
                     <span className="block text-xs text-gray-500 mt-0.5">{t.description}</span>
+                  )}
+                  {t.extraSections.length > 0 && (
+                    <span className="block text-xs text-gray-500 mt-1">
+                      {t.extraSections.length === 1
+                        ? `${t.extraSections[0]} waits for you on the computer.`
+                        : `${t.extraSections.slice(0, -1).join(", ")} and ${t.extraSections[t.extraSections.length - 1]} wait for you on the computer.`}
+                    </span>
                   )}
                 </button>
               ) : (
@@ -135,7 +142,7 @@ export default function NewPostPage() {
                     <span className="block text-xs text-gray-500 mt-0.5">{t.description}</span>
                   )}
                   <span className="block text-xs text-gray-500 mt-1">
-                    Needs the computer — this layout can&apos;t be edited on the phone.
+                    Built on the computer.
                   </span>
                 </div>
               )

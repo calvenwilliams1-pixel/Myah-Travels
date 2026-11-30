@@ -9,7 +9,7 @@ import { posts, templates } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { createPostComposite, parseCreatePost } from "./posts";
 import {
-  isPhoneEditableTypes,
+  getTemplatePhoneInfo,
   listTemplatesForMobile,
   parseSaveAsTemplate,
   prepareTemplatePostContent,
@@ -73,26 +73,51 @@ afterAll(async () => {
   }
 });
 
-describe("template list + phone-editable rule", () => {
-  it("starter seeds: story is phone-editable, guide/review are not", () => {
+describe("template list + phone info", () => {
+  it("all three starters are startable; guide/review carry extra sections", () => {
     const story = STARTER_TEMPLATES.find((t) => t.id === "story")!;
     const guide = STARTER_TEMPLATES.find((t) => t.id === "travel-guide")!;
     const review = STARTER_TEMPLATES.find((t) => t.id === "review")!;
     expect(templateSeedTypes(story)).toEqual(["title", "hero", "body"]);
-    expect(isPhoneEditableTypes(templateSeedTypes(story))).toBe(true);
-    expect(isPhoneEditableTypes(templateSeedTypes(guide))).toBe(false);
-    expect(isPhoneEditableTypes(templateSeedTypes(review))).toBe(false);
-    // Two body blocks (layout template) is desktop-only too.
-    expect(isPhoneEditableTypes(["title", "body", "body"])).toBe(false);
-    expect(isPhoneEditableTypes(["title", "body"])).toBe(true);
+    expect(getTemplatePhoneInfo(templateSeedTypes(story))).toEqual({
+      startable: true,
+      reason: "ok",
+      extraSections: [],
+    });
+    const guideInfo = getTemplatePhoneInfo(templateSeedTypes(guide));
+    expect(guideInfo.startable).toBe(true);
+    expect(guideInfo.extraSections).toEqual(["Quick Facts"]);
+    const reviewInfo = getTemplatePhoneInfo(templateSeedTypes(review));
+    expect(reviewInfo.startable).toBe(true);
+    expect(reviewInfo.extraSections).toEqual(["Pros & Cons", "Verdict"]);
+    // Two body blocks: startable — the phone edits the first.
+    expect(getTemplatePhoneInfo(["title", "body", "body"]).startable).toBe(true);
   });
 
-  it("listTemplatesForMobile carries the flag per template", async () => {
+  it("pathological shapes refuse with reasons", () => {
+    expect(getTemplatePhoneInfo(["title", "hero"]).reason).toBe("no_body");
+    expect(getTemplatePhoneInfo(["title", "title", "body"]).reason).toBe(
+      "multiple_title"
+    );
+    expect(getTemplatePhoneInfo(["hero", "hero", "body"]).reason).toBe(
+      "multiple_hero"
+    );
+    expect(getTemplatePhoneInfo(["title", "hero"]).startable).toBe(false);
+  });
+
+  it("listTemplatesForMobile carries startable + extras (phoneEditable alias)", async () => {
     const { templates: list } = await listTemplatesForMobile();
     const story = list.find((t) => t.id === "story");
+    expect(story?.startable).toBe(true);
     expect(story?.phoneEditable).toBe(true);
+    expect(story?.extraSections).toEqual([]);
     const guide = list.find((t) => t.id === "travel-guide");
-    expect(guide?.phoneEditable).toBe(false);
+    expect(guide?.startable).toBe(true);
+    expect(guide?.phoneEditable).toBe(true);
+    expect(guide?.extraSections).toEqual(["Quick Facts"]);
+    const review = list.find((t) => t.id === "review");
+    expect(review?.startable).toBe(true);
+    expect(review?.extraSections).toEqual(["Pros & Cons", "Verdict"]);
   });
 });
 
@@ -106,6 +131,25 @@ describe("create from template", () => {
       expect(parsed.templateId).toBe("story");
       const titleBlock = parsed.blocks.find((b) => b.type === "title");
       expect(titleBlock?.type === "title" && titleBlock.data.text).toBe(title);
+    }
+    const payload = makePost(title, content);
+    expect(payload.editable).toBe(true);
+  });
+
+  it("review template seeds every section and opens editable", async () => {
+    const title = `Review ${uniq()}`;
+    const content = await prepareTemplatePostContent("review", title);
+    const parsed = parseMobilePostContent(content);
+    expect(parsed.kind).toBe("blocks");
+    if (parsed.kind === "blocks") {
+      expect(parsed.blocks.map((b) => b.type)).toEqual([
+        "title",
+        "hero",
+        "prosCons",
+        "body",
+        "verdict",
+      ]);
+      expect(parsed.blocks[parsed.bodyIndex].type).toBe("body");
     }
     const payload = makePost(title, content);
     expect(payload.editable).toBe(true);

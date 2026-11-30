@@ -28,16 +28,20 @@ import {
   photoBasePath,
 } from "@/lib/itinerary-photos-shared";
 import {
+  applyPhonePatch,
+  assertPreserved,
   autoExcerpt,
-  buildMobilePostContent,
+  classifyForPhone,
   createMobilePostContent,
   docPlainText,
   featuredThumb320,
   isRoundTripStable,
   parseMobilePostContent,
   sanitizeDoc,
+  type AppliedPhonePatch,
   type TipTapDoc,
 } from "@/lib/posts/mobile-content";
+import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
 import type { BlockData, Template } from "@/types/blocks";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
 
@@ -181,6 +185,14 @@ function featuredRelativePath(featuredImage: string | null): string | null {
   return null;
 }
 
+export interface LockedSection {
+  id: string;
+  type: string;
+  label: string;
+  /** True when the section has no content yet (won't show publicly). */
+  empty: boolean;
+}
+
 export interface MobilePostDetail {
   post: MobilePostListItem & {
     content: string;
@@ -195,6 +207,11 @@ export interface MobilePostDetail {
   doc: TipTapDoc | null;
   featuredPath: string | null;
   /**
+   * Sections the phone preserves but can't edit (templates plan,
+   * Slice 3) — drives the editor's one quiet row + publish nudge.
+   */
+  lockedSections: LockedSection[];
+  /**
    * Resolved post template for the phone preview overlay (preview
    * plan Slice 2). Attached by getPostForMobile only — the sync
    * composites (create) don't resolve it; the editor page always
@@ -204,13 +221,31 @@ export interface MobilePostDetail {
 }
 
 function detailPayload(row: PostRow): MobilePostDetail {
-  const parsed = parseMobilePostContent(row.content);
+  const shape = classifyForPhone(row.content);
   // Runtime guard: even a phone-shaped post is read-only if its doc
   // doesn't survive a parse→serialize round-trip through the shared
   // schema (schema drift / hand-edited content).
-  const stable =
-    parsed.kind !== "unsupported" && isRoundTripStable(parsed.doc);
-  const editable = parsed.kind !== "unsupported" && stable;
+  const stable = shape.editable && shape.doc !== null && isRoundTripStable(shape.doc);
+  const editable = shape.editable && stable;
+
+  const lockedSections: LockedSection[] = [];
+  if (shape.blocks && shape.bodyIndex !== null) {
+    const titleIndex = shape.blocks.findIndex((b) => b.type === "title");
+    const heroIndex = shape.blocks.findIndex((b) => b.type === "hero");
+    shape.blocks.forEach((block, i) => {
+      if (i === shape.bodyIndex || i === titleIndex || i === heroIndex) return;
+      lockedSections.push({
+        id: typeof block.id === "string" ? block.id : `block-${i}`,
+        type: block.type,
+        label:
+          block.type === "body"
+            ? "Writing section"
+            : (getBlockDefinition(block.type)?.label ?? block.type),
+        empty: isBlockDataEmpty(block),
+      });
+    });
+  }
+
   return {
     post: {
       ...listItem(row),
@@ -222,14 +257,14 @@ function detailPayload(row: PostRow): MobilePostDetail {
       youtubeUrl: row.youtubeUrl,
     },
     editable,
-    guardReason:
-      parsed.kind === "unsupported"
-        ? parsed.reason
-        : stable
-          ? null
-          : "unstable",
-    doc: editable ? parsed.doc : null,
+    guardReason: !shape.editable
+      ? shape.reason
+      : stable
+        ? null
+        : "unstable",
+    doc: editable ? shape.doc : null,
     featuredPath: featuredRelativePath(row.featuredImage),
+    lockedSections,
   };
 }
 
@@ -484,10 +519,9 @@ export function patchPostComposite(
   checkRevision(row, input.expectedRevision);
 
   const patch: Partial<PostRow> = {};
-  const nextTitle = input.title ?? row.title;
   if (input.title !== undefined) patch.title = input.title;
 
-  let nextFeaturedUrl: string | null =
+  const nextFeaturedUrl: string | null =
     input.featuredImage !== undefined
       ? input.featuredImage
         ? buildPublicUrl(input.featuredImage)
@@ -496,6 +530,28 @@ export function patchPostComposite(
   if (input.featuredImage !== undefined) {
     patch.featuredImage = nextFeaturedUrl;
   }
+
+  // Server-side patch semantics (templates plan, Slice 2): the
+  // phone sends only what changed; the server applies it to the
+  // CURRENT stored blocks and proves every locked block survived
+  // before writing. A preservation failure is a loud 500 — the
+  // phone keeps its local draft and nothing is written.
+  const applyChecked = (applied: AppliedPhonePatch): string => {
+    try {
+      assertPreserved(
+        applied.before,
+        applied.after,
+        applied.editedIndices,
+        applied.insertedIndex
+      );
+    } catch (err) {
+      console.error("[m/posts] preservation invariant failed", err);
+      throw new MobileApiError(500, "server_error", GENERIC);
+    }
+    return applied.content;
+  };
+
+  const shape = classifyForPhone(row.content);
 
   if (input.doc !== undefined) {
     const docJson = JSON.stringify(input.doc);
@@ -514,35 +570,38 @@ export function patchPostComposite(
         "That text could not be saved. Please try again."
       );
     }
-    const parsed = parseMobilePostContent(row.content);
-    if (parsed.kind === "unsupported") {
+    if (!shape.editable) {
       throw new MobileApiError(
         422,
         "desktop_layout",
-        "This post uses desktop layout. Open it on the computer to edit the words."
+        "This post can't be edited on the phone. Open it on the computer to edit the words.",
+        { reason: shape.reason }
       );
     }
-    const newContent = buildMobilePostContent(parsed, {
-      title: nextTitle,
-      doc: clean,
-      featuredImageUrl: nextFeaturedUrl,
-    });
+    const newContent = applyChecked(
+      applyPhonePatch(row.content, {
+        title: input.title,
+        bodyDoc: clean,
+        featuredImageUrl:
+          input.featuredImage !== undefined ? nextFeaturedUrl : undefined,
+      })
+    );
     snapshotIfPublished(tx, row, newContent);
     patch.content = newContent;
   } else if (
     (input.title !== undefined || input.featuredImage !== undefined) &&
-    parseMobilePostContent(row.content).kind !== "unsupported"
+    shape.editable &&
+    shape.reason === "ok"
   ) {
-    // Title/featured-only change on an editable post: keep the title
-    // and hero blocks in sync with the columns.
-    const parsed = parseMobilePostContent(row.content);
-    if (parsed.kind !== "unsupported") {
-      patch.content = buildMobilePostContent(parsed, {
-        title: nextTitle,
-        doc: parsed.doc,
-        featuredImageUrl: nextFeaturedUrl,
-      });
-    }
+    // Title/cover-only change on a block post: sync those blocks
+    // without touching the body (dirty-only body send).
+    patch.content = applyChecked(
+      applyPhonePatch(row.content, {
+        title: input.title,
+        featuredImageUrl:
+          input.featuredImage !== undefined ? nextFeaturedUrl : undefined,
+      })
+    );
   }
 
   const updated = applyUpdate(tx, row, input.expectedRevision, patch);
@@ -577,10 +636,20 @@ export function parseRevisionInput(body: unknown): RevisionInput {
 
 function contentHasWords(row: PostRow): boolean {
   const parsed = parseMobilePostContent(row.content);
-  if (parsed.kind !== "unsupported") {
+  if (parsed.kind === "blocks") {
+    // First-body words count; so does any filled section (a rich
+    // post whose writing waits for the computer can still publish
+    // once a section has content). The title block never counts —
+    // a titled-but-empty post must still refuse to publish.
+    if (docPlainText(parsed.doc).length > 0) return true;
+    return parsed.blocks.some(
+      (b) => b.type !== "title" && !isBlockEmpty(b)
+    );
+  }
+  if (parsed.kind === "legacy-doc") {
     return docPlainText(parsed.doc).length > 0;
   }
-  // Desktop-layout post: any non-empty block counts.
+  // Refused shapes: any non-empty block counts.
   try {
     const raw = JSON.parse(row.content) as { blocks?: BlockData[] };
     if (Array.isArray(raw.blocks)) {

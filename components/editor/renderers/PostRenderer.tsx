@@ -1,6 +1,7 @@
 import React from "react";
 import { BlockData, Template } from "@/types/blocks";
 import { getTemplateStyle } from "@/lib/blocks/styles";
+import { isBlockDataEmpty } from "@/lib/blocks/registry";
 import TitleRenderer from "./TitleRenderer";
 import BodyRenderer from "./BodyRenderer";
 import CalloutRenderer from "./CalloutRenderer";
@@ -38,6 +39,11 @@ export default function PostRenderer({ blocks, template, isPreview = true }: Pos
 
       <div>
         {blocks.map((block) => {
+          // Empty blocks never render publicly (templates
+          // dual-version plan, Slice 0): a post published from the
+          // phone shows no placeholder boxes for sections that wait
+          // for the computer. The block stays in the stored JSON.
+          if (isBlockDataEmpty(block)) return null;
           switch (block.type) {
             case "title":
               return <TitleRenderer key={block.id} data={block.data} style={style} />;

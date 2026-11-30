@@ -93,6 +93,7 @@ export default function MobilePostEditor({
   const [imageSheetOpen, setImageSheetOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [lockedOpen, setLockedOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
@@ -113,6 +114,13 @@ export default function MobilePostEditor({
   const featuredRef = useRef(featuredPath);
   const statusRef = useRef(status);
   const lastHashRef = useRef<string>("");
+  // Hash of the body doc as last known on the server. The doc is
+  // only sent when it differs (dirty-only body send, templates
+  // plan Slice 2) so an open-and-save never rewrites an untouched
+  // body through TipTap normalization.
+  const serverDocHashRef = useRef<string>(
+    initial.doc ? JSON.stringify(initial.doc) : ""
+  );
   const lastKeyRef = useRef<{ hash: string; key: string } | null>(null);
   const inFlightRef = useRef(false);
   const queuedRef = useRef(false);
@@ -153,9 +161,16 @@ export default function MobilePostEditor({
   // ------------------------------------------------------------------
 
   const currentPayload = useCallback(() => {
+    const doc =
+      editable && editor ? (editor.getJSON() as TipTapDoc) : undefined;
+    // Dirty-only body send: omit the doc when it matches what the
+    // server already has, so title/cover saves never rewrite the
+    // body (and locked sections are never in the payload at all).
+    const docDirty =
+      doc !== undefined && JSON.stringify(doc) !== serverDocHashRef.current;
     return {
       title: titleRef.current,
-      doc: editable && editor ? (editor.getJSON() as TipTapDoc) : undefined,
+      doc: docDirty ? doc : undefined,
       featuredImage: featuredRef.current,
     };
   }, [editable, editor]);
@@ -217,6 +232,9 @@ export default function MobilePostEditor({
         if (res.ok && data?.revision) {
           revisionRef.current = data.revision;
           lastHashRef.current = hash;
+          if (payload.doc !== undefined) {
+            serverDocHashRef.current = JSON.stringify(payload.doc);
+          }
           resolveNextRef.current = false;
           clearDraft(draftKey);
           if (mountedRef.current) setSaveState("saved");
@@ -607,6 +625,7 @@ export default function MobilePostEditor({
         setStatus(data.post.status);
         if (editable && data.doc && editor) {
           editor.commands.setContent(data.doc as any);
+          serverDocHashRef.current = JSON.stringify(data.doc);
         }
         lastHashRef.current = JSON.stringify(currentPayload());
         clearDraft(draftKey);
@@ -923,6 +942,25 @@ export default function MobilePostEditor({
   const isScheduled = status === "scheduled";
   const toolbarBottom = kbOffset > 0 ? kbOffset : 64;
 
+  // Locked sections (templates plan, Slice 3): sections the phone
+  // preserves but can't edit, collapsed into one quiet row.
+  const lockedSections = initial.lockedSections ?? [];
+  const emptyLocked = lockedSections.filter((s) => s.empty);
+  const joinNames = (names: string[]): string =>
+    names.length <= 1
+      ? (names[0] ?? "")
+      : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const lockedRowText =
+    lockedSections.length === 0
+      ? null
+      : emptyLocked.length > 0
+        ? `${joinNames(emptyLocked.map((s) => s.label))} ${emptyLocked.length === 1 ? "is" : "are"} empty. ${emptyLocked.length === 1 ? "It" : "They"} won't show until you fill ${emptyLocked.length === 1 ? "it" : "them"} in on the computer.`
+        : `Also in this post: ${joinNames(lockedSections.map((s) => s.label))}. Kept as-is.`;
+  const publishNudge =
+    emptyLocked.length > 0
+      ? `${joinNames(emptyLocked.map((s) => s.label))} ${emptyLocked.length === 1 ? "is" : "are"} empty and won't show.`
+      : null;
+
   const toolBtn = (
     label: React.ReactNode,
     active: boolean,
@@ -1061,18 +1099,51 @@ export default function MobilePostEditor({
       </div>
 
       {editable ? (
-        <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-          {editor ? (
-            <EditorContent editor={editor} />
-          ) : (
-            <div className="h-[300px] bg-gray-50 animate-pulse" />
+        <>
+          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+            {editor ? (
+              <EditorContent editor={editor} />
+            ) : (
+              <div className="h-[300px] bg-gray-50 animate-pulse" />
+            )}
+          </div>
+          {lockedRowText && (
+            <div className="mt-3 bg-gray-50 border border-gray-200 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setLockedOpen((v) => !v)}
+                aria-expanded={lockedOpen}
+                className="w-full text-left px-3 py-2.5 text-sm text-gray-600 flex items-center justify-between gap-2"
+              >
+                <span>{lockedRowText}</span>
+                <span aria-hidden="true" className="text-gray-400 shrink-0">
+                  {lockedOpen ? "▾" : "▸"}
+                </span>
+              </button>
+              {lockedOpen && (
+                <ul className="px-3 pb-2.5 space-y-1">
+                  {lockedSections.map((s) => (
+                    <li
+                      key={s.id}
+                      className="text-sm text-gray-500 flex items-center justify-between gap-2"
+                    >
+                      <span>{s.label}</span>
+                      <span className="text-xs text-gray-400">
+                        {s.empty ? "Empty — fill in on the computer" : "Kept as-is"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
-        </div>
+        </>
       ) : (
         <div>
           <p className="text-sm text-gray-600 bg-gray-100 border border-gray-200 rounded-lg p-3 mb-3">
-            This post uses desktop layout. You can change the title and
-            cover photo here — open it on the computer to edit the words.
+            This post can&apos;t be edited on the phone. You can change
+            the title and cover photo here — open it on the computer to
+            edit the words.
           </p>
           <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
             {readOnlyContent}
@@ -1300,6 +1371,11 @@ export default function MobilePostEditor({
             <p className="text-sm text-gray-500 mb-4">
               Anyone visiting MyCalTravels will be able to read it.
             </p>
+            {publishNudge && (
+              <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 mb-4">
+                {publishNudge} Publish anyway?
+              </p>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"

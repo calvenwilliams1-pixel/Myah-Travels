@@ -5,10 +5,11 @@
 // create path — so a template saved on the phone shows up in the
 // desktop editor and vice versa. No parallel system.
 //
-// Phone guardrail: a template whose starting blocks go beyond
-// {title, hero, body} would create a post the phone can only show
-// read-only. The list marks those `phoneEditable: false` and the
-// phone UI doesn't offer to start them.
+// Templates dual-version (2026-11-30): one template record serves
+// both surfaces. The phone can start a post from any template whose
+// seed shape it can edit (title ≤1, hero ≤1, body ≥1); the extra
+// sections seed whole and wait for the computer. Only pathological
+// shapes refuse (no body, multiple titles/heroes).
 
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -20,8 +21,13 @@ import { STARTER_TEMPLATES } from "@/lib/blocks/templates";
 import { getBlockDefinition } from "@/lib/blocks/registry";
 import { isValidLayout, sectionsFromLayout } from "@/lib/blocks/layout";
 import { emptyDoc } from "@/lib/posts/mobile-content";
-import { serializeBodyContent } from "@/lib/editor/body-content";
-import type { BlockData, BlockType, Template } from "@/types/blocks";
+import {
+  seedBlocksForTemplate,
+  templateSeedTypes,
+} from "@/lib/templates/seed";
+import type { BlockType, Template } from "@/types/blocks";
+
+export { templateSeedTypes };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -49,39 +55,70 @@ export interface MobileTemplate {
   id: string;
   name: string;
   description: string;
-  /** False when the template seeds blocks the phone can't edit. */
+  /**
+   * Legacy alias of `startable`, kept for already-cached clients.
+   * (It used to mean "fully editable shape"; rich templates are
+   * startable now, with their extra sections locked.)
+   */
   phoneEditable: boolean;
+  /** Can a post be started from this template on the phone? */
+  startable: boolean;
+  /** Registry labels of sections that wait for the computer. */
+  extraSections: string[];
 }
 
-/** Block types a new post would start with (mirrors BlockEditor). */
-export function templateSeedTypes(template: Template): BlockType[] {
-  if (Array.isArray(template.layout) && template.layout.length > 0) {
-    return [...template.layout];
+export type TemplatePhoneReason =
+  | "ok"
+  | "no_body"
+  | "multiple_title"
+  | "multiple_hero";
+
+export interface TemplatePhoneInfo {
+  startable: boolean;
+  reason: TemplatePhoneReason;
+  /** Labels of seed sections the phone can't edit (deduped, in order). */
+  extraSections: string[];
+}
+
+/**
+ * Phone info for a template's seed shape — computed at read time,
+ * never stored (stored flags go stale). Mirrors classifyForPhone's
+ * rule for posts: title ≤1, hero ≤1, body ≥1.
+ */
+export function getTemplatePhoneInfo(seedTypes: BlockType[]): TemplatePhoneInfo {
+  const count = (t: BlockType) => seedTypes.filter((x) => x === t).length;
+  const extraSections: string[] = [];
+  for (const type of seedTypes) {
+    if (type === "title" || type === "hero" || type === "body") continue;
+    const label = getBlockDefinition(type)?.label ?? type;
+    if (!extraSections.includes(label)) extraSections.push(label);
   }
-  const sections = Array.isArray(template.sections) ? template.sections : [];
-  return sections.filter((s) => s.state === "required").map((s) => s.type);
-}
-
-/** The phone editor's editable shape: title ≤1, hero ≤1, body =1. */
-export function isPhoneEditableTypes(types: BlockType[]): boolean {
-  const count = (t: BlockType) => types.filter((x) => x === t).length;
-  return (
-    types.every((t) => t === "title" || t === "hero" || t === "body") &&
-    count("body") === 1 &&
-    count("title") <= 1 &&
-    count("hero") <= 1
-  );
+  if (count("title") > 1) {
+    return { startable: false, reason: "multiple_title", extraSections };
+  }
+  if (count("hero") > 1) {
+    return { startable: false, reason: "multiple_hero", extraSections };
+  }
+  if (count("body") === 0) {
+    return { startable: false, reason: "no_body", extraSections };
+  }
+  return { startable: true, reason: "ok", extraSections };
 }
 
 export async function listTemplatesForMobile(): Promise<{ templates: MobileTemplate[] }> {
   const all = await getEditorTemplates();
   return {
-    templates: all.map((t) => ({
-      id: t.id,
-      name: t.name,
-      description: t.description ?? "",
-      phoneEditable: isPhoneEditableTypes(templateSeedTypes(t)),
-    })),
+    templates: all.map((t) => {
+      const info = getTemplatePhoneInfo(templateSeedTypes(t));
+      return {
+        id: t.id,
+        name: t.name,
+        description: t.description ?? "",
+        phoneEditable: info.startable,
+        startable: info.startable,
+        extraSections: info.extraSections,
+      };
+    }),
   };
 }
 
@@ -91,10 +128,13 @@ export async function listTemplatesForMobile(): Promise<{ templates: MobileTempl
 
 /**
  * Build posts.content for a new post starting from a template:
- * the template's starting blocks (registry defaults, same as the
- * desktop editor), with the title block carrying the post title
- * and the body block holding an empty doc in the v1 envelope so
- * the phone editor round-trips it.
+ * every starting block seeded whole (shared seedBlocksForTemplate,
+ * same as the desktop editor), with the title block carrying the
+ * post title and body blocks holding an empty doc in the v1
+ * envelope so the phone editor round-trips them. Extra sections
+ * (gallery, pros & cons, …) seed empty and wait for the computer.
+ * Validated server-side with the same getTemplatePhoneInfo the
+ * picker uses — never trust the client.
  */
 export async function prepareTemplatePostContent(
   templateId: string,
@@ -105,22 +145,19 @@ export async function prepareTemplatePostContent(
   if (!template) {
     throw new MobileApiError(404, "template_not_found", "That template is gone.");
   }
-  const blocks: BlockData[] = [];
-  for (const type of templateSeedTypes(template)) {
-    const def = getBlockDefinition(type);
-    if (!def || typeof def.getDefaultData !== "function") continue;
-    const block = def.getDefaultData();
-    if (block.type === "title") {
-      blocks.push({ ...block, data: { text: title, level: 1 } });
-    } else if (block.type === "body") {
-      blocks.push({
-        ...block,
-        data: { tiptapJson: serializeBodyContent(JSON.stringify(emptyDoc())) },
-      });
-    } else {
-      blocks.push(block);
-    }
+  const info = getTemplatePhoneInfo(templateSeedTypes(template));
+  if (!info.startable) {
+    throw new MobileApiError(
+      422,
+      "template_not_startable",
+      "That template is built on the computer.",
+      { reason: info.reason }
+    );
   }
+  const blocks = seedBlocksForTemplate(template, {
+    title,
+    bodyDoc: emptyDoc(),
+  });
   return JSON.stringify({ blocks, templateId: template.id });
 }
 

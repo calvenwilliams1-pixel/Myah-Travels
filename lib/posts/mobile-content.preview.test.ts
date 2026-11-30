@@ -115,7 +115,7 @@ describe("buildPhonePreviewBlocks", () => {
     expect(title?.type === "title" && title.data.text).toBe("After");
   });
 
-  it("featured image inserts a hero after the title, updates it, and removes it", () => {
+  it("featured image inserts a hero after the title, updates it, and clears it in place", () => {
     const parsed = phoneParsed();
     const bodyId = parsed.blocks[parsed.bodyIndex].id;
     const withHero = buildPhonePreviewBlocks({
@@ -139,14 +139,18 @@ describe("buildPhonePreviewBlocks", () => {
       "/api/uploads/itinerary-photos/b.webp"
     );
 
-    const removed = buildPhonePreviewBlocks({
+    // Clearing the cover empties the hero in place — the block
+    // survives (phone saves never delete blocks).
+    const cleared = buildPhonePreviewBlocks({
       baseBlocks: updated,
       bodyBlockId: bodyId,
       bodyDoc: RICH_DOC,
       title: "T",
       featuredImageUrl: null,
     });
-    expect(removed.map((b) => b.type)).toEqual(["title", "body"]);
+    expect(cleared.map((b) => b.type)).toEqual(["title", "hero", "body"]);
+    const clearedHero = cleared.find((b) => b.type === "hero");
+    expect(clearedHero?.type === "hero" && clearedHero.data.imageUrl).toBe("");
   });
 
   it("preserves other block types and other body blocks untouched", () => {

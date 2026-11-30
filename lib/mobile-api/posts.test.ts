@@ -172,10 +172,10 @@ describe("patchPostComposite", () => {
     }
   });
 
-  it("refuses doc edits on desktop-layout posts but allows title edits", async () => {
+  it("rich posts edit on the phone with locked sections preserved", async () => {
     const post = makePost();
-    // Rewrite content into a desktop-layout shape (gallery block).
-    const desktopContent = JSON.stringify({
+    // Rewrite content into a rich shape (gallery + second body).
+    const richContent = JSON.stringify({
       blocks: [
         { id: "a", type: "title", data: { text: "T", level: 1 } },
         {
@@ -188,14 +188,87 @@ describe("patchPostComposite", () => {
           type: "body",
           data: { tiptapJson: JSON.stringify({ version: 1, content: docWithText("body") }) },
         },
+        {
+          id: "d",
+          type: "body",
+          data: { tiptapJson: JSON.stringify({ version: 1, content: docWithText("later") }) },
+        },
       ],
       templateId: "story",
     });
-    await db.update(posts).set({ content: desktopContent }).where(eq(posts.id, post.id));
+    await db.update(posts).set({ content: richContent }).where(eq(posts.id, post.id));
+
+    const detail = await getPostForMobile(post.id);
+    expect(detail.editable).toBe(true);
+    expect(detail.guardReason).toBeNull();
+    expect(detail.lockedSections).toEqual([
+      { id: "b", type: "gallery", label: "Gallery", empty: false },
+      { id: "d", type: "body", label: "Writing section", empty: false },
+    ]);
+
+    // Doc edit lands in the FIRST body; gallery + second body untouched.
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 1, doc: docWithText("phone words") })
+      )
+    );
+    const afterDoc = await getPostForMobile(post.id);
+    const parsedAfter = parseMobilePostContent(afterDoc.post.content);
+    if (parsedAfter.kind !== "blocks") throw new Error("expected blocks");
+    const gallery = parsedAfter.blocks.find((b) => b.id === "b");
+    expect(gallery).toEqual({
+      id: "b",
+      type: "gallery",
+      data: { images: [{ url: "/api/uploads/x.webp", caption: "" }] },
+    });
+    const secondBody = parsedAfter.blocks.find((b) => b.id === "d");
+    expect(secondBody?.type === "body" && secondBody.data.tiptapJson).toContain(
+      "later"
+    );
+    expect(afterDoc.post.content).toContain("phone words");
+
+    // Title-only patch syncs the title block without touching bodies.
+    const beforeTitle = afterDoc.post.content;
+    const res = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 2, title: "Renamed on phone" })
+      )
+    );
+    expect((res.payload as any).revision).toBe(3);
+    const after = await getPostForMobile(post.id);
+    expect(after.post.title).toBe("Renamed on phone");
+    const parsedFinal = parseMobilePostContent(after.post.content);
+    if (parsedFinal.kind !== "blocks") throw new Error("expected blocks");
+    const titleBlock = parsedFinal.blocks.find((b) => b.id === "a");
+    expect(titleBlock?.type === "title" && titleBlock.data.text).toBe(
+      "Renamed on phone"
+    );
+    const firstBody = parsedFinal.blocks.find((b) => b.id === "c");
+    const beforeFirstBody = (
+      JSON.parse(beforeTitle) as { blocks: { id: string }[] }
+    ).blocks.find((b) => b.id === "c");
+    expect(firstBody).toEqual(beforeFirstBody);
+  });
+
+  it("refused shapes stay read-only but title edits still land", async () => {
+    const post = makePost();
+    // No body block — refused shape.
+    const noBody = JSON.stringify({
+      blocks: [
+        { id: "a", type: "title", data: { text: "T", level: 1 } },
+        { id: "b", type: "gallery", data: { images: [] } },
+      ],
+      templateId: "story",
+    });
+    await db.update(posts).set({ content: noBody }).where(eq(posts.id, post.id));
 
     const detail = await getPostForMobile(post.id);
     expect(detail.editable).toBe(false);
-    expect(detail.guardReason).toBe("desktop-layout");
+    expect(detail.guardReason).toBe("no_body");
 
     expect(() =>
       tx((t) =>
@@ -207,7 +280,6 @@ describe("patchPostComposite", () => {
       )
     ).toThrow(MobileApiError);
 
-    // Title-only patch still works and leaves content untouched.
     const res = tx((t) =>
       patchPostComposite(
         t,
@@ -217,7 +289,7 @@ describe("patchPostComposite", () => {
     );
     expect((res.payload as any).revision).toBe(2);
     const after = await getPostForMobile(post.id);
-    expect(after.post.content).toBe(desktopContent);
+    expect(after.post.content).toBe(noBody);
     expect(after.post.title).toBe("Renamed on phone");
   });
 });
@@ -436,7 +508,8 @@ describe("content shape helpers", () => {
     const titleBlock = reparsed.blocks[0];
     expect(titleBlock.type === "title" && titleBlock.data.text).toBe("New title");
 
-    // Clearing the featured image removes the hero block.
+    // Clearing the featured image empties the hero but keeps the
+    // block (phone saves never delete blocks; skip-empty hides it).
     const cleared = buildMobilePostContent(reparsed, {
       title: "New title",
       doc: emptyDoc(),
@@ -444,7 +517,9 @@ describe("content shape helpers", () => {
     });
     const recleared = parseMobilePostContent(cleared);
     if (recleared.kind !== "blocks") throw new Error("expected blocks");
-    expect(recleared.blocks.map((b) => b.type)).toEqual(["title", "body"]);
+    expect(recleared.blocks.map((b) => b.type)).toEqual(["title", "hero", "body"]);
+    const hero = recleared.blocks.find((b) => b.type === "hero");
+    expect(hero?.type === "hero" && hero.data.imageUrl).toBe("");
   });
 
   it("legacy bare docs stay legacy", () => {
