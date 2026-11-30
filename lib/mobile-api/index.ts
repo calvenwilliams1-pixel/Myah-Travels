@@ -15,6 +15,7 @@ import {
 } from "@/drizzle/schema";
 import { addDaysToISODate } from "@/lib/itineraries/dates";
 import { getSegmentsForDay } from "@/lib/itineraries";
+import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
 
 /**
  * Companion app REST composites (/api/m/*), Phase 2a.
@@ -120,6 +121,8 @@ export const createSegmentSchema = z
       .max(2000, "Keep the note under 2000 characters.")
       .nullable()
       .optional(),
+    imagePath: PhotoPathSchema,
+    imageAlt: PhotoAltSchema,
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -390,6 +393,8 @@ export function createSegmentComposite(
       endTime: input.endTime ?? null,
       location: input.location ?? null,
       instructions: input.description ?? null,
+      imagePath: input.imagePath ?? null,
+      imageAlt: input.imageAlt ?? null,
       position: (maxRow?.max ?? 0) + 1000,
     })
     .returning()
@@ -414,6 +419,8 @@ export function createSegmentComposite(
         endTime: segment.endTime,
         location: segment.location,
         description: segment.instructions,
+        imagePath: segment.imagePath,
+        imageAlt: segment.imageAlt,
         position: segment.position,
       },
       day: { id: day.id, date: day.date, created },
@@ -650,6 +657,8 @@ export interface MobileSegment {
   endTime: string | null;
   location: string | null;
   description: string | null;
+  imagePath: string | null;
+  imageAlt: string | null;
   position: number | null;
 }
 
@@ -727,6 +736,8 @@ export async function getItineraryForMobile(
           endTime: s.endTime,
           location: s.location,
           description: s.instructions,
+          imagePath: s.imagePath,
+          imageAlt: s.imageAlt,
           position: s.position,
         }))
       : [];
@@ -768,6 +779,8 @@ export const patchSegmentSchema = z
       .max(2000, "Keep the note under 2000 characters.")
       .nullable()
       .optional(),
+    imagePath: PhotoPathSchema,
+    imageAlt: PhotoAltSchema,
     date: z.string().regex(DATE_RE, "Pick a day on the trip.").optional(),
     expectedRevision: z.number().int().positive().optional(),
   })
@@ -826,6 +839,8 @@ function segmentPayload(segment: SegmentRow, date: string) {
     endTime: segment.endTime,
     location: segment.location,
     description: segment.instructions,
+    imagePath: segment.imagePath,
+    imageAlt: segment.imageAlt,
     position: segment.position,
   };
 }
@@ -899,6 +914,8 @@ export function updateSegmentComposite(
   if (input.description !== undefined) {
     patch.instructions = input.description?.trim() ? input.description.trim() : null;
   }
+  if (input.imagePath !== undefined) patch.imagePath = input.imagePath ?? null;
+  if (input.imageAlt !== undefined) patch.imageAlt = input.imageAlt ?? null;
   if (patch.type === "free_day") {
     patch.startTime = null;
     patch.endTime = null;

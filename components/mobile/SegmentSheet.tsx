@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { MobileDay, MobileSegment } from "@/lib/mobile-api";
+import PhotoField from "@/components/shared/PhotoField";
 
 export interface SavedSegmentResult {
   segment: MobileSegment & { date: string; dayId: number };
@@ -16,6 +17,7 @@ interface Draft {
   endTime: string;
   location: string;
   description: string;
+  imagePath?: string | null;
   idempotencyKey: string;
   savedAt: number;
 }
@@ -114,6 +116,11 @@ export default function SegmentSheet({
   const [description, setDescription] = useState(
     existing?.description ?? segment?.description ?? ""
   );
+  const [imagePath, setImagePath] = useState<string | null>(
+    existing?.imagePath !== undefined
+      ? existing.imagePath
+      : segment?.imagePath ?? null
+  );
   const [showMore, setShowMore] = useState(
     !!(
       (existing?.endTime ?? segment?.endTime) ||
@@ -152,13 +159,14 @@ export default function SegmentSheet({
       endTime,
       location,
       description,
+      imagePath,
       idempotencyKey: keyRef.current,
       savedAt: Date.now(),
     };
     try {
       localStorage.setItem(draftKey, JSON.stringify(draft));
     } catch {}
-  }, [draftKey, type, title, startTime, endTime, location, description]);
+  }, [draftKey, type, title, startTime, endTime, location, description, imagePath]);
 
   const clearDraft = () => {
     try {
@@ -194,6 +202,7 @@ export default function SegmentSheet({
             endTime: isFreeDay ? null : endTime || null,
             location: location.trim() || null,
             description: description.trim() || null,
+            imagePath,
             expectedRevision: revision,
             ...(moveDate && moveDate !== day.date ? { date: moveDate } : {}),
           }
@@ -205,6 +214,7 @@ export default function SegmentSheet({
             endTime: isFreeDay ? null : endTime || null,
             location: location.trim() || null,
             description: description.trim() || null,
+            imagePath,
           };
       const res = await api(url, {
         method: editing ? "PATCH" : "POST",
@@ -405,6 +415,15 @@ export default function SegmentSheet({
         >
           {showMore ? "− Fewer details" : "+ Add end time, location, or note"}
         </button>
+
+        <div className="mb-3">
+          <PhotoField
+            value={imagePath}
+            onChange={setImagePath}
+            uploadUrl="/api/m/itinerary-photos"
+            uploadHeaders={{ "Idempotency-Key": crypto.randomUUID() }}
+          />
+        </div>
 
         {showMore && (
           <div>

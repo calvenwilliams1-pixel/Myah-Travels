@@ -11,6 +11,7 @@ import SnippetPicker from "./SnippetPicker";
 import { REFERENCE_TYPES } from "@/lib/itineraries/referenceTypes";
 import TravelLegFields, { type TravelLegDraft, type TravelMode } from "./TravelLegFields";
 import type { Segment, TravelLeg } from "./ItineraryEditor";
+import PhotoField from "@/components/shared/PhotoField";
 
 interface SegmentsEditorProps {
   dayId: number;
@@ -405,6 +406,14 @@ function SegmentRow({
                   rows={2}
                 />
               </div>
+
+              <PhotoField
+                value={segment.imagePath}
+                onChange={(p) => {
+                  void update({ imagePath: p }).then(onChanged);
+                }}
+                uploadUrl="/api/itinerary-photos"
+              />
           </div>
         </div>
       </div>

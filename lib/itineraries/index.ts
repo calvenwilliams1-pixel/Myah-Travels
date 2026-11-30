@@ -12,6 +12,26 @@ import { eq, ne, and, isNull, desc, asc, inArray } from "drizzle-orm";
 import { getLegsForSegments, getLegsForSegment } from "./travelLegs";
 import { addDaysToISODate, todayISOInTimezone } from "./dates";
 import { getBlocksForDays } from "./blocks";
+import { isValidPhotoPath } from "@/lib/itinerary-photos-shared";
+import { resolvePhoto } from "@/lib/itinerary-photos";
+
+/**
+ * Guard for photo writes (desktop PATCH routes pass raw bodies):
+ * imagePath must be null (clear) or a stored itinerary-photos path.
+ * Throws on anything else so a bad path can never reach the DB.
+ */
+function assertPhotoFields(data: { imagePath?: unknown; imageAlt?: unknown }) {
+  if (data.imagePath !== undefined && data.imagePath !== null && !isValidPhotoPath(data.imagePath)) {
+    throw new Error("Invalid photo path");
+  }
+  if (
+    data.imageAlt !== undefined &&
+    data.imageAlt !== null &&
+    (typeof data.imageAlt !== "string" || data.imageAlt.length > 200)
+  ) {
+    throw new Error("Invalid photo description");
+  }
+}
 
 // ============================================
 // ITINERARY CRUD
@@ -275,7 +295,10 @@ export async function createSegment(dayId: number, data: {
   arrivalDatetime?: string;
   airline?: string;
   flightNumber?: string;
+  imagePath?: string | null;
+  imageAlt?: string | null;
 }) {
+  assertPhotoFields(data);
   return db.insert(itinerarySegments).values({
     dayId,
     type: data.type,
@@ -293,6 +316,8 @@ export async function createSegment(dayId: number, data: {
     arrivalDatetime: data.arrivalDatetime ?? null,
     airline: data.airline ?? null,
     flightNumber: data.flightNumber ?? null,
+    imagePath: data.imagePath ?? null,
+    imageAlt: data.imageAlt ?? null,
   }).returning();
 }
 
@@ -313,7 +338,10 @@ export async function updateSegment(id: number, data: Partial<{
   airline: string;
   flightNumber: string;
   isHighlighted: boolean;
+  imagePath: string | null;
+  imageAlt: string | null;
 }>) {
+  assertPhotoFields(data);
   return db.update(itinerarySegments).set(data).where(eq(itinerarySegments.id, id)).returning();
 }
 
@@ -357,9 +385,12 @@ export interface StayData {
   transfersIncluded?: boolean;
   transfersNote?: string;
   portsList?: string;
+  imagePath?: string | null;
+  imageAlt?: string | null;
 }
 
 export async function createStay(sectionId: number, data: StayData) {
+  assertPhotoFields(data);
   return db.insert(itineraryStays).values({
     sectionId,
     hotelName: data.hotelName,
@@ -380,10 +411,13 @@ export async function createStay(sectionId: number, data: StayData) {
     transfersIncluded: data.transfersIncluded ?? null,
     transfersNote: data.transfersNote ?? null,
     portsList: data.portsList ?? null,
+    imagePath: data.imagePath ?? null,
+    imageAlt: data.imageAlt ?? null,
   }).returning();
 }
 
 export async function updateStay(id: number, data: Partial<StayData>) {
+  assertPhotoFields(data);
   return db.update(itineraryStays).set(data).where(eq(itineraryStays.id, id)).returning();
 }
 
@@ -434,22 +468,28 @@ export async function getFullItinerary(itineraryId: number) {
   const allDayIds = allSegments.map((s) => s.dayId);
   const blocksMap = await getBlocksForDays(allDayIds);
 
-  // Attach legs to travel segments and blocks to days.
+  // Attach legs to travel segments and blocks to days. Resolve card
+  // photos here (server-side existence check) so the client view
+  // never renders a strip for a missing file.
   const sectionsWithDays = sections.map((section) => {
     const days = daysBySection.get(section.id) ?? [];
     const daysWithSegments = days.map((day) => ({
       ...day,
-      segments: day.segments.map((seg: any) =>
-        seg.type === "travel"
-          ? { ...seg, legs: legsMap.get(seg.id) ?? [] }
-          : seg
-      ),
+      segments: day.segments.map((seg: any) => {
+        const withPhoto = { ...seg, photo: resolvePhoto(seg.imagePath) };
+        return seg.type === "travel"
+          ? { ...withPhoto, legs: legsMap.get(seg.id) ?? [] }
+          : withPhoto;
+      }),
       blocks: blocksMap.get(day.id) ?? [],
     }));
     return {
       ...section,
       days: daysWithSegments,
-      stays: staysBySection.get(section.id) ?? [],
+      stays: (staysBySection.get(section.id) ?? []).map((stay: any) => ({
+        ...stay,
+        photo: resolvePhoto(stay.imagePath),
+      })),
     };
   });
 
@@ -835,6 +875,8 @@ export async function duplicateItineraryAsTemplate(
           checkInTime: stay.checkInTime,
           checkOutTime: stay.checkOutTime,
           notes: stay.notes,
+          imagePath: stay.imagePath ?? null,
+          imageAlt: stay.imageAlt ?? null,
         }).run();
       }
 
@@ -869,6 +911,8 @@ export async function duplicateItineraryAsTemplate(
               referenceLabel: segment.referenceLabel,
               isHighlighted: segment.isHighlighted ?? false,
               position: segment.position ?? 0,
+              imagePath: segment.imagePath ?? null,
+              imageAlt: segment.imageAlt ?? null,
             })
             .returning()
             .get();

@@ -51,6 +51,8 @@ export interface Segment {
   flightNumber: string | null;
   isHighlighted: boolean | null;
   manualPosition: number | null;
+  imagePath: string | null;
+  imageAlt: string | null;
   legs?: TravelLeg[];
 }
 
@@ -103,6 +105,8 @@ export interface Stay {
   transfersIncluded: boolean | null;
   transfersNote: string | null;
   portsList: string | null;
+  imagePath: string | null;
+  imageAlt: string | null;
 }
 
 export interface Section {

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import AutocompleteInput from "@/components/ui/AutocompleteInput";
 import { FIELD_KEYS } from "@/lib/suggestions/field-keys";
+import PhotoField from "@/components/shared/PhotoField";
 
 interface AddSegmentFormProps {
   dayId: number;
@@ -76,6 +77,7 @@ export default function AddSegmentForm({
   const [confirmation, setConfirmation] = useState("");
   const [referenceType, setReferenceType] = useState("");
   const [referenceLabel, setReferenceLabel] = useState("");
+  const [imagePath, setImagePath] = useState<string | null>(null);
 
   // Travel-only: multi-leg list
   const [legs, setLegs] = useState<TravelLegDraft[]>([{ ...EMPTY_LEG }]);
@@ -123,6 +125,7 @@ export default function AddSegmentForm({
       confirmation: confirmation.trim() || undefined,
       referenceType: referenceType || undefined,
       referenceLabel: referenceType === "other" ? (referenceLabel.trim() || undefined) : undefined,
+      imagePath: imagePath ?? undefined,
     };
 
     // Travel legs are created after the segment is saved — see below.
@@ -307,6 +310,12 @@ export default function AddSegmentForm({
             Details the client needs to know
           </p>
         </div>
+
+        <PhotoField
+          value={imagePath}
+          onChange={setImagePath}
+          uploadUrl="/api/itinerary-photos"
+        />
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">

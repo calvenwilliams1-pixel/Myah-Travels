@@ -10,6 +10,7 @@ import AutosaveSelectField from "@/components/ui/autosave/AutosaveSelectField";
 import { portLineFromTitle } from "@/lib/itineraries/sailingTitles";
 import { daysBetweenISODate } from "@/lib/itineraries/dates";
 import type { Stay } from "./ItineraryEditor";
+import PhotoField from "@/components/shared/PhotoField";
 
 interface StaysEditorProps {
   sectionId: number;
@@ -136,6 +137,14 @@ function StayRow({
           onChanged();
         }}
         draftKey={`stay:${stay.id}:kind`}
+      />
+
+      <PhotoField
+        value={stay.imagePath}
+        onChange={(p) => {
+          void update({ imagePath: p }).then(onChanged);
+        }}
+        uploadUrl="/api/itinerary-photos"
       />
 
       {isCruise && (

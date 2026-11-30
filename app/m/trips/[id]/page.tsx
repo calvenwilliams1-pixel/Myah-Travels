@@ -66,6 +66,8 @@ export default async function MobileTripPage({
     embarkPort: s.embarkPort,
     disembarkPort: s.disembarkPort,
     resortBrand: s.resortBrand,
+    imagePath: s.imagePath,
+    imageAlt: s.imageAlt,
   }));
 
   let cards: MemberCardData[] = [];

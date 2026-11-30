@@ -1,0 +1,155 @@
+import fs from "fs";
+import path from "path";
+import { randomBytes } from "crypto";
+import sharp from "sharp";
+import { fileTypeFromBuffer } from "file-type";
+import { addMediaRecord } from "@/lib/media";
+import {
+  PHOTO_FOLDER,
+  isValidPhotoPath,
+  photoUrl,
+  photoVariantPath,
+  type PhotoUrls,
+} from "@/lib/itinerary-photos-shared";
+
+/**
+ * Server-side processing for segment/stay photos (consensus
+ * 2026-11-30). One upload → two WebP variants (1600 + 1100) under
+ * data/uploads/itinerary-photos/, EXIF orientation baked in then
+ * stripped, random immutable filenames, a media row for later
+ * library reuse/GC. Files are NEVER deleted here — removal only
+ * nulls the row; a sweep script handles orphans.
+ */
+
+const UPLOADS_DIR =
+  process.env.UPLOADS_DIR || path.join(process.cwd(), "data", "uploads");
+
+export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
+
+export class PhotoError extends Error {
+  status: number;
+  constructor(message: string, status = 422) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const ACCEPTED = new Set(["jpg", "jpeg", "png", "webp"]);
+
+export interface ProcessedPhoto {
+  /** Relative stored path of the 1600px variant. */
+  path: string;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+export async function processItineraryPhoto(
+  buffer: Buffer,
+  originalName: string
+): Promise<ProcessedPhoto> {
+  if (buffer.length === 0) {
+    throw new PhotoError("Pick a photo first.");
+  }
+  if (buffer.length > MAX_PHOTO_BYTES) {
+    throw new PhotoError("That photo is too large. Please choose one under 20 MB.");
+  }
+
+  let detected;
+  try {
+    // Fresh Uint8Array in this realm — file-type's instanceof check
+    // rejects cross-realm Buffers (jsdom test env).
+    detected = await fileTypeFromBuffer(new Uint8Array(buffer));
+  } catch {
+    detected = undefined;
+  }
+  if (!detected || !ACCEPTED.has(detected.ext)) {
+    throw new PhotoError(
+      "That photo format isn't supported yet. Please choose a JPG or PNG."
+    );
+  }
+
+  const folderPath = path.join(UPLOADS_DIR, PHOTO_FOLDER);
+  fs.mkdirSync(folderPath, { recursive: true });
+
+  const id = randomBytes(12).toString("base64url"); // 16 chars
+  const fullName = `${id}.webp`;
+  const smallName = `${id}-1100.webp`;
+  const fullPath = path.join(folderPath, fullName);
+  const smallPath = path.join(folderPath, smallName);
+
+  let meta: sharp.Metadata;
+  try {
+    meta = await sharp(buffer, { limitInputPixels: 60_000_000 }).metadata();
+  } catch {
+    throw new PhotoError("That photo could not be read. Please try a different one.");
+  }
+  if (!meta.width || !meta.height) {
+    throw new PhotoError("That photo could not be read. Please try a different one.");
+  }
+
+  const base = sharp(buffer, { limitInputPixels: 60_000_000 })
+    .rotate() // bake EXIF orientation into pixels before metadata is dropped
+    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+    .flatten({ background: "#ffffff" })
+    .toColourspace("srgb");
+
+  const fullTmp = `${fullPath}.tmp`;
+  const smallTmp = `${smallPath}.tmp`;
+  try {
+    const full = await base.clone().webp({ quality: 80, effort: 4 }).toBuffer();
+    const small = await base
+      .clone()
+      .resize({ width: 1100, withoutEnlargement: true })
+      .webp({ quality: 78, effort: 4 })
+      .toBuffer();
+    await fs.promises.writeFile(fullTmp, full);
+    await fs.promises.writeFile(smallTmp, small);
+    await fs.promises.rename(fullTmp, fullPath);
+    await fs.promises.rename(smallTmp, smallPath);
+
+    const relPath = `${PHOTO_FOLDER}/${fullName}`;
+    await addMediaRecord({
+      filePath: relPath,
+      fileName: originalName || fullName,
+      fileType: "image/webp",
+      fileSize: full.length,
+      folder: PHOTO_FOLDER,
+      isLibrary: false,
+    });
+
+    const outMeta = await sharp(full).metadata();
+    return {
+      path: relPath,
+      width: outMeta.width ?? 0,
+      height: outMeta.height ?? 0,
+      bytes: full.length,
+    };
+  } catch (err) {
+    // Roll back partial writes so a failed upload leaves nothing behind.
+    for (const p of [fullTmp, smallTmp, fullPath, smallPath]) {
+      await fs.promises.unlink(p).catch(() => {});
+    }
+    if (err instanceof PhotoError) throw err;
+    console.error("[itinerary-photos] processing failed", err);
+    throw new PhotoError("That photo could not be saved. Please try again.", 500);
+  }
+}
+
+/**
+ * Resolve a stored photo path to browser URLs, or null when the path
+ * is invalid or the file is gone (render then shows no strip —
+ * never a broken-image icon).
+ */
+export function resolvePhoto(imagePath: string | null | undefined): PhotoUrls | null {
+  if (!isValidPhotoPath(imagePath)) return null;
+  const fullAbs = path.join(UPLOADS_DIR, imagePath);
+  if (!fs.existsSync(fullAbs)) return null;
+  const smallRel = photoVariantPath(imagePath);
+  const smallAbs = path.join(UPLOADS_DIR, smallRel);
+  const full = photoUrl(imagePath);
+  if (!fs.existsSync(smallAbs)) {
+    return { src: full, srcSet: `${full} 1600w` };
+  }
+  return { src: full, srcSet: `${photoUrl(smallRel)} 1100w, ${full} 1600w` };
+}

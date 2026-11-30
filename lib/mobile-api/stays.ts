@@ -10,6 +10,7 @@ import {
 import { MobileApiError, TOMBSTONE_TTL_DAYS } from "./index";
 import { createStay, deleteStay, updateStay, type StayData } from "@/lib/itineraries";
 import { getCruiseLines, getResortBrands } from "@/lib/suggestions/statics";
+import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
 
 /**
  * Stays for /api/m (mobile full pass slice 5). Writes go through the
@@ -52,6 +53,8 @@ export const staySchema = z
     embarkPort: optStr(120),
     disembarkPort: optStr(120),
     resortBrand: optStr(120),
+    imagePath: PhotoPathSchema,
+    imageAlt: PhotoAltSchema,
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -107,6 +110,8 @@ export const patchStaySchema = z
     embarkPort: optStr(120),
     disembarkPort: optStr(120),
     resortBrand: optStr(120),
+    imagePath: PhotoPathSchema,
+    imageAlt: PhotoAltSchema,
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -162,6 +167,9 @@ function toStayData(input: Partial<StayInput>): Partial<StayData> {
   if (input.embarkPort !== undefined) out.embarkPort = clean(input.embarkPort);
   if (input.disembarkPort !== undefined) out.disembarkPort = clean(input.disembarkPort);
   if (input.resortBrand !== undefined) out.resortBrand = clean(input.resortBrand);
+  // Photo fields keep null = clear (clean() would drop it to undefined).
+  if (input.imagePath !== undefined) out.imagePath = input.imagePath ?? null;
+  if (input.imageAlt !== undefined) out.imageAlt = input.imageAlt ?? null;
   return out;
 }
 

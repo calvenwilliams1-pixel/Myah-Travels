@@ -97,6 +97,10 @@ export const itinerarySegments = sqliteTable(
     isHighlighted: integer("is_highlighted", { mode: "boolean" }).default(false),
     position: integer("position").default(0),
     manualPosition: integer("manual_position"),
+    // Optional card photo (0040): relative uploads path
+    // (itinerary-photos/<id>.webp); NULL = no photo.
+    imagePath: text("image_path"),
+    imageAlt: text("image_alt"),
   },
   (table) => ({
     idxDayId: index("idx_segments_day_id").on(table.dayId),
@@ -132,6 +136,9 @@ export const itineraryStays = sqliteTable(
     // Port list parsed from a cruise booking confirmation (Batch 3),
     // one port per line — prefills "Lay out sailing days" (Batch 2).
     portsList: text("ports_list"),
+    // Optional card photo (0040): relative uploads path; NULL = none.
+    imagePath: text("image_path"),
+    imageAlt: text("image_alt"),
   },
   (table) => ({
     idxSectionId: index("idx_stays_section_id").on(table.sectionId),

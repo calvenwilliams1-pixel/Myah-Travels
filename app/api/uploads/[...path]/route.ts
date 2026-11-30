@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { validatePortalSession, isPortalSessionCookieName } from "@/lib/portal";
 import { recordView } from "@/lib/tracking";
 import { db } from "@/lib/db";
-import { portalItems, contentLibrary, media, portalMembers, posts, guides, reviews } from "@/drizzle/schema";
+import { portalItems, contentLibrary, media, portalMembers, posts, guides, reviews, itineraries, itinerarySections, itineraryDays, itinerarySegments, itineraryStays } from "@/drizzle/schema";
 import { eq, and, like, or, isNull, sql } from "drizzle-orm";
 import fs from "fs/promises";
 import path from "path";
@@ -167,6 +167,46 @@ export async function GET(
         matchedItem = { ...session, itemId: libraryCandidates[0].id };
         break;
       }
+
+      // Itinerary card photos live on segment/stay rows, not
+      // portal_items. The -1100 variant is derived from the stored
+      // 1600 path, so match on the base path.
+      if (rel.startsWith("itinerary-photos/")) {
+        const baseRel = rel.replace(/-1100\.webp$/, ".webp");
+        const segHit = await db
+          .select({ id: itinerarySegments.id })
+          .from(itinerarySegments)
+          .innerJoin(itineraryDays, eq(itinerarySegments.dayId, itineraryDays.id))
+          .innerJoin(itinerarySections, eq(itineraryDays.sectionId, itinerarySections.id))
+          .innerJoin(itineraries, eq(itinerarySections.itineraryId, itineraries.id))
+          .where(
+            and(
+              eq(itineraries.portalId, session.portalId),
+              eq(itinerarySegments.imagePath, baseRel)
+            )
+          )
+          .limit(1);
+        if (segHit.length > 0) {
+          attached = true;
+          break;
+        }
+        const stayHit = await db
+          .select({ id: itineraryStays.id })
+          .from(itineraryStays)
+          .innerJoin(itinerarySections, eq(itineraryStays.sectionId, itinerarySections.id))
+          .innerJoin(itineraries, eq(itinerarySections.itineraryId, itineraries.id))
+          .where(
+            and(
+              eq(itineraries.portalId, session.portalId),
+              eq(itineraryStays.imagePath, baseRel)
+            )
+          )
+          .limit(1);
+        if (stayHit.length > 0) {
+          attached = true;
+          break;
+        }
+      }
     }
 
     if (!attached) {
@@ -212,7 +252,11 @@ export async function GET(
     headers: {
       "Content-Type": contentType,
       "Content-Length": String(data.length),
-      "Cache-Control": "private, max-age=300",
+      // Itinerary photos have random immutable filenames — cache
+      // them hard (still private: the route is auth-gated).
+      "Cache-Control": rel.startsWith("itinerary-photos/")
+        ? "private, max-age=31536000, immutable"
+        : "private, max-age=300",
     },
   });
 }

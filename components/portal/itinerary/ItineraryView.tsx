@@ -15,6 +15,8 @@ import { computeConnectionGaps, legCrossesDate } from "@/lib/itineraries/legMath
 import { stayKindIcon, staySleepName, staySubline } from "@/lib/itineraries/stayDisplay";
 import { tripSummaryStrip } from "@/lib/itineraries/tripSummary";
 import PrintButton from "./PrintButton";
+import CardPhoto from "./CardPhoto";
+import type { PhotoUrls } from "@/lib/itinerary-photos-shared";
 
 interface Segment {
   id: number;
@@ -35,6 +37,11 @@ interface Segment {
   flightNumber: string | null;
   isHighlighted: boolean | null;
   legs?: TravelLeg[];
+  /** Optional card photo (0040). `photo` is resolved server-side
+   * (existence-checked); absent/null = no strip. */
+  imagePath?: string | null;
+  imageAlt?: string | null;
+  photo?: PhotoUrls | null;
 }
 
 interface TravelLeg {
@@ -96,6 +103,9 @@ interface Stay {
   mealPlan: string | null;
   transfersIncluded: boolean | null;
   transfersNote: string | null;
+  imagePath?: string | null;
+  imageAlt?: string | null;
+  photo?: PhotoUrls | null;
 }
 
 interface Section {
@@ -339,11 +349,9 @@ function SectionView({
 
       {section.stays.length > 0 && (
         <div className="mb-6 space-y-2">
-          {section.stays.map((stay) => (
-            <div
-              key={stay.id}
-              className="bg-white border border-gray-200 rounded-lg p-3 flex items-start gap-3 print:border-gray-300"
-            >
+          {section.stays.map((stay) => {
+            const stayBody = (
+              <>
               <span className="text-xl">{stayKindIcon(stay.kind)}</span>
               <div className="flex-1">
                 <p className="font-medium">{stay.hotelName}</p>
@@ -381,8 +389,28 @@ function SectionView({
                     ` · ${stay.kind === "cruise" ? "Disembark" : "Check-out"} ${stay.checkOutTime}`}
                 </p>
               </div>
+              </>
+            );
+            if (stay.photo) {
+              return (
+                <div
+                  key={stay.id}
+                  className="bg-white border border-gray-200 rounded-lg overflow-hidden print:border-gray-300 print:break-inside-avoid"
+                >
+                  <CardPhoto photo={stay.photo} alt={stay.imageAlt ?? ""} variant="stay" />
+                  <div className="p-3 flex items-start gap-3">{stayBody}</div>
+                </div>
+              );
+            }
+            return (
+            <div
+              key={stay.id}
+              className="bg-white border border-gray-200 rounded-lg p-3 flex items-start gap-3 print:border-gray-300"
+            >
+              {stayBody}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -523,11 +551,7 @@ function SegmentCard({ segment }: { segment: Segment }) {
       }
     : {};
 
-  return (
-    <div
-      className={`${style.bg} ${style.border} border rounded-lg p-3`}
-      style={highlightStyle}
-    >
+  const body = (
       <div className="flex items-start gap-3">
         <span className="text-xl">{style.icon}</span>
         <div className="flex-1">
@@ -558,6 +582,26 @@ function SegmentCard({ segment }: { segment: Segment }) {
           })()}
         </div>
       </div>
+  );
+
+  if (segment.photo) {
+    return (
+      <div
+        className={`${style.bg} ${style.border} border rounded-lg overflow-hidden print:break-inside-avoid`}
+        style={highlightStyle}
+      >
+        <CardPhoto photo={segment.photo} alt={segment.imageAlt ?? ""} variant="segment" />
+        <div className="p-3">{body}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${style.bg} ${style.border} border rounded-lg p-3`}
+      style={highlightStyle}
+    >
+      {body}
     </div>
   );
 }
@@ -582,11 +626,8 @@ function TravelCard({ segment }: { segment: Segment }) {
       }
     : {};
 
-  return (
-    <div
-      className={`${style.bg} ${style.border} border rounded-lg p-4`}
-      style={highlightStyle}
-    >
+  const body = (
+    <>
       <p className="font-medium mb-3">{segment.title}</p>
 
       <div className="space-y-2">
@@ -610,6 +651,27 @@ function TravelCard({ segment }: { segment: Segment }) {
           {segment.instructions}
         </p>
       )}
+    </>
+  );
+
+  if (segment.photo) {
+    return (
+      <div
+        className={`${style.bg} ${style.border} border rounded-lg overflow-hidden print:break-inside-avoid`}
+        style={highlightStyle}
+      >
+        <CardPhoto photo={segment.photo} alt={segment.imageAlt ?? ""} variant="segment" />
+        <div className="p-4">{body}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${style.bg} ${style.border} border rounded-lg p-4`}
+      style={highlightStyle}
+    >
+      {body}
     </div>
   );
 }
@@ -718,8 +780,7 @@ function formatGap(minutes: number): string {
 
 function LegacyTravelCard({ segment }: { segment: Segment }) {
   const style = SEGMENT_STYLES.travel;
-  return (
-    <div className={`${style.bg} ${style.border} border rounded-lg p-4`}>
+  const body = (
       <div className="flex items-start gap-3">
         <span className="text-2xl">✈️</span>
         <div className="flex-1">
@@ -751,6 +812,20 @@ function LegacyTravelCard({ segment }: { segment: Segment }) {
           )}
         </div>
       </div>
+  );
+
+  if (segment.photo) {
+    return (
+      <div className={`${style.bg} ${style.border} border rounded-lg overflow-hidden print:break-inside-avoid`}>
+        <CardPhoto photo={segment.photo} alt={segment.imageAlt ?? ""} variant="segment" />
+        <div className="p-4">{body}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${style.bg} ${style.border} border rounded-lg p-4`}>
+      {body}
     </div>
   );
 }

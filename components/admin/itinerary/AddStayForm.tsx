@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/Input";
 import AutocompleteInput from "@/components/ui/AutocompleteInput";
 import { FIELD_KEYS } from "@/lib/suggestions/field-keys";
 import { parseBooking } from "@/lib/suggestions/parseBooking";
+import PhotoField from "@/components/shared/PhotoField";
 
 interface AddStayFormProps {
   sectionId: number;
@@ -52,6 +53,7 @@ export default function AddStayForm({
   const [mealPlan, setMealPlan] = useState("");
   const [transfersIncluded, setTransfersIncluded] = useState(false);
   const [transfersNote, setTransfersNote] = useState("");
+  const [imagePath, setImagePath] = useState<string | null>(null);
 
   // Booking-paste (Phase 8 Batch 3)
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -170,6 +172,7 @@ export default function AddStayForm({
         transfersIncluded: isResort ? transfersIncluded : undefined,
         transfersNote: isResort && transfersIncluded ? transfersNote.trim() || undefined : undefined,
         portsList: isCruise && portsList ? portsList : undefined,
+        imagePath: imagePath ?? undefined,
       }),
     });
 
@@ -434,6 +437,12 @@ export default function AddStayForm({
         </div>
 
         {error && <p className="text-red-600 text-sm">{error}</p>}
+
+        <PhotoField
+          value={imagePath}
+          onChange={setImagePath}
+          uploadUrl="/api/itinerary-photos"
+        />
 
         <div className="flex gap-3 justify-end">
           <Button variant="ghost" onClick={onCancel}>

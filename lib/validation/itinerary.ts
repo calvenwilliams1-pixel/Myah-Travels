@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isFontPairingId } from "@/lib/theme/font-pairings";
 import { isThemePackId, serializeThemeArt } from "@/lib/theme/packs";
+import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
 
 const SEGMENT_TYPES = ["activity", "travel", "meal", "free_day"] as const;
 
@@ -110,6 +111,8 @@ export const CreateSegmentSchema = z.object({
   arrivalDatetime: z.string().optional(),
   airline: z.string().optional(),
   flightNumber: z.string().optional(),
+  imagePath: PhotoPathSchema,
+  imageAlt: PhotoAltSchema,
 })
 .refine(
   (data) => {
@@ -163,6 +166,8 @@ export const CreateStaySchema = z.object({
   transfersIncluded: z.boolean().optional(),
   transfersNote: z.string().optional(),
   portsList: z.string().optional(),
+  imagePath: PhotoPathSchema,
+  imageAlt: PhotoAltSchema,
 }).refine(
   (data) => data.checkInDate < data.checkOutDate,
   { message: "Check-out must be after check-in" }

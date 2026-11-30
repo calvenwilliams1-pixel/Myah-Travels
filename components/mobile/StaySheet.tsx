@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import PhotoField from "@/components/shared/PhotoField";
 
 export interface StayCardData {
   id: number;
@@ -20,6 +21,8 @@ export interface StayCardData {
   embarkPort: string | null;
   disembarkPort: string | null;
   resortBrand: string | null;
+  imagePath: string | null;
+  imageAlt: string | null;
 }
 
 interface Catalogs {
@@ -65,6 +68,7 @@ export default function StaySheet({
   const [disembarkPort, setDisembarkPort] = useState(stay?.disembarkPort ?? "");
   const [address, setAddress] = useState(stay?.address ?? "");
   const [notes, setNotes] = useState(stay?.notes ?? "");
+  const [imagePath, setImagePath] = useState<string | null>(stay?.imagePath ?? null);
   const [showMore, setShowMore] = useState(
     !!(stay?.address || stay?.notes || stay?.cabin || stay?.embarkPort)
   );
@@ -112,6 +116,7 @@ export default function StaySheet({
         disembarkPort: kind === "cruise" ? disembarkPort.trim() || null : null,
         address: address.trim() || null,
         notes: notes.trim() || null,
+        imagePath,
       };
       const res = await fetch(
         editing
@@ -313,6 +318,15 @@ export default function StaySheet({
         >
           {showMore ? "− Fewer details" : "+ More details"}
         </button>
+
+        <div className="mb-3">
+          <PhotoField
+            value={imagePath}
+            onChange={setImagePath}
+            uploadUrl="/api/m/itinerary-photos"
+            uploadHeaders={{ "Idempotency-Key": crypto.randomUUID() }}
+          />
+        </div>
 
         {showMore && (
           <div>
