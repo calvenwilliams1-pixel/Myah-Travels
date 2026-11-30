@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
+import { isPublicSettingsFile } from "@/lib/welcome-server";
 import { validatePortalSession, isPortalSessionCookieName } from "@/lib/portal";
 import { recordView } from "@/lib/tracking";
 import { db } from "@/lib/db";
@@ -116,7 +117,12 @@ export async function GET(
         .limit(1),
     ]);
     if (inPosts.length === 0 && inGuides.length === 0 && inReviews.length === 0) {
-      return new NextResponse("Unauthorized", { status: 401 });
+      // Public settings files (the homepage hero photo) are public
+      // by definition — the page embedding them is anonymous
+      // (welcome editor, 2026-11-30).
+      if (!(await isPublicSettingsFile(rel))) {
+        return new NextResponse("Unauthorized", { status: 401 });
+      }
     }
   }
 
@@ -175,7 +181,7 @@ export async function GET(
       // deliberately never consults media.deleted_at — hiding a
       // photo from the library picker must not break live portals.
       if (rel.startsWith("itinerary-photos/")) {
-        const baseRel = rel.replace(/-(1100|320)\.webp$/, ".webp");
+        const baseRel = rel.replace(/-(2400|1100|320)\.webp$/, ".webp");
         const segHit = await db
           .select({ id: itinerarySegments.id })
           .from(itinerarySegments)
@@ -213,8 +219,13 @@ export async function GET(
     }
 
     if (!attached) {
-      // Not a portal-attached file — deny
-      return new NextResponse("Forbidden", { status: 403 });
+      // Not a portal-attached file. Public settings files (the
+      // homepage hero) still serve — a signed-in client viewing
+      // the homepage carries a portal cookie. Everything else
+      // stays denied; portal-wall privacy is untouched.
+      if (!(await isPublicSettingsFile(rel))) {
+        return new NextResponse("Forbidden", { status: 403 });
+      }
     }
   }
 
