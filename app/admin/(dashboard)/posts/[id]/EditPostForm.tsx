@@ -79,6 +79,11 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
   const [isDirty, setIsDirty] = useState(false);
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [pendingDraft, setPendingDraft] = useState<PostSnapshot | null>(null);
+  // Optimistic-concurrency token (blocks-editable plan, 2026-11-30):
+  // the revision this editor loaded; every save sends it so a phone
+  // edit in between is never silently overwritten.
+  const revisionRef = useRef<number | undefined>(undefined);
+  const conflictRef = useRef(false);
   const snapshotRef = useRef<string>("");
   const loadedRef = useRef(false);
   const draftKey = `post:${postId}:edit`;
@@ -99,6 +104,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
         const post = await getPostAction(postId);
         if (post) {
           setTitle(post.title);
+          revisionRef.current = post.revision;
           const shape = parseContent(post.content);
           setBlocks(shape.blocks);
           setTemplateId(shape.templateId);
@@ -181,15 +187,26 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
         tagNames: tags,
         instagramUrl,
         youtubeUrl,
+        expectedRevision: revisionRef.current,
       });
 
       if (result.error) {
-        if (automatic) {
+        if (result.conflict) {
+          // Changed elsewhere: stop autosaving so we don't hammer
+          // the server or overwrite; the banner tells her to reload.
+          conflictRef.current = true;
+          setError(result.error);
+          setSaveNote("Changed on another device — reload to continue.");
+        } else if (automatic) {
           setSaveNote("Autosave failed — your work is kept in this browser.");
         } else {
           setError(result.error);
         }
         return false;
+      }
+
+      if (typeof result.revision === "number") {
+        revisionRef.current = result.revision;
       }
 
       snapshotRef.current = JSON.stringify(currentSnapshot());
@@ -231,6 +248,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
     }
     setIsDirty(true);
     writeDraft(draftKey, currentSnapshot());
+    if (conflictRef.current) return; // changed elsewhere — no autosave
     setSaveNote("Unsaved changes");
     const timer = setTimeout(() => {
       void performSave(true);

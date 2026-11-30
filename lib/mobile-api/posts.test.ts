@@ -202,8 +202,8 @@ describe("patchPostComposite", () => {
     expect(detail.editable).toBe(true);
     expect(detail.guardReason).toBeNull();
     expect(detail.lockedSections).toEqual([
-      { id: "b", type: "gallery", label: "Gallery", empty: false, removable: true },
-      { id: "d", type: "body", label: "Writing section", empty: false, removable: true },
+      { id: "b", type: "gallery", label: "Gallery", empty: false, removable: true, editable: true },
+      { id: "d", type: "body", label: "Writing section", empty: false, removable: true, editable: false },
     ]);
 
     // Doc edit lands in the FIRST body; gallery + second body untouched.

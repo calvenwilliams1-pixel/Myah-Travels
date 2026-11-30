@@ -417,6 +417,14 @@ export interface PhonePatch {
    * duplicate id, never a second hero.
    */
   restoreBlocks?: { block: BlockData; index: number }[];
+  /**
+   * Prepared content patches for extra blocks (blocks-editable
+   * plan, 2026-11-30): whole-data replacements ALREADY validated
+   * and merged by lib/blocks/schemas (prepareBlockPatches).
+   * applyPhonePatch only swaps the data in; it never sees raw
+   * client payloads.
+   */
+  blockPatches?: { id: string; data: Record<string, unknown> }[];
 }
 
 export interface AppliedPhonePatch {
@@ -427,6 +435,8 @@ export interface AppliedPhonePatch {
   insertedIndex: number | null;
   removedIds: string[];
   restoredIds: string[];
+  /** Ids whose data was replaced via blockPatches. */
+  patchedIds: string[];
 }
 
 /**
@@ -449,6 +459,7 @@ export function applyPhonePatch(
       insertedIndex: null,
       removedIds: [],
       restoredIds: [],
+      patchedIds: [],
     };
   }
   if (!shape.editable || !shape.blocks || shape.bodyIndex === null) {
@@ -485,12 +496,42 @@ export function applyPhonePatch(
     throw new Error("invalid block removal: no body block would remain");
   }
 
+  // Prepared block patches (blocks-editable plan): swap in the
+  // validated data, resolved against the post-removal array (op
+  // order: removals → restores → blockPatches). A patch whose
+  // target vanished (removed in the same request) is a caller bug
+  // — the composite rejects overlaps before this point.
+  const patchedIds: string[] = [];
+  const patchedIndices = new Set<number>();
+  for (const bp of patch.blockPatches ?? []) {
+    const idx = working.findIndex((b) => b.id === bp.id);
+    if (idx < 0) {
+      throw new Error(`invalid block patch: block ${bp.id} not found`);
+    }
+    working = working.map((b, i) =>
+      i === idx ? ({ ...b, data: bp.data } as unknown as BlockData) : b
+    );
+    patchedIds.push(bp.id);
+    patchedIndices.add(idx);
+  }
+
   const result = buildBlocksCore(working, {
     title: patch.title,
     bodyDoc: patch.bodyDoc ?? null,
     bodyTarget: bodyIndex,
     featuredImageUrl: patch.featuredImageUrl,
   });
+
+  // buildBlocksCore may insert a hero, shifting indices at/after
+  // the insert point — patched indices follow the same shift.
+  const editedIndices = new Set(result.editedIndices);
+  for (const idx of patchedIndices) {
+    editedIndices.add(
+      result.insertedIndex !== null && idx >= result.insertedIndex
+        ? idx + 1
+        : idx
+    );
+  }
 
   return {
     content: JSON.stringify({
@@ -499,10 +540,11 @@ export function applyPhonePatch(
     }),
     before: shape.blocks,
     after: result.blocks,
-    editedIndices: result.editedIndices,
+    editedIndices: [...editedIndices],
     insertedIndex: result.insertedIndex,
     removedIds: removeIds,
     restoredIds,
+    patchedIds,
   };
 }
 
@@ -636,7 +678,17 @@ export function assertPreserved(
     if (!expected) {
       throw new Error("preservation: unrequested block appeared");
     }
-    if (edited.has(afterIdx)) continue;
+    if (edited.has(afterIdx)) {
+      // Edited blocks (title/body/hero sync + prepared block
+      // patches) may change data, never identity: same id, same
+      // type, same position.
+      if (block.id !== expected.id || block.type !== expected.type) {
+        throw new Error(
+          `preservation: edited block (${expected.type}) changed identity`
+        );
+      }
+      continue;
+    }
     if (strictCanonical(expected) !== strictCanonical(block)) {
       throw new Error(
         `preservation: block (${expected.type}) mutated or moved`

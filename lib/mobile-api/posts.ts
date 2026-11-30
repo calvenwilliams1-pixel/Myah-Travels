@@ -43,6 +43,13 @@ import {
   type TipTapDoc,
 } from "@/lib/posts/mobile-content";
 import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
+import { isEditablePhoneBlockType, BLOCK_LIMITS } from "@/lib/blocks/limits";
+import {
+  prepareBlockPatches,
+  validateRestoredBlock,
+  type BlockPatchInput,
+  type PreparedBlockPatch,
+} from "@/lib/blocks/schemas";
 import type { BlockData, Template } from "@/types/blocks";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
 
@@ -194,6 +201,12 @@ export interface LockedSection {
   empty: boolean;
   /** True when the block carries a real id the phone may remove. */
   removable: boolean;
+  /**
+   * True when the phone may edit this section's contents
+   * (blocks-editable plan): a known extra type with a real id.
+   * 2nd+ bodies and unknown types stay read-only.
+   */
+  editable: boolean;
 }
 
 export interface MobilePostDetail {
@@ -246,6 +259,9 @@ function detailPayload(row: PostRow): MobilePostDetail {
             : (getBlockDefinition(block.type)?.label ?? block.type),
         empty: isBlockDataEmpty(block),
         removable: typeof block.id === "string",
+        editable:
+          typeof block.id === "string" &&
+          isEditablePhoneBlockType(block.type),
       });
     });
   }
@@ -514,6 +530,16 @@ export const patchPostSchema = z.object({
     )
     .max(50)
     .optional(),
+  blockPatches: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        baseHash: z.string().min(1).max(64),
+        data: z.record(z.unknown()),
+      })
+    )
+    .max(12)
+    .optional(),
 });
 export type PatchPostInput = z.infer<typeof patchPostSchema>;
 
@@ -574,14 +600,29 @@ export function patchPostComposite(
 
   const shape = classifyForPhone(row.content);
 
+  // Whole-patch size guard (blocks-editable plan): the doc has its
+  // own 1MB cap below; block payloads are small by design.
+  if (
+    (input.blockPatches?.length ?? 0) > 0 &&
+    JSON.stringify(input).length > BLOCK_LIMITS.patchBytes
+  ) {
+    throw new MobileApiError(
+      413,
+      "validation_failed",
+      "That change is too big to save from the phone."
+    );
+  }
+
   // Block removal/restore (2026-11-30): validated against the
   // stored blocks before anything is applied. The title, the
   // editable body, and the hero can never be removed from here.
   const wantsRemoval =
     (input.removeBlockIds?.length ?? 0) > 0 ||
     (input.restoreBlocks?.length ?? 0) > 0;
+  const wantsBlockPatches = (input.blockPatches?.length ?? 0) > 0;
   let removedBlocks: { block: BlockData; index: number }[] = [];
-  if (wantsRemoval) {
+  let preparedPatches: PreparedBlockPatch[] = [];
+  if (wantsRemoval || wantsBlockPatches) {
     if (!shape.editable || shape.reason !== "ok" || !shape.blocks || shape.bodyIndex === null) {
       throw new MobileApiError(
         422,
@@ -589,6 +630,22 @@ export function patchPostComposite(
         "This post can't be edited on the phone. Open it on the computer to change its sections.",
         { reason: shape.reason }
       );
+    }
+    // A block can't be removed/restored and patched in one request.
+    const patchIds = new Set((input.blockPatches ?? []).map((p) => p.id));
+    const removeIds = new Set(input.removeBlockIds ?? []);
+    const restoreIds = new Set(
+      (input.restoreBlocks ?? []).map((r) => r.block.id)
+    );
+    for (const id of patchIds) {
+      if (removeIds.has(id) || restoreIds.has(id)) {
+        throw new MobileApiError(
+          422,
+          "overlapping_block_ops",
+          GENERIC,
+          { blockId: id }
+        );
+      }
     }
     const removalError = validateBlockRemoval(
       shape.blocks,
@@ -599,10 +656,38 @@ export function patchPostComposite(
     if (removalError) {
       throw new MobileApiError(400, "invalid_block_removal", removalError);
     }
+    // Restored blocks run through the same schemas as patches —
+    // the undo path is not a validation back door.
+    for (const r of input.restoreBlocks ?? []) {
+      const restoreError = validateRestoredBlock(r.block);
+      if (restoreError) {
+        throw new MobileApiError(400, "invalid_block_removal", restoreError);
+      }
+    }
     removedBlocks = (input.removeBlockIds ?? []).map((id) => {
       const index = shape.blocks!.findIndex((b) => b.id === id);
       return { block: shape.blocks![index], index };
     });
+    if (wantsBlockPatches) {
+      // resolveConflict = the user explicitly chose "keep my phone
+      // version" — baseHash checks are skipped (force), data
+      // validation still runs.
+      const prepared = prepareBlockPatches(
+        shape.blocks,
+        shape.bodyIndex,
+        input.blockPatches as BlockPatchInput[],
+        { force: input.resolveConflict === true }
+      );
+      if (!prepared.ok) {
+        throw new MobileApiError(prepared.status, prepared.code, prepared.message, {
+          ...(prepared.blockId ? { blockId: prepared.blockId } : {}),
+          // Lets the phone's keep-mine flow adopt the fresh revision
+          // (resolveConflict then forces past the baseHash check).
+          currentRevision: String(row.revision),
+        });
+      }
+      preparedPatches = prepared.patches;
+    }
   }
 
   if (input.doc !== undefined) {
@@ -640,6 +725,7 @@ export function patchPostComposite(
         restoreBlocks: input.restoreBlocks as
           | { block: BlockData; index: number }[]
           | undefined,
+        blockPatches: preparedPatches.map((p) => ({ id: p.id, data: p.data })),
       })
     );
     snapshotIfPublished(tx, row, newContent);
@@ -647,12 +733,13 @@ export function patchPostComposite(
   } else if (
     (input.title !== undefined ||
       input.featuredImage !== undefined ||
-      wantsRemoval) &&
+      wantsRemoval ||
+      wantsBlockPatches) &&
     shape.editable &&
     shape.reason === "ok"
   ) {
-    // Title/cover-only change (or a block removal) on a block
-    // post: sync those blocks without touching the body
+    // Title/cover-only change (or a block removal/patch) on a
+    // block post: sync those blocks without touching the body
     // (dirty-only body send).
     patch.content = applyChecked(
       applyPhonePatch(row.content, {
@@ -663,9 +750,10 @@ export function patchPostComposite(
         restoreBlocks: input.restoreBlocks as
           | { block: BlockData; index: number }[]
           | undefined,
+        blockPatches: preparedPatches.map((p) => ({ id: p.id, data: p.data })),
       })
     );
-    if (wantsRemoval) {
+    if (wantsRemoval || wantsBlockPatches) {
       snapshotIfPublished(tx, row, patch.content);
     }
   }
@@ -679,10 +767,17 @@ export function patchPostComposite(
       slug: updated.slug,
       status: updated.status,
       ...(input.resolveConflict ? { conflictResolved: true } : {}),
-      ...(wantsRemoval
+      ...(wantsRemoval || wantsBlockPatches
         ? {
             lockedSections: detailPayload(updated).lockedSections,
-            removedBlocks,
+            ...(wantsRemoval ? { removedBlocks } : {}),
+            ...(wantsBlockPatches
+              ? {
+                  blockHashes: Object.fromEntries(
+                    preparedPatches.map((p) => [p.id, p.hash])
+                  ),
+                }
+              : {}),
           }
         : {}),
     },

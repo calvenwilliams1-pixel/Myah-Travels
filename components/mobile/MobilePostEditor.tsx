@@ -29,6 +29,11 @@ import {
 } from "@/lib/posts/mobile-content";
 import type { BlockData } from "@/types/blocks";
 import type { PostPreviewSnapshot } from "./MobilePostPreviewOverlay";
+import BlockEditSheet from "./blocks/BlockEditSheet";
+import { hashBlockData } from "@/lib/blocks/block-hash";
+import { blockPreview } from "@/lib/blocks/block-preview";
+import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
+import { isEditablePhoneBlockType } from "@/lib/blocks/limits";
 
 // Preview overlay loads on demand (idle-prefetched below) so the
 // editor's first paint never pays for the renderers.
@@ -45,6 +50,8 @@ interface LocalDraft {
   featuredPath: string | null;
   baseRevision: number;
   updatedAt: number;
+  /** Full local blocks when section edits are unsynced. */
+  blocks?: BlockData[] | null;
 }
 
 const PILL: Record<SaveState, string> = {
@@ -105,6 +112,31 @@ export default function MobilePostEditor({
     index: number;
   } | null>(null);
   const removedToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Blocks-editable plan: the editor keeps a local copy of the
+  // post's blocks so section sheets can open, preview, and commit
+  // without a round trip. Server hashes track what the server
+  // last acknowledged; dirty entries are committed sheet edits
+  // awaiting save (baseHash = server hash at first commit).
+  const [blocks, setBlocks] = useState<BlockData[] | null>(() => {
+    const parsed = parseMobilePostContent(initial.post.content);
+    return parsed.kind === "blocks" ? parsed.blocks : null;
+  });
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
+  const serverBlockHashesRef = useRef<Map<string, string>>(
+    new Map(
+      (blocks ?? [])
+        .filter((b) => typeof b.id === "string")
+        .map((b) => [b.id as string, hashBlockData(b.data)])
+    )
+  );
+  const dirtyBlocksRef = useRef<
+    Map<string, { data: Record<string, unknown>; baseHash: string; hash: string }>
+  >(new Map());
+  const [sheetBlockId, setSheetBlockId] = useState<string | null>(null);
+  const [removedThisSession, setRemovedThisSession] = useState<
+    { block: BlockData; index: number; label: string }[]
+  >([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [templateName, setTemplateName] = useState("");
@@ -179,10 +211,20 @@ export default function MobilePostEditor({
     // body (and locked sections are never in the payload at all).
     const docDirty =
       doc !== undefined && JSON.stringify(doc) !== serverDocHashRef.current;
+    const dirty = [...dirtyBlocksRef.current.entries()];
     return {
       title: titleRef.current,
       doc: docDirty ? doc : undefined,
       featuredImage: featuredRef.current,
+      ...(dirty.length > 0
+        ? {
+            blockPatches: dirty.map(([id, e]) => ({
+              id,
+              baseHash: e.baseHash,
+              data: e.data,
+            })),
+          }
+        : {}),
     };
   }, [editable, editor]);
 
@@ -194,6 +236,8 @@ export default function MobilePostEditor({
       featuredPath: payload.featuredImage,
       baseRevision: revisionRef.current,
       updatedAt: Date.now(),
+      blocks:
+        dirtyBlocksRef.current.size > 0 ? blocksRef.current : null,
     };
     writeDraft(draftKey, local);
   }, [currentPayload, draftKey]);
@@ -246,12 +290,36 @@ export default function MobilePostEditor({
           if (payload.doc !== undefined) {
             serverDocHashRef.current = JSON.stringify(payload.doc);
           }
+          // Adopt server-acknowledged block hashes; clear dirty
+          // entries only when the sent hash is still current
+          // (clean-marking by sent-hash equality — a sheet commit
+          // during this save stays dirty for the next one).
+          if (data.blockHashes && typeof data.blockHashes === "object") {
+            for (const [id, h] of Object.entries(data.blockHashes)) {
+              if (typeof h === "string") serverBlockHashesRef.current.set(id, h);
+            }
+          }
+          if (payload.blockPatches) {
+            for (const sent of payload.blockPatches) {
+              const entry = dirtyBlocksRef.current.get(sent.id);
+              if (entry && entry.hash === hashBlockData(sent.data)) {
+                dirtyBlocksRef.current.delete(sent.id);
+              }
+            }
+          }
+          if (Array.isArray(data.lockedSections)) {
+            setLockedSections(data.lockedSections);
+          }
           resolveNextRef.current = false;
           clearDraft(draftKey);
           if (mountedRef.current) setSaveState("saved");
           return true;
         }
-        if (res.status === 409 && data?.error?.code === "stale_edit") {
+        if (
+          res.status === 409 &&
+          (data?.error?.code === "stale_edit" ||
+            data?.error?.code === "stale_block_edit")
+        ) {
           conflictRef.current = true;
           if (mountedRef.current) {
             setConflict({
@@ -303,6 +371,46 @@ export default function MobilePostEditor({
   const markDirtyRef = useRef(markDirty);
   markDirtyRef.current = markDirty;
 
+  // Rebuild dirty-block entries by comparing a blocks array
+  // against the server-acknowledged hashes (local-draft restore).
+  const rebuildDirtyBlocks = useCallback((next: BlockData[]) => {
+    dirtyBlocksRef.current.clear();
+    for (const b of next) {
+      if (typeof b.id !== "string") continue;
+      if (!isEditablePhoneBlockType(b.type)) continue;
+      const serverHash = serverBlockHashesRef.current.get(b.id);
+      const h = hashBlockData(b.data);
+      if (serverHash && serverHash !== h) {
+        dirtyBlocksRef.current.set(b.id, {
+          data: b.data as unknown as Record<string, unknown>,
+          baseHash: serverHash,
+          hash: h,
+        });
+      }
+    }
+  }, []);
+
+  // Adopt a freshly fetched server state wholesale (conflict
+  // resolution "use computer version").
+  const adoptServerBlocks = useCallback(
+    (content: string) => {
+      const parsed = parseMobilePostContent(content);
+      if (parsed.kind === "blocks") {
+        setBlocks(parsed.blocks);
+        serverBlockHashesRef.current = new Map(
+          parsed.blocks
+            .filter((b) => typeof b.id === "string")
+            .map((b) => [b.id as string, hashBlockData(b.data)])
+        );
+      } else {
+        setBlocks(null);
+        serverBlockHashesRef.current = new Map();
+      }
+      dirtyBlocksRef.current.clear();
+    },
+    []
+  );
+
   // ------------------------------------------------------------------
   // Mount: local-draft restore + conflict-loser pruning
   // ------------------------------------------------------------------
@@ -332,6 +440,10 @@ export default function MobilePostEditor({
         setFeaturedPath(local.featuredPath);
         if (editable && local.doc && editor) {
           editor.commands.setContent(local.doc as any);
+        }
+        if (local.blocks) {
+          setBlocks(local.blocks);
+          rebuildDirtyBlocks(local.blocks);
         }
         setTimeout(() => markDirtyRef.current(), 0);
       } else {
@@ -492,8 +604,8 @@ export default function MobilePostEditor({
   // Editor underneath is inert while the overlay is open.
   useEffect(() => {
     const el = editorRootRef.current as (HTMLDivElement & { inert?: boolean }) | null;
-    if (el) el.inert = previewOpen;
-  }, [previewOpen]);
+    if (el) el.inert = previewOpen || sheetBlockId !== null;
+  }, [previewOpen, sheetBlockId]);
 
   // Idle-prefetch the overlay chunk so the first Preview tap is instant.
   useEffect(() => {
@@ -522,8 +634,11 @@ export default function MobilePostEditor({
     let blocks: BlockData[] | null = null;
     const parsed = parseMobilePostContent(initial.post.content);
     if (parsed.kind === "blocks") {
+      // Prefer the live local blocks (section edits included) so
+      // the preview shows exactly what a save would store.
+      const baseBlocks = blocksRef.current ?? parsed.blocks;
       blocks = buildPhonePreviewBlocks({
-        baseBlocks: parsed.blocks,
+        baseBlocks,
         bodyBlockId: editable ? parsed.blocks[parsed.bodyIndex].id : null,
         bodyDoc,
         title: titleRef.current,
@@ -625,6 +740,7 @@ export default function MobilePostEditor({
       featuredPath: featuredRef.current,
       baseRevision: revisionRef.current,
       updatedAt: Date.now(),
+      blocks: blocksRef.current,
     } satisfies LocalDraft);
     try {
       const res = await fetch(`/api/m/posts/${postId}`);
@@ -637,6 +753,10 @@ export default function MobilePostEditor({
         if (editable && data.doc && editor) {
           editor.commands.setContent(data.doc as any);
           serverDocHashRef.current = JSON.stringify(data.doc);
+        }
+        adoptServerBlocks(data.post.content);
+        if (Array.isArray(data.lockedSections)) {
+          setLockedSections(data.lockedSections);
         }
         lastHashRef.current = JSON.stringify(currentPayload());
         clearDraft(draftKey);
@@ -655,6 +775,10 @@ export default function MobilePostEditor({
     setFeaturedPath(restorePrompt.featuredPath);
     if (editable && restorePrompt.doc && editor) {
       editor.commands.setContent(restorePrompt.doc as any);
+    }
+    if (restorePrompt.blocks) {
+      setBlocks(restorePrompt.blocks);
+      rebuildDirtyBlocks(restorePrompt.blocks);
     }
     resolveNextRef.current = true;
     setRestorePrompt(null);
@@ -895,12 +1019,16 @@ export default function MobilePostEditor({
 
   // Remove a locked section (2026-11-30). Flushes pending edits
   // first so the revision is current; the server validates the id
-  // and echoes the removed block + index for the undo toast.
-  async function removeLockedSection(section: (typeof lockedSections)[number]) {
+  // and echoes the removed block + index for the undo toast. The
+  // removed block also stays in a session "Put back" list until
+  // the editor closes (blocks-editable plan).
+  async function removeSectionById(id: string, label: string) {
     if (busyAction) return;
     setBusyAction(true);
     setError(null);
     try {
+      // A pending sheet commit for this block is moot once removed.
+      dirtyBlocksRef.current.delete(id);
       await doSave();
       if (conflictRef.current) {
         setError("This post changed somewhere else. Sort that out first, then remove sections.");
@@ -914,7 +1042,7 @@ export default function MobilePostEditor({
         },
         body: JSON.stringify({
           expectedRevision: revisionRef.current,
-          removeBlockIds: [section.id],
+          removeBlockIds: [id],
         }),
       });
       const data = await res.json().catch(() => null);
@@ -923,19 +1051,24 @@ export default function MobilePostEditor({
         if (Array.isArray(data.lockedSections)) {
           setLockedSections(data.lockedSections);
         }
+        setBlocks((prev) =>
+          prev ? prev.filter((b) => b.id !== id) : prev
+        );
+        serverBlockHashesRef.current.delete(id);
         const removed = Array.isArray(data.removedBlocks)
           ? data.removedBlocks[0]
           : null;
         if (removed?.block) {
-          if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
-          setRemovedToast({
-            label: section.label,
+          const entry = {
             block: removed.block as BlockData,
             index: typeof removed.index === "number" ? removed.index : 0,
-          });
+            label,
+          };
+          setRemovedThisSession((prev) => [...prev, entry]);
+          if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
+          setRemovedToast(entry);
           removedToastTimer.current = setTimeout(() => setRemovedToast(null), 6000);
         }
-        if (lockedSections.length <= 1) setLockedOpen(false);
       } else if (res.status === 409 && data?.error?.code === "stale_edit") {
         conflictRef.current = true;
         setConflict({
@@ -952,11 +1085,11 @@ export default function MobilePostEditor({
     }
   }
 
-  async function undoRemoveSection() {
-    if (!removedToast) return;
-    const { block, index } = removedToast;
-    setRemovedToast(null);
-    if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
+  async function putBackSection(entry: {
+    block: BlockData;
+    index: number;
+    label: string;
+  }) {
     setBusyAction(true);
     try {
       const res = await fetch(`/api/m/posts/${postId}`, {
@@ -967,7 +1100,7 @@ export default function MobilePostEditor({
         },
         body: JSON.stringify({
           expectedRevision: revisionRef.current,
-          restoreBlocks: [{ block, index }],
+          restoreBlocks: [{ block: entry.block, index: entry.index }],
         }),
       });
       const data = await res.json().catch(() => null);
@@ -975,6 +1108,25 @@ export default function MobilePostEditor({
         revisionRef.current = data.revision;
         if (Array.isArray(data.lockedSections)) {
           setLockedSections(data.lockedSections);
+        }
+        setBlocks((prev) => {
+          if (!prev) return prev;
+          const next = [...prev];
+          next.splice(Math.min(entry.index, next.length), 0, entry.block);
+          return next;
+        });
+        if (typeof entry.block.id === "string") {
+          serverBlockHashesRef.current.set(
+            entry.block.id,
+            hashBlockData(entry.block.data)
+          );
+        }
+        setRemovedThisSession((prev) =>
+          prev.filter((e) => e.block.id !== entry.block.id)
+        );
+        if (removedToast?.block.id === entry.block.id) {
+          setRemovedToast(null);
+          if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
         }
       } else if (res.status === 409 && data?.error?.code === "stale_edit") {
         conflictRef.current = true;
@@ -990,6 +1142,37 @@ export default function MobilePostEditor({
     } finally {
       setBusyAction(false);
     }
+  }
+
+  async function undoRemoveSection() {
+    if (!removedToast) return;
+    await putBackSection(removedToast);
+  }
+
+  // Sheet Done: commit locally, mark the block dirty, and let the
+  // normal save engine carry it (autosave for drafts, explicit
+  // Save for published).
+  function handleSheetDone(blockId: string, data: Record<string, unknown>) {
+    setSheetBlockId(null);
+    const current = blocksRef.current;
+    if (!current) return;
+    const next = current.map((b) =>
+      b.id === blockId ? ({ ...b, data } as unknown as BlockData) : b
+    );
+    setBlocks(next);
+    const h = hashBlockData(data);
+    const serverHash = serverBlockHashesRef.current.get(blockId);
+    if (serverHash && serverHash === h) {
+      dirtyBlocksRef.current.delete(blockId);
+    } else {
+      const existing = dirtyBlocksRef.current.get(blockId);
+      dirtyBlocksRef.current.set(blockId, {
+        data,
+        baseHash: existing?.baseHash ?? serverHash ?? h,
+        hash: h,
+      });
+    }
+    markDirty();
   }
 
   async function uploadAndInsert(file: File) {
@@ -1057,25 +1240,60 @@ export default function MobilePostEditor({
   const isScheduled = status === "scheduled";
   const toolbarBottom = kbOffset > 0 ? kbOffset : 64;
 
-  // Locked sections (templates plan, Slice 3; removal added
-  // 2026-11-30): sections the phone preserves but can't edit,
-  // collapsed into one quiet row. State (not props) so removals
-  // update the row, the publish nudge, and the empty list at once.
-  const emptyLocked = lockedSections.filter((s) => s.empty);
+  // Sections list (blocks-editable plan): derived from the local
+  // blocks when we have them so previews/empty markers track
+  // unsaved sheet edits; falls back to the server list for
+  // non-block shapes.
+  const sections = (() => {
+    if (blocks) {
+      const titleIndex = blocks.findIndex((b) => b.type === "title");
+      const heroIndex = blocks.findIndex((b) => b.type === "hero");
+      const bodyIndex = blocks.findIndex((b) => b.type === "body");
+      return blocks
+        .map((block, i) => ({ block, i }))
+        .filter(
+          ({ i }) => i !== bodyIndex && i !== titleIndex && i !== heroIndex
+        )
+        .map(({ block }) => ({
+          id: typeof block.id === "string" ? block.id : "",
+          type: block.type,
+          label:
+            block.type === "body"
+              ? "Writing section"
+              : (getBlockDefinition(block.type)?.label ?? block.type),
+          empty: isBlockDataEmpty(block),
+          removable: typeof block.id === "string",
+          editable:
+            typeof block.id === "string" &&
+            isEditablePhoneBlockType(block.type),
+          preview: blockPreview(block),
+          block,
+        }));
+    }
+    return lockedSections.map((s) => ({
+      ...s,
+      preview: "",
+      block: null as BlockData | null,
+    }));
+  })();
+  const emptyLocked = sections.filter((s) => s.empty);
   const joinNames = (names: string[]): string =>
     names.length <= 1
       ? (names[0] ?? "")
       : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   const lockedRowText =
-    lockedSections.length === 0
+    sections.length === 0
       ? null
-      : emptyLocked.length > 0
-        ? `${joinNames(emptyLocked.map((s) => s.label))} ${emptyLocked.length === 1 ? "is" : "are"} empty and won't show. Tap to manage.`
-        : `Also in this post: ${joinNames(lockedSections.map((s) => s.label))}. Tap to manage.`;
+      : `Also in this post: ${joinNames(sections.map((s) => s.label))}${
+          emptyLocked.length > 0 ? ` · ${emptyLocked.length} empty` : ""
+        }. Tap to manage.`;
   const publishNudge =
     emptyLocked.length > 0
       ? `${joinNames(emptyLocked.map((s) => s.label))} ${emptyLocked.length === 1 ? "is" : "are"} empty and won't show.`
       : null;
+  const sheetBlock = sheetBlockId
+    ? (blocks?.find((b) => b.id === sheetBlockId) ?? null)
+    : null;
 
   const toolBtn = (
     label: React.ReactNode,
@@ -1248,31 +1466,62 @@ export default function MobilePostEditor({
               </button>
               {lockedOpen && (
                 <ul className="px-3 pb-2.5 space-y-1">
-                  {lockedSections.map((s) => (
-                    <li
-                      key={s.id}
-                      className="text-sm text-gray-500 flex items-center justify-between gap-2 py-1"
-                    >
-                      <span>
-                        {s.label}
-                        {s.empty && (
-                          <span className="text-xs text-gray-400"> · Empty</span>
-                        )}
-                      </span>
-                      {s.removable ? (
+                  {sections.map((s) => (
+                    <li key={s.id || s.label}>
+                      {s.block && s.removable ? (
                         <button
                           type="button"
-                          disabled={busyAction}
-                          onClick={() => void removeLockedSection(s)}
-                          className="text-sm font-medium text-red-600 disabled:opacity-50 shrink-0"
+                          onClick={() => setSheetBlockId(s.id)}
+                          className="w-full text-left text-sm text-gray-600 flex items-center justify-between gap-2 py-2 min-h-[44px]"
                         >
-                          Remove
+                          <span className="min-w-0">
+                            <span className="font-medium text-gray-700">
+                              {s.label}
+                            </span>
+                            {s.empty && (
+                              <span className="ml-2 text-xs bg-gray-200 text-gray-500 rounded-full px-2 py-0.5">
+                                Empty
+                              </span>
+                            )}
+                            {s.preview && (
+                              <span className="block text-xs text-gray-400 truncate">
+                                {s.preview}
+                              </span>
+                            )}
+                          </span>
+                          <span aria-hidden="true" className="text-gray-400 shrink-0">
+                            ›
+                          </span>
                         </button>
                       ) : (
-                        <span className="text-xs text-gray-400 shrink-0">
-                          Fill in on the computer
-                        </span>
+                        <div className="text-sm text-gray-500 flex items-center justify-between gap-2 py-2 min-h-[44px]">
+                          <span>
+                            {s.label}
+                            {s.empty && (
+                              <span className="text-xs text-gray-400"> · Empty</span>
+                            )}
+                          </span>
+                          <span className="text-xs text-gray-400 shrink-0">
+                            Fill in on the computer
+                          </span>
+                        </div>
                       )}
+                    </li>
+                  ))}
+                  {removedThisSession.map((entry) => (
+                    <li
+                      key={`putback-${entry.block.id}`}
+                      className="text-sm text-gray-500 flex items-center justify-between gap-2 py-2 min-h-[44px]"
+                    >
+                      <span>{entry.label} · removed</span>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => void putBackSection(entry)}
+                        className="text-sm font-medium text-primary disabled:opacity-50 shrink-0"
+                      >
+                        Put back
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -1628,6 +1877,30 @@ export default function MobilePostEditor({
       <MobilePostPreviewOverlay
         snapshot={previewSnapshot}
         onClose={closePreview}
+      />
+    )}
+    {sheetBlock && (
+      <BlockEditSheet
+        key={sheetBlock.id}
+        block={sheetBlock}
+        label={
+          sheetBlock.type === "body"
+            ? "Writing section"
+            : (getBlockDefinition(sheetBlock.type)?.label ?? sheetBlock.type)
+        }
+        isPublished={isPublished}
+        draftKey={`post:${postId}:block:${sheetBlock.id}`}
+        onDone={(data) => handleSheetDone(sheetBlock.id, data)}
+        onRemove={() => {
+          const id = sheetBlock.id;
+          const label =
+            sheetBlock.type === "body"
+              ? "Writing section"
+              : (getBlockDefinition(sheetBlock.type)?.label ?? sheetBlock.type);
+          setSheetBlockId(null);
+          void removeSectionById(id, label);
+        }}
+        onClose={() => setSheetBlockId(null)}
       />
     )}
     </>

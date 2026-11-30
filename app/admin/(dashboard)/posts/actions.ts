@@ -90,6 +90,7 @@ export async function updatePostAction(
     tagNames?: string[];
     instagramUrl?: string;
     youtubeUrl?: string;
+    expectedRevision?: number;
   }
 ) {
   const user = await requireAuth();
@@ -140,15 +141,31 @@ export async function updatePostAction(
     }
   }
 
-  const post = await updatePost(id, {
-    title: data.title,
-    content: data.content,
-    excerpt: data.excerpt,
-    status: data.status,
-    instagramUrl,
-    youtubeUrl,
-    publishedAt: data.status === "published" ? new Date().toISOString() : undefined,
-  });
+  let post;
+  try {
+    post = await updatePost(
+      id,
+      {
+        title: data.title,
+        content: data.content,
+        excerpt: data.excerpt,
+        status: data.status,
+        instagramUrl,
+        youtubeUrl,
+        publishedAt: data.status === "published" ? new Date().toISOString() : undefined,
+      },
+      { expectedRevision: data.expectedRevision }
+    );
+  } catch (e) {
+    if (e instanceof Error && e.message === "STALE_REVISION") {
+      return {
+        error:
+          "This post changed on another device (maybe the phone). Reload the page to see the latest version before saving — your text here is kept in this browser.",
+        conflict: true,
+      };
+    }
+    throw e;
+  }
 
   if (!post) {
     return { error: "Failed to update post" };
@@ -166,7 +183,7 @@ export async function updatePostAction(
     details: `Updated post: ${post.title}`,
   });
 
-  return { success: true };
+  return { success: true, revision: post.revision };
 }
 
 export async function getPostAction(id: number) {

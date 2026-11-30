@@ -409,11 +409,23 @@ export async function updatePost(
     youtubeUrl: string | null;
     publishedAt: string;
   }>,
-  options?: { skipRevision?: boolean }
+  options?: { skipRevision?: boolean; expectedRevision?: number }
 ) {
   const current = await db.select().from(posts).where(eq(posts.id, id)).limit(1);
-  
+
   if (current.length === 0) return null;
+
+  // Optimistic-concurrency check (blocks-editable plan, 2026-11-30):
+  // the desktop editor sends the revision it loaded; a mismatch
+  // means the phone (or another tab) saved first. Refuse rather
+  // than silently overwrite — the caller turns this into a
+  // "changed on another device" message.
+  if (
+    options?.expectedRevision !== undefined &&
+    current[0].revision !== options.expectedRevision
+  ) {
+    throw new Error("STALE_REVISION");
+  }
   
   if (!options?.skipRevision) {
     await db.insert(revisions).values({
@@ -438,9 +450,20 @@ export async function updatePost(
       // phone editor's expectedRevision check sees desktop saves.
       revision: sql`${posts.revision} + 1`,
     })
-    .where(eq(posts.id, id))
+    .where(
+      options?.expectedRevision !== undefined
+        ? and(
+            eq(posts.id, id),
+            eq(posts.revision, options.expectedRevision)
+          )
+        : eq(posts.id, id)
+    )
     .returning();
-  
+
+  if (options?.expectedRevision !== undefined && result.length === 0) {
+    throw new Error("STALE_REVISION");
+  }
+
   return result[0];
 }
 

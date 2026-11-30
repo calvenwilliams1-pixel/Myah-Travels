@@ -59,6 +59,7 @@ export default function PhotoField({
   libraryUrl,
   propertyName,
   pickerVariant = "desktop",
+  onBusyChange,
 }: {
   value: string | null;
   /** pickedAlt is set only when the photo came from the library picker. */
@@ -75,9 +76,14 @@ export default function PhotoField({
   /** Stay editors: enables "Used before for this property" in the picker. */
   propertyName?: string;
   pickerVariant?: "desktop" | "mobile";
+  /** Fires when an upload starts/stops (block sheets disable Done). */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   const [error, setError] = useState<string | null>(null);
   const [failedFile, setFailedFile] = useState<File | null>(null);
   const [thumbBroken, setThumbBroken] = useState(false);
