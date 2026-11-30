@@ -170,6 +170,16 @@ export default function BlockEditSheet({
 
   // #section sentinel: Android back closes the sheet, not the editor.
   useEffect(() => {
+    // A reload with the sheet open leaves a stale #section in the
+    // URL; strip it first so our back-pop can't land on it and be
+    // mistaken for "still in the sheet".
+    if (window.location.hash === "#section") {
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
+    }
     window.history.pushState(null, "", "#section");
     pushedRef.current = true;
     const onPop = () => {

@@ -185,6 +185,19 @@ describe("BlockEditSheet", () => {
     expect(screen.getByText(/Photos still uploading/)).toBeTruthy();
   });
 
+  it("stale #section hash from a reload does not trap the close", async () => {
+    // Simulate: app killed with the sheet open, relaunched — the URL
+    // still carries #section. Opening a new sheet and tapping Done
+    // must still close it.
+    window.history.pushState(null, "", "#section");
+    const { onDone } = renderSheet(quoteBlock());
+    fireEvent.change(screen.getByLabelText("Quote"), {
+      target: { value: "After reload" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
   it("draft baseHash matches the block hash helper", () => {
     // Guard against client/server hash drift: the draft written by
     // the sheet must carry the same hash the server computes.
