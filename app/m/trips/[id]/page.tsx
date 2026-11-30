@@ -14,6 +14,8 @@ import {
   purgeExpiredDocumentTombstones,
 } from "@/lib/mobile-api/documents";
 import DayScreen from "@/components/mobile/DayScreen";
+import LookSection from "@/components/mobile/LookSection";
+import { themePacksEnabled } from "@/lib/theme/packs";
 import StaysSection from "@/components/mobile/StaysSection";
 import PeopleSection from "@/components/mobile/PeopleSection";
 import DocumentsSection from "@/components/mobile/DocumentsSection";
@@ -124,6 +126,7 @@ export default async function MobileTripPage({
                 ["#documents", "Documents"],
               ]
             : []),
+          ...(themePacksEnabled() ? [["#look", "Look"]] : []),
         ].map(([href, label]) => (
           <a
             key={href}
@@ -171,6 +174,16 @@ export default async function MobileTripPage({
             />
           </section>
         </>
+      )}
+
+      {themePacksEnabled() && (
+        <section id="look" className="scroll-mt-28 mt-10">
+          <LookSection
+            itineraryId={itineraryId}
+            themePack={itinerary?.themePack ?? null}
+            themeArt={itinerary?.themeArt ?? null}
+          />
+        </section>
       )}
     </div>
   );

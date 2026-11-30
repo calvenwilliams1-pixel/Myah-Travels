@@ -3,6 +3,7 @@ import { AuthError, requireAuth } from "@/lib/auth";
 import { getFullItinerary, updateItinerary, softDeleteItinerary } from "@/lib/itineraries";
 import { getPortalById } from "@/lib/portal";
 import { UpdateItinerarySchema } from "@/lib/validation/itinerary";
+import { themePacksEnabled } from "@/lib/theme/packs";
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) { try {
   await requireAuth();
@@ -16,6 +17,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
   return NextResponse.json({
     itinerary,
+    themePacksEnabled: themePacksEnabled(),
     portal: portal
       ? {
           id: portal.id,

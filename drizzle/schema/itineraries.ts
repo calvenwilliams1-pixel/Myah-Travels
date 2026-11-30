@@ -11,6 +11,10 @@ export const itineraries = sqliteTable(
     title: text("title").notNull(),
     themePreset: text("theme_preset"),
     fontPairing: text("font_pairing"),
+    // Theme packs (0039): pack slug + art overrides JSON. NULL =
+    // Classic / pack defaults. Resolved at render (lib/theme/packs).
+    themePack: text("theme_pack"),
+    themeArt: text("theme_art"),
     timezone: text("timezone"),
     isArchived: integer("is_archived", { mode: "boolean" }).notNull().default(false),
     // Monotonic content version for read-tracking ("updated since

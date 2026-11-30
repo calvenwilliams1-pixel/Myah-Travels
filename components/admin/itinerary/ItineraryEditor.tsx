@@ -9,6 +9,7 @@ import ThemeSelector from "./ThemeSelector";
 import SectionEditor from "./SectionEditor";
 import TripChecksPanel from "./TripChecksPanel";
 import { FONT_PAIRINGS, resolveFontPairing } from "@/lib/theme/font-pairings";
+import LookPicker, { type LookPatch } from "@/components/theme/LookPicker";
 
 // ============================================
 // TYPES
@@ -125,6 +126,8 @@ export interface Itinerary {
   themePreset: string | null;
   fontPairing: string | null;
   timezone: string | null;
+  themePack: string | null;
+  themeArt: string | null;
   sections: Section[];
 }
 
@@ -153,11 +156,13 @@ export default function ItineraryEditor({
   });
   const [isLoading, setIsLoading] = useState(true);
   const [showAddSection, setShowAddSection] = useState(false);
+  const [themePacksOn, setThemePacksOn] = useState(false);
 
   async function fetchItinerary() {
     const res = await fetch(`/api/itineraries/${itineraryId}`);
     const data = await res.json();
     setItinerary(data.itinerary);
+    setThemePacksOn(data.themePacksEnabled === true);
     if (data.portal) {
       setPortalBounds({
         departureDate: data.portal.departureDate ?? null,
@@ -193,6 +198,15 @@ export default function ItineraryEditor({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fontPairing }),
+    });
+    fetchItinerary();
+  }
+
+  async function updateLook(patch: LookPatch) {
+    await fetch(`/api/itineraries/${itineraryId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
     });
     fetchItinerary();
   }
@@ -245,6 +259,18 @@ export default function ItineraryEditor({
           </Button>
         </div>
       </div>
+
+      {/* Look (theme pack) — hidden entirely when the kill switch
+          is off, so Classic stays the only look she can pick. */}
+      {themePacksOn && (
+        <Card>
+          <LookPicker
+            themePack={itinerary.themePack}
+            themeArt={itinerary.themeArt}
+            onSave={updateLook}
+          />
+        </Card>
+      )}
 
       {/* Theme selector */}
       <Card>

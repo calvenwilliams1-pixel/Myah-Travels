@@ -4,6 +4,13 @@ import { resolveReferenceLabel } from "@/lib/itineraries/referenceTypes";
 import { getPalette } from "@/lib/theme/palettes";
 import { palettePairings } from "@/lib/theme/pairings";
 import { fontPairingOverrideVars } from "@/lib/theme/font-pairings";
+import { resolveTheme } from "@/lib/theme/packs";
+import {
+  CoverHorizon,
+  DividerRule,
+  EmptyDayGlyph,
+  SignOff,
+} from "@/components/theme/ThemeArtDevices";
 import { computeConnectionGaps, legCrossesDate } from "@/lib/itineraries/legMath";
 import { stayKindIcon, staySleepName, staySubline } from "@/lib/itineraries/stayDisplay";
 import { tripSummaryStrip } from "@/lib/itineraries/tripSummary";
@@ -108,6 +115,10 @@ interface Itinerary {
   themePreset: string | null;
   /** Per-itinerary font pairing; null/absent = site font. */
   fontPairing?: string | null;
+  /** Theme pack slug (lib/theme/packs.ts); null/absent = Classic. */
+  themePack?: string | null;
+  /** theme_art JSON overrides; null/absent = pack defaults. */
+  themeArt?: string | null;
   sections: Section[];
 }
 
@@ -124,6 +135,7 @@ interface ItineraryViewProps {
 function resolveThemePalette(
   section: Section,
   itineraryTheme: string | null,
+  packPaletteName: string | null,
   sitePalette: { primary: string; accent: string }
 ): { primary: string; accent: string } {
   if (section.themePresetOverride) {
@@ -132,6 +144,12 @@ function resolveThemePalette(
   }
   if (itineraryTheme) {
     const p = getPalette(itineraryTheme);
+    if (p) return { primary: p.primary, accent: p.accent };
+  }
+  // Theme-pack palette sits between explicit choices and the site
+  // default in the cascade; null (Classic) changes nothing.
+  if (packPaletteName) {
+    const p = getPalette(packPaletteName);
     if (p) return { primary: p.primary, accent: p.accent };
   }
   return sitePalette;
@@ -150,9 +168,10 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
   // The band shade comes from the pairing table, so white text on it
   // always meets the 4.5:1 floor; a cover photo gets the hero rules
   // (veil + scrim) instead.
+  const theme = resolveTheme(itinerary);
   const coverTheme = itinerary.sections[0]
-    ? resolveThemePalette(itinerary.sections[0], itinerary.themePreset, sitePalette)
-    : (getPalette(itinerary.themePreset) ?? sitePalette);
+    ? resolveThemePalette(itinerary.sections[0], itinerary.themePreset, theme.packPaletteName, sitePalette)
+    : (getPalette(itinerary.themePreset) ?? getPalette(theme.packPaletteName) ?? sitePalette);
   const coverPairings = palettePairings({
     name: "cover",
     primary: coverTheme.primary,
@@ -169,7 +188,7 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
   return (
     <div
       className="itinerary-print font-sans min-h-screen bg-gray-50 print:bg-white"
-      style={fontPairingOverrideVars(itinerary.fontPairing)}
+      style={fontPairingOverrideVars(itinerary.fontPairing ?? theme.packFontPairingId)}
     >
       {mode === "admin-preview" && (
         <div className="bg-gray-900 text-white px-6 py-3 flex items-center justify-between print:hidden">
@@ -231,7 +250,12 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
               aria-hidden="true"
             />
           )}
-          <div className="relative px-6 py-10 md:px-10 md:py-12">
+          <CoverHorizon assetId={theme.coverArtId} />
+          <div
+            className={`relative z-[2] px-6 py-10 md:px-10 md:py-12 ${
+              theme.coverArtId ? "pb-28 md:pb-36 print:pb-10" : ""
+            }`}
+          >
             <h1 className="text-display font-bold text-white mb-2 print:text-gray-900">
               {itinerary.title}
             </h1>
@@ -250,9 +274,13 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
             key={section.id}
             section={section}
             itineraryTheme={itinerary.themePreset}
+            packPaletteName={theme.packPaletteName}
             sitePalette={sitePalette}
+            dividerArtId={theme.dividerArtId}
           />
         ))}
+
+        <SignOff assetId={theme.coverArtId} accent={coverTheme.accent} />
       </div>
 
       {/* Print footer */}
@@ -266,13 +294,17 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
 function SectionView({
   section,
   itineraryTheme,
+  packPaletteName,
   sitePalette,
+  dividerArtId,
 }: {
   section: Section;
   itineraryTheme: string | null;
+  packPaletteName: string | null;
   sitePalette: { primary: string; accent: string };
+  dividerArtId: string | null;
 }) {
-  const theme = resolveThemePalette(section, itineraryTheme, sitePalette);
+  const theme = resolveThemePalette(section, itineraryTheme, packPaletteName, sitePalette);
   const pairings = palettePairings({
     name: section.title,
     primary: theme.primary,
@@ -355,15 +387,26 @@ function SectionView({
       )}
 
       <div className="space-y-6">
-        {section.days.map((day) => (
-          <DayView key={day.id} day={day} stays={section.stays} />
+        {section.days.map((day, i) => (
+          <React.Fragment key={day.id}>
+            {i > 0 && dividerArtId && <DividerRule assetId={dividerArtId} />}
+            <DayView day={day} stays={section.stays} dividerArtId={dividerArtId} />
+          </React.Fragment>
         ))}
       </div>
     </section>
   );
 }
 
-function DayView({ day, stays }: { day: Day; stays: Stay[] }) {
+function DayView({
+  day,
+  stays,
+  dividerArtId,
+}: {
+  day: Day;
+  stays: Stay[];
+  dividerArtId: string | null;
+}) {
   const stayTonight = stays.find(
     (s) => s.checkInDate <= day.date && day.date < s.checkOutDate
   );
@@ -437,9 +480,14 @@ function DayView({ day, stays }: { day: Day; stays: Stay[] }) {
                 </p>
               </div>
             ) : (
-              <p className="text-sm text-gray-600 italic text-center py-4">
-                No activities scheduled
-              </p>
+              <div className="py-4 text-center">
+                {dividerArtId && (
+                  <div style={{ color: "var(--itinerary-accent-ui, var(--itinerary-accent))" }}>
+                    <EmptyDayGlyph assetId={dividerArtId} />
+                  </div>
+                )}
+                <p className="text-sm text-gray-600 italic">No activities scheduled</p>
+              </div>
             );
           }
 

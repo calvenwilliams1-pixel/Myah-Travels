@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isFontPairingId } from "@/lib/theme/font-pairings";
+import { isThemePackId, serializeThemeArt } from "@/lib/theme/packs";
 
 const SEGMENT_TYPES = ["activity", "travel", "meal", "free_day"] as const;
 
@@ -34,6 +35,25 @@ export const UpdateItinerarySchema = z.object({
     .nullable()
     .optional(),
   timezone: TimezoneSchema,
+  themePack: z
+    .string()
+    .refine((v) => isThemePackId(v), { message: "Unknown theme pack" })
+    .nullable()
+    .optional(),
+  // Stored as JSON text; validated + size-capped by serializeThemeArt.
+  themeArt: z
+    .union([z.string(), z.record(z.unknown())])
+    .transform((v) => {
+      if (typeof v !== "string") return serializeThemeArt(v);
+      try {
+        return serializeThemeArt(JSON.parse(v));
+      } catch {
+        return null;
+      }
+    })
+    .refine((v) => v !== null, { message: "Invalid theme art" })
+    .nullable()
+    .optional(),
 });
 
 export const CreateSectionSchema = z.object({

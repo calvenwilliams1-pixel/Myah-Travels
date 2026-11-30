@@ -1,0 +1,230 @@
+{
+  "japan-cover-fuji": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-cover-kyoto": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-cover-waves": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-cover-bamboo": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-divider-sakura": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-divider-torii": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-divider-lantern": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-divider-koi": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-divider-bamboo": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "japan-divider-crane": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-cover-palms": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-cover-surf": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-cover-island": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-divider-palm": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-divider-shell": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-divider-sun": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-divider-wave": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "beach-divider-starfish": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "city-cover-skyline": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "city-cover-bridge": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "city-cover-tower": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "city-divider-tower": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "city-divider-bridge": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "city-divider-dome": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "city-divider-arch": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "alpine-cover-peaks": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "alpine-cover-pines": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "alpine-cover-lodge": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "alpine-divider-pine": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "alpine-divider-peak": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "alpine-divider-snow": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "alpine-divider-cabin": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "uni-cover-waves": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "uni-cover-hills": {
+    "kind": "cover",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "uni-divider-compass": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "uni-divider-stars": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "uni-divider-leaf": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  },
+  "uni-divider-wave": {
+    "kind": "divider",
+    "source": "house-authored geometric silhouette (code-drawn, scripts/author-art.mjs)",
+    "licence": "Original work for MyCalTravels — no third-party rights",
+    "retrieved": "2026-11-29"
+  }
+}
