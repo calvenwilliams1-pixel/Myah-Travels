@@ -46,6 +46,7 @@
     "isomorphic-dompurify": "^4.2.0",
     "lodash.debounce": "^4.0.8",
     "lucia": "^3.2.0",
+    "lucide-react": "^1.84.0",
     "nanoid": "^5.0.7",
     "next": "^14.2.5",
     "nodemailer": "^10.6.1",

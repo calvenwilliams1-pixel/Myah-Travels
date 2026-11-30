@@ -14,6 +14,35 @@
 :root {
   --font-display: var(--font-display-a);
   --font-sans: var(--font-sans-a);
+
+  /*
+   * UI polish pass (2026-11-30) — neutral UI tokens for app chrome,
+   * rgb-triplet style to match the brand vars ThemeProvider sets
+   * (--color-primary-rgb etc.). Warm gray so the travel brand stays
+   * human. Used by the /m primitives in components/ui/; desktop and
+   * public inherit them passively. Contrast on canvas: text-muted
+   * 6.3:1, text-subtle 4.7:1 — never go lighter for real text.
+   */
+  --ui-canvas: 247 247 246;
+  --ui-surface: 255 255 255;
+  --ui-border: 229 229 226;
+  --ui-border-strong: 208 208 203;
+  --ui-text: 28 28 26;
+  --ui-text-muted: 92 92 87;
+  --ui-text-subtle: 112 112 106;
+}
+
+/* Motion is transform/opacity only in the polish pass; honour the
+ * OS reduced-motion setting everywhere (TWA + desktop). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @layer base {

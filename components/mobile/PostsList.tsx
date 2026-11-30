@@ -2,6 +2,19 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { PenLine } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
+import { ListGroup } from "@/components/ui/ListGroup";
+import { ListRow } from "@/components/ui/ListRow";
+import { Chip } from "@/components/ui/Chip";
+import { EmptyState } from "@/components/ui/EmptyState";
+
+/*
+ * UI polish pass (2026-11-30): grouped card rows on the tinted
+ * canvas, 56px cover thumbnails, Draft/Published status chips,
+ * chevron affordance, EmptyState primitive. Data flow, copy, aria
+ * and routes unchanged.
+ */
 
 interface PostItem {
   id: number;
@@ -47,6 +60,9 @@ function fmtDate(iso: string | null): string {
     timeZone: "America/Toronto",
   });
 }
+
+const PRIMARY_LINK_CLASSES =
+  "flex min-h-11 items-center justify-center rounded-ui bg-primary px-4 py-3 font-sans text-[15px] font-medium text-[var(--color-on-primary)] transition duration-100 hover:bg-primary-dark active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
 
 export default function PostsList() {
   const [tab, setTab] = useState<"draft" | "published">("draft");
@@ -104,21 +120,18 @@ export default function PostsList() {
 
   return (
     <div>
-      <h1 className="text-xl font-semibold mb-4">Posts</h1>
-      <Link
-        href="/m/posts/new"
-        className="block w-full rounded-lg bg-primary text-white text-center font-medium py-3 hover:opacity-90 mb-4"
-      >
+      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mb-4">Posts</h1>
+      <Link href="/m/posts/new" className={`${PRIMARY_LINK_CLASSES} w-full mb-4`}>
         + New post
       </Link>
 
-      <div className="grid grid-cols-2 bg-gray-100 rounded-lg p-1 mb-4" role="tablist" aria-label="Post status">
+      <div className="grid grid-cols-2 bg-black/[0.05] rounded-ui p-1 mb-4" role="tablist" aria-label="Post status">
         <button
           type="button"
           role="tab"
           aria-selected={tab === "draft"}
           onClick={() => setTab("draft")}
-          className={`py-2 rounded-md text-sm font-medium ${tab === "draft" ? "bg-white shadow-sm text-gray-900" : "text-gray-500"}`}
+          className={`min-h-11 py-2 rounded-ui-sm font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === "draft" ? "bg-surface shadow-card text-ui-text" : "text-ui-muted"}`}
         >
           Drafts{counts.draft > 0 ? ` (${counts.draft})` : ""}
         </button>
@@ -127,7 +140,7 @@ export default function PostsList() {
           role="tab"
           aria-selected={tab === "published"}
           onClick={() => setTab("published")}
-          className={`py-2 rounded-md text-sm font-medium ${tab === "published" ? "bg-white shadow-sm text-gray-900" : "text-gray-500"}`}
+          className={`min-h-11 py-2 rounded-ui-sm font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === "published" ? "bg-surface shadow-card text-ui-text" : "text-ui-muted"}`}
         >
           Published{counts.published > 0 ? ` (${counts.published})` : ""}
         </button>
@@ -139,12 +152,12 @@ export default function PostsList() {
           value={q}
           onChange={(e) => onSearch(e.target.value)}
           placeholder="Search posts…"
-          className="w-full border border-gray-300 rounded-lg px-3 py-2.5 mb-4 text-base"
+          className="w-full border border-ui-border-strong bg-surface rounded-ui px-3 py-2.5 mb-4 text-base font-sans text-ui-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
         />
       )}
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 mb-4 text-sm">
+        <div className="bg-danger/10 border border-danger/20 text-red-800 rounded-ui p-3 mb-4 font-sans text-sm">
           {error}{" "}
           <button type="button" className="underline font-medium" onClick={() => void load()}>
             Try again
@@ -153,65 +166,72 @@ export default function PostsList() {
       )}
 
       {loading && items.length === 0 ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <p className="font-sans text-[13px] leading-[18px] text-ui-muted">Loading…</p>
       ) : items.length === 0 && !error ? (
-        <div className="text-center py-10">
-          <p className="text-gray-600 mb-4">
-            {tab === "draft"
+        <EmptyState
+          icon={PenLine}
+          title={
+            tab === "draft"
               ? "No drafts yet. Start with a title — the words can come later."
-              : "Nothing published yet. Your finished stories will live here."}
-          </p>
-          {tab === "draft" && (
-            <Link
-              href="/m/posts/new"
-              className="inline-block rounded-lg bg-primary text-white font-medium px-6 py-3 hover:opacity-90"
-            >
-              Write your first post
-            </Link>
-          )}
-        </div>
+              : "Nothing published yet. Your finished stories will live here."
+          }
+          action={
+            tab === "draft" ? (
+              <Link href="/m/posts/new" className={PRIMARY_LINK_CLASSES}>
+                Write your first post
+              </Link>
+            ) : undefined
+          }
+        />
       ) : (
-        <div className="space-y-3">
+        <ListGroup>
           {items.map((post) => (
-            <Link
+            <ListRow
               key={post.id}
               href={`/m/posts/${post.id}`}
-              className="flex gap-3 bg-white border border-gray-200 rounded-lg p-3 shadow-sm hover:border-gray-300"
-            >
-              {post.thumb320 ? (
-                // eslint-disable-next-line @next/next/no-img-element -- pre-sized variant
-                <img
-                  src={post.thumb320}
-                  alt=""
-                  className="h-16 w-16 rounded-md object-cover border border-gray-200 shrink-0"
-                />
-              ) : (
-                <span className="h-16 w-16 rounded-md bg-gray-100 border border-gray-200 shrink-0 flex items-center justify-center text-gray-400" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-6 h-6">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z" />
-                  </svg>
-                </span>
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-gray-900 truncate">
-                  {post.title || "Untitled post"}
-                </span>
-                <span className="block text-xs text-gray-500 mt-1">
+              chevron
+              leading={
+                post.thumb320 ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- pre-sized variant
+                  <img
+                    src={post.thumb320}
+                    alt=""
+                    className="h-14 w-14 rounded-ui object-cover border border-ui-border shrink-0"
+                  />
+                ) : (
+                  <span
+                    className="h-14 w-14 rounded-ui bg-black/[0.04] border border-ui-border shrink-0 flex items-center justify-center text-ui-subtle"
+                    aria-hidden="true"
+                  >
+                    <Icon icon={PenLine} size={20} />
+                  </span>
+                )
+              }
+              title={post.title || "Untitled post"}
+              subtitle={
+                <>
                   {post.status === "published"
                     ? `Published ${fmtDate(post.publishedAt)}`
                     : post.status === "scheduled"
                       ? `Scheduled for ${fmtDate(post.scheduledAt)}`
                       : `Edited ${fmtAgo(post.updatedAt)}`}
-                </span>
-                {post.status === "scheduled" && (
-                  <span className="inline-block mt-1.5 text-[11px] font-medium bg-amber-100 text-amber-800 rounded-full px-2 py-0.5">
-                    Scheduled — manage on desktop
-                  </span>
-                )}
-              </span>
-            </Link>
+                  {post.status === "scheduled" && (
+                    <span className="mt-1.5 block">
+                      <Chip tone="warning">Scheduled — manage on desktop</Chip>
+                    </span>
+                  )}
+                </>
+              }
+              trailing={
+                post.status === "published" ? (
+                  <Chip tone="success">Published</Chip>
+                ) : post.status === "scheduled" ? undefined : (
+                  <Chip tone="neutral">Draft</Chip>
+                )
+              }
+            />
           ))}
-        </div>
+        </ListGroup>
       )}
 
       {nextCursor && (
@@ -219,7 +239,7 @@ export default function PostsList() {
           type="button"
           disabled={loading}
           onClick={() => void load({ append: true, cursor: nextCursor })}
-          className="w-full mt-4 py-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 disabled:opacity-50"
+          className="w-full mt-4 min-h-11 py-3 rounded-ui border border-ui-border-strong bg-surface font-sans text-sm font-medium text-ui-text transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
         >
           {loading ? "Loading…" : "Show more"}
         </button>

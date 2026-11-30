@@ -77,3 +77,73 @@ export function hexToRgb(hex: string): string {
   const b = parseInt(clean.slice(4, 6), 16);
   return `${r} ${g} ${b}`;
 }
+
+/*
+ * UI polish pass (2026-11-30) — contrast guard for the owner-chosen
+ * brand colour. Her primary could be a pale pastel that fails as
+ * white-on-primary button text or as small text on white, so
+ * ThemeProvider derives two safe companions:
+ *   --color-on-primary   text colour that reads ON a primary fill
+ *   --color-primary-text primary darkened until it reads on white
+ */
+
+function parseHexChannels(hex: string): [number, number, number] | null {
+  const clean = hex.replace(/^#/, "");
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  if (clean.length === 6) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+/** WCAG relative luminance of a hex colour (0 = black, 1 = white). */
+export function relativeLuminance(hex: string): number {
+  const channels = parseHexChannels(hex);
+  if (!channels) return 0;
+  const [r, g, b] = channels.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio between two hex colours (1–21). */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Text colour that reads on a fill of `hex`: white or near-black. */
+export function onColorFor(hex: string): string {
+  return contrastRatio(hex, "#ffffff") >= contrastRatio(hex, "#18181b")
+    ? "#ffffff"
+    : "#18181b";
+}
+
+/**
+ * `hex` darkened in small steps until it reaches `target` contrast
+ * against white (for using the brand colour as text on white).
+ * Falls back to near-black if even heavy darkening can't get there
+ * (e.g. pure yellow) — unreadable text is never shipped.
+ */
+export function darkenForTextOnWhite(hex: string, target = 4.5): string {
+  if (!parseHexChannels(hex)) return "#18181b";
+  let current = hex;
+  for (let i = 0; i < 24; i++) {
+    if (contrastRatio(current, "#ffffff") >= target) return current;
+    current = darkenHex(current, 0.92);
+  }
+  return contrastRatio(current, "#ffffff") >= target ? current : "#18181b";
+}

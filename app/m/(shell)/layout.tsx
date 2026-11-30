@@ -6,6 +6,9 @@ import InstallButton from "@/components/mobile/InstallButton";
  * Phone companion chrome: sticky header, centred column, bottom tab
  * bar. Everything under /m renders inside this except the bare
  * portal client preview (preview plan Slice 3).
+ *
+ * UI polish pass (2026-11-30): tinted canvas + white header on the
+ * --ui-* tokens. Layout, copy and structure unchanged.
  */
 export default function MobileShellLayout({
   children,
@@ -13,10 +16,10 @@ export default function MobileShellLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <header className="sticky top-0 z-40 bg-white border-b border-gray-200">
+    <div className="min-h-screen bg-canvas flex flex-col">
+      <header className="sticky top-0 z-40 bg-surface border-b border-ui-border">
         <div className="max-w-2xl mx-auto px-3 h-14 flex items-center justify-between">
-          <span className="font-semibold text-gray-900">MyCalTravels</span>
+          <span className="font-sans font-semibold text-ui-text">MyCalTravels</span>
           <InstallButton />
         </div>
       </header>

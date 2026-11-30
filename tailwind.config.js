@@ -22,9 +22,28 @@ module.exports = {
         h3: ["1.375rem", { lineHeight: "1.35" }],
       },
       boxShadow: {
-        card: "0 1px 3px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.05)",
+        // UI polish pass (2026-11-30): card softened to a 1px key
+        // shadow + hairline ring; raise/sheet added for sticky bars
+        // and bottom sheets. Desktop/public inherit card passively.
+        card: "0 1px 2px rgb(0 0 0 / 0.05), 0 0 0 1px rgb(0 0 0 / 0.02)",
+        raise: "0 4px 16px rgb(0 0 0 / 0.10)",
+        sheet: "0 -8px 32px rgb(0 0 0 / 0.16)",
+      },
+      borderRadius: {
+        // UI polish pass radius scale. Chips stay rounded-full.
+        "ui-sm": "8px",
+        ui: "12px",
+        "ui-lg": "16px",
       },
       colors: {
+        // UI polish pass neutral tokens (globals.css --ui-* vars).
+        canvas: "rgb(var(--ui-canvas) / <alpha-value>)",
+        surface: "rgb(var(--ui-surface) / <alpha-value>)",
+        "ui-border": "rgb(var(--ui-border) / <alpha-value>)",
+        "ui-border-strong": "rgb(var(--ui-border-strong) / <alpha-value>)",
+        "ui-text": "rgb(var(--ui-text) / <alpha-value>)",
+        "ui-muted": "rgb(var(--ui-text-muted) / <alpha-value>)",
+        "ui-subtle": "rgb(var(--ui-text-subtle) / <alpha-value>)",
         primary: "rgb(var(--color-primary-rgb) / <alpha-value>)",
         "primary-dark": "rgb(var(--color-primary-dark-rgb) / <alpha-value>)",
         secondary: "rgb(var(--color-secondary-rgb) / <alpha-value>)",

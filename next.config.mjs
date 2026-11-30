@@ -28,6 +28,9 @@ const nextConfig = {
     ];
   },
   experimental: {
+    // UI polish pass (2026-11-30): pin lucide-react tree-shaking so
+    // named icon imports stay cheap on the /m routes.
+    optimizePackageImports: ["lucide-react"],
     // /api/m mutations don't invalidate the client Router Cache, so
     // dynamic pages (previews above all) must never be served stale
     // from it. Reproduced 2026-11-30: edit → preview → back → edit →

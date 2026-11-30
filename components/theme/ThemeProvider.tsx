@@ -1,6 +1,6 @@
 import React from "react";
 import { getAllSettings } from "@/lib/settings";
-import { clampOpacity, sanitizeBackgroundImage, hexToRgba, darkenHex, hexToRgb } from "@/lib/theme";
+import { clampOpacity, sanitizeBackgroundImage, hexToRgba, darkenHex, hexToRgb, onColorFor, darkenForTextOnWhite } from "@/lib/theme";
 import { fontPairingVars } from "@/lib/theme/font-pairings";
 
 interface ThemeProviderProps {
@@ -26,6 +26,13 @@ export default async function ThemeProvider({ children }: ThemeProviderProps) {
   const accentDarkRgb = hexToRgb(accentColorDark);
   const backgroundColor = "#ffffff";
 
+  // Contrast guard (UI polish pass): the owner's primary may be a
+  // light pastel. --color-on-primary is the text colour that reads
+  // on a primary fill; --color-primary-text is the primary darkened
+  // until it reads as text on white. Her exact hue is kept for fills.
+  const onPrimary = onColorFor(primaryColor);
+  const primaryText = darkenForTextOnWhite(primaryColor);
+
   // Background is fixed white - no overlay needed
 
   const style: React.CSSProperties & Record<string, string> = {
@@ -41,6 +48,9 @@ export default async function ThemeProvider({ children }: ThemeProviderProps) {
     ["--color-accent-dark" as string]: accentColorDark,
     ["--color-accent-rgb" as string]: accentRgb,
     ["--color-accent-dark-rgb" as string]: accentDarkRgb,
+    ["--color-on-primary" as string]: onPrimary,
+    ["--color-primary-text" as string]: primaryText,
+    ["--color-primary-text-rgb" as string]: hexToRgb(primaryText),
     ["--color-background" as string]: backgroundColor,
     // The owner's font pairing (Settings → Font Style). Falls back
     // to Classic when unset or invalid; globals.css carries the
