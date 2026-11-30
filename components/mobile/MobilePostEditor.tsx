@@ -1940,7 +1940,7 @@ export default function MobilePostEditor({
     </div>
     {removedToast && (
       <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
-        <div className="flex items-center gap-3 rounded-full bg-ui-text text-white text-sm px-4 py-2.5 shadow-lg">
+        <div className="flex items-center gap-3 rounded-full bg-ui-text text-white text-sm px-4 py-2.5 shadow-raise">
           <span>{removedToast.label} removed</span>
           <button
             type="button"

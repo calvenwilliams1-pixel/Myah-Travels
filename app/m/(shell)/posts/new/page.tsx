@@ -92,7 +92,7 @@ export default function NewPostPage() {
         placeholder="e.g. Three days in Lisbon"
         autoFocus
         maxLength={200}
-        className="w-full border border-ui-border-strong rounded-ui px-3 py-3 text-lg mb-4"
+        className="w-full border border-ui-border-strong rounded-ui px-3 py-3 font-sans text-lg text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-4"
       />
       {error && <p className="text-danger text-sm mb-4">{error}</p>}
 
@@ -112,7 +112,7 @@ export default function NewPostPage() {
 
       {templates && templates.length > 0 && (
         <div className="mt-8">
-          <h2 className="text-base font-semibold mb-1">Or start from a template</h2>
+          <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-1">Or start from a template</h2>
           <p className="text-sm text-ui-muted mb-3">
             The post starts with the template&apos;s layout already in place.
           </p>
@@ -141,7 +141,7 @@ export default function NewPostPage() {
               ) : (
                 <div
                   key={t.id}
-                  className="block w-full bg-canvas border border-ui-border rounded-xl p-3 opacity-70"
+                  className="block w-full bg-canvas border border-ui-border rounded-ui-lg p-3 opacity-70"
                 >
                   <span className="block font-medium text-ui-text">{t.name}</span>
                   {t.description && (

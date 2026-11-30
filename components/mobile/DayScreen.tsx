@@ -396,7 +396,7 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
       )}
 
       {toast && (
-        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-ui bg-ui-text text-white px-4 py-3 shadow-lg">
+        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-ui bg-ui-text text-white px-4 py-3 shadow-raise">
           <span className="text-sm">{toast.label}</span>
           <button
             type="button"
