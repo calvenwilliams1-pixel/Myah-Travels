@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { getTripsOverview } from "@/lib/tracking";
+import NewTripButton from "@/components/mobile/NewTripButton";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export default async function MobileTripsPage() {
   return (
     <div>
       <h1 className="text-xl font-semibold mb-4">Trips</h1>
+      <NewTripButton />
       {trips.length === 0 ? (
         <p className="text-sm text-gray-500">No itineraries yet.</p>
       ) : (
