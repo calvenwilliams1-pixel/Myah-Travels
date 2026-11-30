@@ -1,0 +1,423 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import type { MobileNotice } from "@/lib/mobile-api/notices";
+
+/**
+ * Notices manager (phone). A notice is a short plain-text
+ * announcement at the top of the client wall. Emailing travellers
+ * is opt-in per post and OFF by default — the toggle says exactly
+ * how many people would get it. Edits never re-email.
+ */
+
+function fmtDate(iso: string): string {
+  const normalized = iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-CA", {
+    month: "short",
+    day: "numeric",
+    timeZone: "America/Toronto",
+  });
+}
+
+interface SheetState {
+  mode: "create" | "edit";
+  noticeId?: number;
+  title: string;
+  content: string;
+  isPinned: boolean;
+  emailTravellers: boolean;
+  /** One key per form session — retries replay instead of duplicating. */
+  idempotencyKey: string;
+}
+
+export default function NoticesManager({
+  portalId,
+  initialNotices,
+  memberCount,
+}: {
+  portalId: number;
+  initialNotices: MobileNotice[];
+  memberCount: number;
+}) {
+  const [notices, setNotices] = useState<MobileNotice[]>(initialNotices);
+  const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [toast, setToast] = useState<{ noticeId: number; label: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Back button closes the sheet (same pattern as the wall picker).
+  useEffect(() => {
+    if (!sheet) return;
+    const onPop = () => setSheet(null);
+    window.history.pushState({ noticeSheet: true }, "");
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [sheet]);
+
+  function closeSheet() {
+    if (window.history.state?.noticeSheet) window.history.back();
+    else setSheet(null);
+  }
+
+  async function refetch() {
+    try {
+      const res = await fetch(`/api/m/portals/${portalId}/notices`);
+      const data = await res.json().catch(() => null);
+      if (res.ok && Array.isArray(data?.notices)) setNotices(data.notices);
+    } catch {
+      // ignore
+    }
+  }
+
+  function openCreate() {
+    setError(null);
+    setSheet({
+      mode: "create",
+      title: "",
+      content: "",
+      isPinned: false,
+      emailTravellers: false,
+      idempotencyKey: crypto.randomUUID(),
+    });
+  }
+
+  function openEdit(notice: MobileNotice) {
+    setError(null);
+    setSheet({
+      mode: "edit",
+      noticeId: notice.id,
+      title: notice.title,
+      content: notice.content,
+      isPinned: notice.isPinned,
+      emailTravellers: false,
+      idempotencyKey: crypto.randomUUID(),
+    });
+  }
+
+  async function save() {
+    if (!sheet) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const isCreate = sheet.mode === "create";
+      const url = isCreate
+        ? `/api/m/portals/${portalId}/notices`
+        : `/api/m/portals/${portalId}/notices/${sheet.noticeId}`;
+      const body = isCreate
+        ? {
+            title: sheet.title,
+            content: sheet.content,
+            isPinned: sheet.isPinned,
+            emailTravellers: sheet.emailTravellers,
+          }
+        : { title: sheet.title, content: sheet.content, isPinned: sheet.isPinned };
+      const res = await fetch(url, {
+        method: isCreate ? "POST" : "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": sheet.idempotencyKey,
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        closeSheet();
+        void refetch();
+      } else {
+        setError(data?.error?.message ?? "Couldn't save. Try again.");
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function togglePin(notice: MobileNotice) {
+    const next = !notice.isPinned;
+    setNotices((prev) =>
+      prev
+        .map((n) => (n.id === notice.id ? { ...n, isPinned: next } : n))
+        .sort((a, b) =>
+          a.isPinned === b.isPinned
+            ? b.createdAt.localeCompare(a.createdAt)
+            : a.isPinned
+              ? -1
+              : 1
+        )
+    );
+    try {
+      const res = await fetch(`/api/m/portals/${portalId}/notices/${notice.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({ isPinned: next }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setError(data?.error?.message ?? "Couldn't save. Try again.");
+        void refetch();
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+      void refetch();
+    }
+  }
+
+  async function remove(notice: MobileNotice) {
+    setNotices((prev) => prev.filter((n) => n.id !== notice.id));
+    try {
+      const res = await fetch(`/api/m/portals/${portalId}/notices/${notice.id}`, {
+        method: "DELETE",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
+      if (res.ok) {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        setToast({ noticeId: notice.id, label: notice.title });
+        toastTimer.current = setTimeout(() => setToast(null), 8000);
+      } else {
+        const data = await res.json().catch(() => null);
+        setError(data?.error?.message ?? "Couldn't delete it. Try again.");
+        void refetch();
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+      void refetch();
+    }
+  }
+
+  async function bringBack(noticeId: number) {
+    setToast(null);
+    try {
+      const res = await fetch(`/api/m/portals/${portalId}/notices/${noticeId}/restore`, {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
+      if (res.ok) void refetch();
+      else setError("That notice can no longer be brought back.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    }
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={openCreate}
+        className="w-full rounded-lg bg-primary text-white font-medium py-3 mb-4"
+      >
+        + New notice
+      </button>
+
+      {error && (
+        <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+          {error}
+        </p>
+      )}
+
+      {notices.length === 0 && (
+        <p className="text-sm text-gray-500 py-6 text-center">
+          No notices yet. Notices show at the top of the client wall — good for
+          meeting times, changes, and reminders.
+        </p>
+      )}
+
+      {notices.map((notice) => (
+        <div
+          key={notice.id}
+          className={`rounded-xl bg-white border p-3 mb-2 ${
+            notice.isPinned ? "border-primary/40 border-l-4 border-l-primary" : "border-gray-200"
+          }`}
+        >
+          <div className="flex items-baseline gap-2">
+            {notice.isPinned && (
+              <span className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Pinned
+              </span>
+            )}
+            <p className="flex-1 min-w-0 text-sm font-medium text-gray-900 truncate">
+              {notice.title}
+            </p>
+            <span className="text-xs text-gray-500 shrink-0">{fmtDate(notice.createdAt)}</span>
+          </div>
+          <p className="mt-1 text-sm text-gray-600 line-clamp-2 whitespace-pre-wrap">
+            {notice.content}
+          </p>
+          <div className="flex items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={() => openEdit(notice)}
+              className="flex-1 rounded-lg border border-gray-300 text-sm font-medium py-2"
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => void togglePin(notice)}
+              className="flex-1 rounded-lg border border-gray-300 text-sm font-medium py-2"
+            >
+              {notice.isPinned ? "Unpin" : "Pin to top"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void remove(notice)}
+              className="rounded-lg border border-red-200 text-red-600 text-sm font-medium px-3 py-2"
+              aria-label="Delete notice"
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {/* Create / edit sheet */}
+      {sheet && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-white p-4 pb-6 shadow-xl">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-gray-900">
+                {sheet.mode === "create" ? "New notice" : "Edit notice"}
+              </h2>
+              <button
+                type="button"
+                onClick={closeSheet}
+                className="text-gray-500 text-xl leading-none px-2"
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            {error && (
+              <p className="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-3 py-2 mb-3">
+                {error}
+              </p>
+            )}
+
+            <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="notice-title">
+              Title
+            </label>
+            <input
+              id="notice-title"
+              type="text"
+              value={sheet.title}
+              onChange={(e) => setSheet({ ...sheet, title: e.target.value })}
+              placeholder="e.g. Airport meeting point changed"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+            />
+
+            <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="notice-content">
+              Notice
+            </label>
+            <textarea
+              id="notice-content"
+              value={sheet.content}
+              onChange={(e) => setSheet({ ...sheet, content: e.target.value })}
+              placeholder="Write it the way you'd say it…"
+              rows={5}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 mb-3"
+            />
+
+            <button
+              type="button"
+              onClick={() => setSheet({ ...sheet, isPinned: !sheet.isPinned })}
+              aria-pressed={sheet.isPinned}
+              className="flex w-full items-center justify-between rounded-lg border border-gray-300 px-3 py-3 mb-3"
+            >
+              <span className="text-left">
+                <span className="block text-sm font-medium text-gray-900">Pin to top</span>
+                <span className="block text-xs text-gray-500">
+                  Pinned notices stay first and always show in full.
+                </span>
+              </span>
+              <span
+                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                  sheet.isPinned ? "bg-primary" : "bg-gray-300"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                    sheet.isPinned ? "left-[22px]" : "left-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+
+            {sheet.mode === "create" && memberCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setSheet({ ...sheet, emailTravellers: !sheet.emailTravellers })
+                }
+                aria-pressed={sheet.emailTravellers}
+                className="flex w-full items-center justify-between rounded-lg border border-gray-300 px-3 py-3 mb-3"
+              >
+                <span className="text-left">
+                  <span className="block text-sm font-medium text-gray-900">
+                    Email travellers
+                  </span>
+                  <span className="block text-xs text-gray-500">
+                    This will email {memberCount}{" "}
+                    {memberCount === 1 ? "traveller" : "travellers"}.
+                  </span>
+                </span>
+                <span
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                    sheet.emailTravellers ? "bg-primary" : "bg-gray-300"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                      sheet.emailTravellers ? "left-[22px]" : "left-0.5"
+                    }`}
+                  />
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={busy || !sheet.title.trim() || !sheet.content.trim()}
+              onClick={() => void save()}
+              className="w-full rounded-lg bg-primary text-white font-medium py-3 disabled:opacity-50"
+            >
+              {busy
+                ? "Saving…"
+                : sheet.mode === "edit"
+                  ? "Save changes"
+                  : sheet.emailTravellers
+                    ? "Post and email"
+                    : "Post notice"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Undo toast */}
+      {toast && (
+        <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
+          <div className="rounded-xl bg-gray-900 text-white px-4 py-3 flex items-center justify-between shadow-xl">
+            <span className="text-sm truncate">Deleted “{toast.label}”</span>
+            <button
+              type="button"
+              onClick={() => void bringBack(toast.noticeId)}
+              className="text-sm font-semibold text-white underline px-2 shrink-0"
+            >
+              Undo
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

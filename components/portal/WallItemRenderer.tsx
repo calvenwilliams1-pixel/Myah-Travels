@@ -2,6 +2,8 @@ import React from "react";
 import DOMPurify from "isomorphic-dompurify";
 import { PURIFY_CONFIG } from "@/lib/editor/extensions";
 import DocumentViewer from "./DocumentViewer";
+import ExpandableText from "./ExpandableText";
+import { resolveDisplayMode } from "@/lib/portal-items/display-mode";
 
 interface WallItemProps {
   item: {
@@ -13,6 +15,7 @@ interface WallItemProps {
     resolvedCategory: string | null;
     resolvedFilePath: string | null;
     resolvedTextContent: string | null;
+    displayMode?: string | null;
     portalSlug?: string;
     itineraryId?: number | null;
   };
@@ -43,6 +46,26 @@ function getIcon(category: string | null, type: string): string {
   return TYPE_ICONS[type] || "📌";
 }
 
+/**
+ * Sanitized rich text vs pre-wrap plain text — one node, shared by
+ * the full rendering and the card-mode clamp.
+ */
+function renderTextContent(textContent: string) {
+  if (/<\/?(p|h[1-6]|ul|ol|li|strong|em|b|i|a|br|blockquote|div|span)\b/i.test(textContent)) {
+    // Written in the rich text editor: render the formatting,
+    // sanitized with the same rules as every other renderer.
+    return (
+      <div
+        className="prose prose-sm max-w-none mt-2 text-gray-800"
+        dangerouslySetInnerHTML={{
+          __html: DOMPurify.sanitize(textContent, PURIFY_CONFIG),
+        }}
+      />
+    );
+  }
+  return <p className="text-sm text-gray-800 mt-2 whitespace-pre-wrap">{textContent}</p>;
+}
+
 export default function WallItemRenderer({
   item,
   mode = "client",
@@ -53,16 +76,24 @@ export default function WallItemRenderer({
   // Read-tracking beacons fire for real clients only, never while
   // Myah previews the wall as admin.
   const trackItemId = mode === "client" ? item.id : undefined;
+  const displayMode = resolveDisplayMode({
+    sourceType: item.sourceType,
+    type: resolvedType,
+    displayMode: item.displayMode,
+  });
 
   if (resolvedType === "pdf") {
     // "pdf" is the uploaded-document type generally: PDFs and plain
     // text read right here in the portal; Office files (Word, Excel)
     // can't render in a browser, so those stay download-to-open.
+    // Always a card; embeddable files open from a tap anywhere on
+    // the card (stretched-button pattern — the viewer trigger
+    // overlays the card, Download sits above it).
     const ext = (resolvedFilePath ?? "").split(".").pop()?.toLowerCase() ?? "";
     const embeddable = ext === "pdf" || ext === "txt";
     const fileUrl = resolvedFilePath ? `/api/uploads/${resolvedFilePath}` : null;
     return (
-      <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+      <div className="relative bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
         <div className="text-4xl mb-3">{icon}</div>
         <h3 className="font-semibold">{resolvedTitle}</h3>
         {resolvedDescription && (
@@ -76,16 +107,31 @@ export default function WallItemRenderer({
         {fileUrl && (
           <div className="flex items-center gap-4">
             {embeddable && (
-              <DocumentViewer title={resolvedTitle} url={fileUrl} kind="embed" triggerLabel="View" trackItemId={trackItemId} />
+              <span className="inline-block mt-3 text-sm font-medium text-primary" aria-hidden="true">
+                View
+              </span>
             )}
             <a
               href={fileUrl}
               download
-              className="inline-block mt-3 text-sm text-primary hover:underline"
+              className="relative z-20 inline-block mt-3 text-sm text-primary hover:underline"
             >
               Download
             </a>
           </div>
+        )}
+        {fileUrl && embeddable && (
+          <DocumentViewer
+            title={resolvedTitle}
+            url={fileUrl}
+            kind="embed"
+            triggerVariant="block"
+            triggerClassName="absolute inset-0 z-10 print:hidden"
+            triggerAriaLabel={`Open ${resolvedTitle}`}
+            trackItemId={trackItemId}
+          >
+            <span className="sr-only">Open {resolvedTitle}</span>
+          </DocumentViewer>
         )}
       </div>
     );
@@ -93,14 +139,67 @@ export default function WallItemRenderer({
 
   if (resolvedType === "image") {
     const fileUrl = resolvedFilePath ? `/api/uploads/${resolvedFilePath}` : null;
+    // Card mode: compact thumbnail row; the whole row opens the viewer.
+    if (displayMode === "card" && fileUrl) {
+      return (
+        <div className="bg-white border border-gray-200 rounded-lg shadow-sm">
+          <DocumentViewer
+            title={resolvedTitle}
+            url={fileUrl}
+            kind="image"
+            triggerVariant="block"
+            triggerClassName="flex w-full items-center gap-3 p-3 text-left"
+            triggerAriaLabel={`Enlarge ${resolvedTitle}`}
+            trackItemId={trackItemId}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={fileUrl}
+              alt=""
+              loading="lazy"
+              className="h-16 w-16 shrink-0 rounded-md object-cover"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-gray-900">{resolvedTitle}</span>
+              {resolvedDescription && (
+                <span className="mt-0.5 block text-sm text-gray-600 line-clamp-2">
+                  {resolvedDescription}
+                </span>
+              )}
+              <span className="mt-1 block text-sm font-medium text-primary">Tap to enlarge</span>
+            </span>
+          </DocumentViewer>
+        </div>
+      );
+    }
+    // Full mode: the photo itself; the whole image is tappable to
+    // blow up (the Enlarge link below opens the same viewer).
     return (
       <div className="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
         {fileUrl && (
-          <img
-            src={fileUrl}
-            alt={resolvedTitle}
-            className="w-full h-auto"
-          />
+          <DocumentViewer
+            title={resolvedTitle}
+            url={fileUrl}
+            kind="image"
+            triggerVariant="block"
+            triggerClassName="relative block w-full"
+            triggerAriaLabel={`Enlarge ${resolvedTitle}`}
+            trackItemId={trackItemId}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={fileUrl}
+              alt={resolvedTitle}
+              loading="lazy"
+              className="w-full h-auto"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2 py-0.5 text-xs font-medium text-white print:hidden"
+            >
+              ⤢ Enlarge
+            </span>
+          </DocumentViewer>
         )}
         <div className="p-4">
           <h3 className="font-semibold">
@@ -150,7 +249,21 @@ export default function WallItemRenderer({
     );
   }
 
-  // Text type
+  // Text, card mode: 3-line clamp, tap to expand inline.
+  if (displayMode === "card" && resolvedTextContent) {
+    return (
+      <ExpandableText
+        title={resolvedTitle}
+        icon={icon}
+        description={resolvedDescription}
+        trackItemId={trackItemId}
+      >
+        {renderTextContent(resolvedTextContent)}
+      </ExpandableText>
+    );
+  }
+
+  // Text type, full mode: as before 0043.
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
       <h3 className="font-semibold">
@@ -160,19 +273,7 @@ export default function WallItemRenderer({
       {resolvedDescription && (
         <p className="text-sm text-gray-600 mt-1">{resolvedDescription}</p>
       )}
-      {resolvedTextContent &&
-        (/<\/?(p|h[1-6]|ul|ol|li|strong|em|b|i|a|br|blockquote|div|span)\b/i.test(resolvedTextContent) ? (
-          // Written in the rich text editor: render the formatting,
-          // sanitized with the same rules as every other renderer.
-          <div
-            className="prose prose-sm max-w-none mt-2 text-gray-800"
-            dangerouslySetInnerHTML={{
-              __html: DOMPurify.sanitize(resolvedTextContent, PURIFY_CONFIG),
-            }}
-          />
-        ) : (
-          <p className="text-sm text-gray-800 mt-2 whitespace-pre-wrap">{resolvedTextContent}</p>
-        ))}
+      {resolvedTextContent && renderTextContent(resolvedTextContent)}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPortalById } from "@/lib/portal";
 import { listItemsForMobile } from "@/lib/mobile-api/portals";
+import { listNoticesForMobile } from "@/lib/mobile-api/notices";
 import WallScreen from "@/components/mobile/WallScreen";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export default async function MobileWallPage({
   if (!portal || portal.deletedAt) notFound();
 
   const { items, library } = await listItemsForMobile(portal.id);
+  const { notices } = await listNoticesForMobile(portal.id);
 
   return (
     <div>
@@ -29,7 +31,12 @@ export default async function MobileWallPage({
       <p className="text-sm text-gray-500 mb-4">
         What clients see on this trip&apos;s wall.
       </p>
-      <WallScreen portalId={portal.id} initialItems={items} initialLibrary={library} />
+      <WallScreen
+        portalId={portal.id}
+        initialItems={items}
+        initialLibrary={library}
+        initialNoticeCount={notices.length}
+      />
     </div>
   );
 }

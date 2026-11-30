@@ -729,12 +729,22 @@ export async function sendMagicLinkEmails(
 export async function getPortalNotices(portalId: number) {
   return db.select().from(portalNotices)
     .where(and(eq(portalNotices.portalId, portalId), isNull(portalNotices.deletedAt)))
-    .orderBy(desc(portalNotices.createdAt));
+    .orderBy(desc(portalNotices.isPinned), desc(portalNotices.createdAt), desc(portalNotices.id));
 }
 
+/**
+ * Post a notice to a portal's wall. Emailing travellers is OPT-IN:
+ * by default the notice only appears on the wall. When
+ * `emailTravellers` is set, every active member gets the notice by
+ * email (queued with a per-notice dedupe key, so a retried post can
+ * never double-email). A global announcement is an explicit blast
+ * and always emails. The notice row is inserted first; a queueing
+ * failure never fails the post — it is reported via `emailsQueued`.
+ */
 export async function createPortalNotice(
   portalId: number,
-  data: { title: string; content: string; isPinned?: boolean; isGlobalAnnouncement?: boolean }
+  data: { title: string; content: string; isPinned?: boolean; isGlobalAnnouncement?: boolean },
+  options?: { emailTravellers?: boolean }
 ) {
   const notice = await db.insert(portalNotices).values({
     portalId,
@@ -743,36 +753,57 @@ export async function createPortalNotice(
     isPinned: data.isPinned ?? false,
     isGlobalAnnouncement: data.isGlobalAnnouncement ?? false,
   }).returning();
+  const noticeRow = notice[0];
 
-  const portal = await getPortalById(portalId);
-  const members = await getPortalMembers(portalId);
+  let emailsQueued = 0;
+  try {
+    const identity = await loadEmailIdentity();
+    if (data.isGlobalAnnouncement) {
+      const allMembers = await db.select().from(portalMembers).where(isNull(portalMembers.deletedAt));
+      const seenEmails = new Set<string>();
+      const emails = [];
+      for (const member of allMembers) {
+        if (member.optOutGlobalAnnouncement) continue;
+        const normalizedEmail = member.email.toLowerCase();
+        if (seenEmails.has(normalizedEmail)) continue;
+        seenEmails.add(normalizedEmail);
 
-  const identity = await loadEmailIdentity();
-  if (data.isGlobalAnnouncement) {
-    const allMembers = await db.select().from(portalMembers).where(isNull(portalMembers.deletedAt));
-    const seenEmails = new Set<string>();
-    const emails = [];
-    for (const member of allMembers) {
-      if (member.optOutGlobalAnnouncement) continue;
-      const normalizedEmail = member.email.toLowerCase();
-      if (seenEmails.has(normalizedEmail)) continue;
-      seenEmails.add(normalizedEmail);
-
-      const email = globalAnnouncementEmail(member.name, data.title, data.content, identity.siteName);
-      emails.push({ toEmail: member.email, subject: email.subject, body: email.html });
+        const email = globalAnnouncementEmail(member.name, data.title, data.content, identity.siteName);
+        emails.push({
+          toEmail: member.email,
+          subject: email.subject,
+          body: email.html,
+          dedupeKey: `global-notice:${noticeRow.id}:${normalizedEmail}`,
+        });
+      }
+      emailsQueued = (await queueBulkEmails(emails)).length;
+    } else if (options?.emailTravellers) {
+      const portal = await getPortalById(portalId);
+      if (portal) {
+        const members = await getPortalMembers(portalId);
+        const emails = [];
+        for (const member of members) {
+          // Banned/paused members can't open the portal — don't mail
+          // them the notice content either.
+          if (member.status !== "active") continue;
+          const portalUrl = `${process.env.SITE_URL || "http://localhost:3000"}/portal/${portal.slug}`;
+          const email = portalNoticeEmail(member.name, portal.name, data.title, data.content, portalUrl, identity.siteName);
+          emails.push({
+            toEmail: member.email,
+            subject: email.subject,
+            body: email.html,
+            dedupeKey: `portal-notice:${noticeRow.id}:member:${member.id}`,
+          });
+        }
+        emailsQueued = (await queueBulkEmails(emails)).length;
+      }
     }
-    await queueBulkEmails(emails);
-  } else if (portal) {
-    const emails = [];
-    for (const member of members) {
-      const portalUrl = `${process.env.SITE_URL || "http://localhost:3000"}/portal/${portal.slug}`;
-      const email = portalNoticeEmail(member.name, portal.name, data.title, data.content, portalUrl, identity.siteName);
-      emails.push({ toEmail: member.email, subject: email.subject, body: email.html });
-    }
-    await queueBulkEmails(emails);
+  } catch (error) {
+    // The notice is posted either way; email is best-effort.
+    console.error("Failed to queue notice emails:", error);
   }
 
-  return notice[0];
+  return { notice: noticeRow, emailsQueued };
 }
 
 // ============================================

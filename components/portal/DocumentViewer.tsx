@@ -10,6 +10,15 @@ interface DocumentViewerProps {
   kind: "embed" | "image";
   triggerLabel?: string;
   /**
+   * "link" (default) renders the small text trigger. "block" renders
+   * `children` inside a full-size button — used when the whole image
+   * or card is the tap target.
+   */
+  triggerVariant?: "link" | "block";
+  triggerClassName?: string;
+  triggerAriaLabel?: string;
+  children?: React.ReactNode;
+  /**
    * When set (client portal only, never admin preview), opening the
    * viewer records a document view for read-tracking. The server
    * resolves the member from the portal session cookie.
@@ -23,7 +32,7 @@ interface DocumentViewerProps {
  * embedded PDF view is the browser's own (scroll, zoom and its own
  * print), and the header adds explicit Print and Download actions.
  */
-export default function DocumentViewer({ title, url, kind, triggerLabel = "View", trackItemId }: DocumentViewerProps) {
+export default function DocumentViewer({ title, url, kind, triggerLabel = "View", triggerVariant = "link", triggerClassName, triggerAriaLabel, children, trackItemId }: DocumentViewerProps) {
   const [open, setOpen] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
 
@@ -60,13 +69,24 @@ export default function DocumentViewer({ title, url, kind, triggerLabel = "View"
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-block mt-3 text-sm font-medium text-primary hover:underline"
-      >
-        {triggerLabel}
-      </button>
+      {triggerVariant === "block" ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={triggerClassName}
+          aria-label={triggerAriaLabel ?? `${triggerLabel} ${title}`}
+        >
+          {children}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-block mt-3 text-sm font-medium text-primary hover:underline"
+        >
+          {triggerLabel}
+        </button>
+      )}
 
       {open && (
         <div

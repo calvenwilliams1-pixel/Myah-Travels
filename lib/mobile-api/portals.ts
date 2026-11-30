@@ -44,6 +44,13 @@ import {
 } from "@/lib/notepad";
 import { resolveTagPersonLinks } from "@/lib/notepad/resolve-tag-person-links";
 import { getPortalItems, getPortalItemsWithContent } from "@/lib/portal-items";
+import {
+  canBeFull,
+  defaultDisplayModeForType,
+  resolveDisplayMode,
+  type DisplayMode,
+} from "@/lib/portal-items/display-mode";
+import { purgeExpiredPortalItemTombstones } from "./wall-upload";
 import { getLibraryItems } from "@/lib/content-library";
 import { getPortalActivitySummary } from "@/lib/tracking";
 import { computePurgeDate } from "@/lib/jobs/portal-purge";
@@ -76,7 +83,7 @@ const dateString = z
   .regex(DATE_RE, "Pick a date.")
   .refine(isRealDate, "That date doesn't exist.");
 
-function parseStrict<T>(schema: z.ZodType<T>, body: unknown): T {
+export function parseStrict<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     const unknown = parsed.error.issues.find(
@@ -279,7 +286,7 @@ export function parsePatchPortal(body: unknown): PatchPortalInput {
   return parseStrict(patchPortalSchema, body);
 }
 
-function loadPortalTx(tx: Tx, id: number): PortalRow {
+export function loadPortalTx(tx: Tx, id: number): PortalRow {
   const row = tx.select().from(portals).where(eq(portals.id, id)).get();
   if (!row || row.deletedAt) {
     throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
@@ -287,7 +294,7 @@ function loadPortalTx(tx: Tx, id: number): PortalRow {
   return row;
 }
 
-function assertPortalWritable(row: PortalRow): void {
+export function assertPortalWritable(row: PortalRow): void {
   if (row.isActive === false) {
     throw new MobileApiError(
       409,
@@ -692,6 +699,10 @@ export interface MobileWallItem {
   isVisible: boolean;
   position: number;
   isMissing: boolean;
+  /** Resolved card/full for the wall (0043) — what travellers see. */
+  displayMode: DisplayMode;
+  /** Whether "full" may be chosen for this item (images/text only). */
+  canBeFull: boolean;
 }
 
 export interface MobileLibraryPick {
@@ -711,6 +722,9 @@ export async function listItemsForMobile(portalId: number): Promise<{
   if (!portal || portal.deletedAt) {
     throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
   }
+  // Opportunistic cleanup of expired wall-item undo tombstones
+  // (unlinks uploaded files once Undo is no longer possible).
+  purgeExpiredPortalItemTombstones().catch(() => {});
   const [withContent, library] = await Promise.all([
     getPortalItemsWithContent(portalId),
     getLibraryItems(),
@@ -734,6 +748,16 @@ export async function listItemsForMobile(portalId: number): Promise<{
       isVisible: i.isVisible ?? true,
       position: i.position ?? 0,
       isMissing: i.isMissing,
+      displayMode: resolveDisplayMode({
+        sourceType: i.sourceType,
+        type: i.resolvedType,
+        displayMode: i.displayMode,
+      }),
+      canBeFull: canBeFull({
+        sourceType: i.sourceType,
+        type: i.resolvedType,
+        displayMode: i.displayMode,
+      }),
     })),
     library: library.map((l) => ({
       id: l.id,
@@ -759,9 +783,16 @@ export function parseAttachItem(body: unknown): AttachItemInput {
 
 export const patchItemSchema = z
   .object({
-    isVisible: z.boolean(),
+    isVisible: z.boolean().optional(),
+    // null clears back to the per-type default.
+    displayMode: z.enum(["card", "full"]).nullable().optional(),
+    // Title/description edits are portal_specific only (enforced in
+    // the composite) — library items keep their library wording.
+    title: z.string().trim().min(1, "Give it a title.").max(200).optional(),
+    description: z.string().max(2000).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to change." });
 export type PatchItemInput = z.infer<typeof patchItemSchema>;
 
 export function parsePatchItem(body: unknown): PatchItemInput {
@@ -848,10 +879,28 @@ export function attachItemComposite(
       sourceType: "library",
       contentLibraryId: lib.id,
       position: nextPosition,
+      // New attachments carry an explicit display mode (per-type
+      // default); only pre-0043 rows keep NULL.
+      displayMode: defaultDisplayModeForType(lib.type),
     })
     .returning()
     .get();
   return { status: 201, payload: { itemId: row.id, alreadyAttached: false } };
+}
+
+/** The item's resolved type inside a transaction (library rows
+ * carry their type on the library item, not the attachment). */
+function itemTypeTx(tx: Tx, row: PortalItemRow): string {
+  if (row.sourceType === "library" && row.contentLibraryId) {
+    const lib = tx
+      .select({ type: contentLibrary.type })
+      .from(contentLibrary)
+      .where(eq(contentLibrary.id, row.contentLibraryId))
+      .get();
+    return lib?.type ?? "text";
+  }
+  if (row.sourceType === "portal_specific") return row.type ?? "text";
+  return "itinerary";
 }
 
 export function patchItemComposite(
@@ -862,12 +911,55 @@ export function patchItemComposite(
 ): { status: number; payload: unknown } {
   const portal = loadPortalTx(tx, portalId);
   assertPortalWritable(portal);
-  loadItemTx(tx, portalId, itemId);
-  tx.update(portalItems)
-    .set({ isVisible: input.isVisible })
+  const row = loadItemTx(tx, portalId, itemId);
+  const type = itemTypeTx(tx, row);
+
+  if (
+    input.displayMode === "full" &&
+    !canBeFull({ sourceType: row.sourceType, type, displayMode: row.displayMode })
+  ) {
+    throw new MobileApiError(
+      400,
+      "invalid_display_mode",
+      "That kind of item always shows as a card."
+    );
+  }
+  if (
+    (input.title !== undefined || input.description !== undefined) &&
+    row.sourceType !== "portal_specific"
+  ) {
+    throw new MobileApiError(
+      400,
+      "invalid_field",
+      "Only items added to this trip can be renamed here."
+    );
+  }
+
+  const patch: Partial<PortalItemRow> = {};
+  if (input.isVisible !== undefined) patch.isVisible = input.isVisible;
+  if (input.displayMode !== undefined) patch.displayMode = input.displayMode;
+  if (input.title !== undefined) patch.title = input.title;
+  if (input.description !== undefined) {
+    patch.description = input.description?.trim() ? input.description.trim() : null;
+  }
+  tx.update(portalItems).set(patch).where(eq(portalItems.id, itemId)).run();
+  const updated = tx
+    .select()
+    .from(portalItems)
     .where(eq(portalItems.id, itemId))
-    .run();
-  return { status: 200, payload: { itemId, isVisible: input.isVisible } };
+    .get()!;
+  return {
+    status: 200,
+    payload: {
+      itemId,
+      isVisible: updated.isVisible,
+      displayMode: resolveDisplayMode({
+        sourceType: updated.sourceType,
+        type,
+        displayMode: updated.displayMode,
+      }),
+    },
+  };
 }
 
 export function deleteItemComposite(

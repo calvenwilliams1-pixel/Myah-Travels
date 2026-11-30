@@ -1,6 +1,7 @@
 import React from "react";
 import HeroBanner from "@/components/portal/HeroBanner";
 import WallItemRenderer from "@/components/portal/WallItemRenderer";
+import NoticeStrip, { type PortalWallNotice } from "@/components/portal/NoticeStrip";
 import ItineraryGlanceView from "@/components/portal/glance/ItineraryGlanceView";
 import DayByDayView from "@/components/portal/day-by-day/DayByDayView";
 import PortalPrintSetup from "@/components/portal/PortalPrintSetup";
@@ -28,6 +29,7 @@ export interface PortalWallItem {
   resolvedCategory: string | null;
   resolvedFilePath: string | null;
   resolvedTextContent: string | null;
+  displayMode?: string | null;
   itineraryId?: number | null;
   isVisible?: boolean;
   /** The thing this card points at was deleted (library item or
@@ -47,6 +49,8 @@ interface PortalWallProps {
   mode?: "client" | "admin-preview";
   /** Site brand colours for the default hero treatment. */
   brand?: { from: string; to: string };
+  /** Wall notices, pinned-first newest-first. Absent/empty = no strip. */
+  notices?: PortalWallNotice[];
 }
 
 export default function PortalWall({
@@ -54,6 +58,7 @@ export default function PortalWall({
   items,
   mode = "client",
   brand,
+  notices,
 }: PortalWallProps) {
   const isClient = mode === "client";
   const visibleItems = isClient
@@ -135,6 +140,8 @@ export default function PortalWall({
       )}
 
       <div className="max-w-6xl mx-auto py-8 px-4">
+        {/* Notices strip — full width above the grid/sidebar layout */}
+        {notices && notices.length > 0 && <NoticeStrip notices={notices} />}
         {visibleItems.length === 0 ? (
           <div className="text-center py-16">
             <p className="text-2xl mb-2">📝</p>

@@ -1,6 +1,6 @@
 import React from "react";
 import { cookies } from "next/headers";
-import { validatePortalSession, getPortalBySlug, portalSessionCookieName, LEGACY_PORTAL_SESSION_COOKIE } from "@/lib/portal";
+import { validatePortalSession, getPortalBySlug, getPortalNotices, portalSessionCookieName, LEGACY_PORTAL_SESSION_COOKIE } from "@/lib/portal";
 import { getPortalItemsWithContent } from "@/lib/portal-items";
 import { attachDerivedItems } from "@/lib/itineraries/attach-derived-items";
 import { logActivity } from "@/lib/logging";
@@ -53,6 +53,7 @@ export default async function PortalDashboardPage({ params }: { params: { portal
   });
 
   const items = await getPortalItemsWithContent(portal.id);
+  const notices = await getPortalNotices(portal.id);
   const itemsWithDerived = await attachDerivedItems(items);
 
   const settings = await getAllSettings();
@@ -62,7 +63,7 @@ export default async function PortalDashboardPage({ params }: { params: { portal
   return (
     <>
       <ViewTracker itemKind="wall" itemId={portal.id} />
-      <PortalWall portal={portal} items={itemsWithDerived} brand={brand} />
+      <PortalWall portal={portal} items={itemsWithDerived} brand={brand} notices={notices} />
     </>
   );
 }

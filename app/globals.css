@@ -139,3 +139,18 @@
     page-break-inside: avoid;
   }
 }
+
+/* Wall card/full + notices print rules: paper copies never
+   truncate. Clamped text cards and notices expand in full, and
+   notices hidden behind the "Earlier notices" expander print too.
+   (Read more / Show less / expander buttons carry print:hidden.) */
+@media print {
+  .wall-text-clamp {
+    display: block !important;
+    -webkit-line-clamp: unset !important;
+    overflow: visible !important;
+  }
+  .wall-earlier-notices {
+    display: block !important;
+  }
+}

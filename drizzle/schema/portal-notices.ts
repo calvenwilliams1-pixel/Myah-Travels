@@ -21,5 +21,12 @@ export const portalNotices = sqliteTable(
     idxPortalNoticesPortalId: index("idx_portal_notices_portal_id").on(table.portalId),
     idxPortalNoticesCreatedAt: index("idx_portal_notices_created_at").on(table.createdAt),
     idxPortalNoticesDeletedAt: index("idx_portal_notices_deleted_at").on(table.deletedAt),
+    // Wall strip query: one portal, not deleted, pinned first, newest first (0043).
+    idxPortalNoticesPortalActive: index("idx_portal_notices_portal_active").on(
+      table.portalId,
+      table.deletedAt,
+      table.isPinned,
+      table.createdAt
+    ),
   })
 );

@@ -26,6 +26,11 @@ export const portalItems = sqliteTable(
     textContent: text("text_content"),
     position: integer("position").default(0),
     isVisible: integer("is_visible", { mode: "boolean" }).notNull().default(true),
+    // "card" = travellers tap to open; "full" = visible on the wall.
+    // NULL = per-type default (see lib/portal-items/display-mode.ts).
+    // DB CHECK (0043) restricts values; Drizzle schema stays plain
+    // like the other CHECK-backed columns here.
+    displayMode: text("display_mode"),
     createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
   },
   (table) => ({

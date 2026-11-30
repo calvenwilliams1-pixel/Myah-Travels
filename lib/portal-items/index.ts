@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { portalItems, contentLibrary, itineraries } from "@/drizzle/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { ITINERARY_SOURCE_TYPES } from "@/types/portal-items";
+import { defaultDisplayModeForType, type DisplayMode } from "./display-mode";
 
 export interface PortalSpecificItemData {
   title: string;
@@ -10,6 +11,7 @@ export interface PortalSpecificItemData {
   category?: string;
   filePath?: string;
   textContent?: string;
+  displayMode?: DisplayMode;
 }
 
 export async function getPortalItems(portalId: number) {
@@ -112,11 +114,20 @@ export async function attachLibraryItemToPortal(portalId: number, libraryItemId:
 
   const nextPosition = items.length > 0 ? Math.max(...items.map((i) => i.position ?? 0)) + 1 : 0;
 
+  // New attachments carry an explicit display mode (per-type default);
+  // only pre-0043 rows keep NULL.
+  const [libraryItem] = await db
+    .select({ type: contentLibrary.type })
+    .from(contentLibrary)
+    .where(eq(contentLibrary.id, libraryItemId))
+    .limit(1);
+
   return db.insert(portalItems).values({
     portalId,
     sourceType: "library",
     contentLibraryId: libraryItemId ?? 0,
     position: nextPosition,
+    displayMode: libraryItem ? defaultDisplayModeForType(libraryItem.type) : null,
   }).returning();
 }
 
@@ -134,6 +145,7 @@ export async function addPortalSpecificItem(portalId: number, data: PortalSpecif
     category: data.category ?? null,
     filePath: data.filePath ?? null,
     textContent: data.textContent ?? null,
+    displayMode: data.displayMode ?? defaultDisplayModeForType(data.type),
     position: nextPosition,
   }).returning();
 }

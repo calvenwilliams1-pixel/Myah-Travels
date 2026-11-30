@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const emailQueue = sqliteTable(
@@ -12,10 +12,15 @@ export const emailQueue = sqliteTable(
     attempts: integer("attempts").default(0),
     lastAttemptAt: text("last_attempt_at"),
     errorMessage: text("error_message"),
+    // Optional idempotency key for queueing (0043). Unique when set —
+    // a retried notice post can never queue the same traveller email
+    // twice. NULL (all ordinary mail) never collides.
+    dedupeKey: text("dedupe_key"),
     createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
     sentAt: text("sent_at"),
   },
   (table) => ({
     idxEmailQueueStatusCreatedAt: index("idx_email_queue_status_created_at").on(table.status, table.createdAt),
+    idxEmailQueueDedupeKey: uniqueIndex("idx_email_queue_dedupe_key").on(table.dedupeKey),
   })
 );

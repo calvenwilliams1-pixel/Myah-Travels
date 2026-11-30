@@ -360,7 +360,7 @@ export function portalNoticeEmail(
       A new notice has been posted to the <strong>${safePortalName}</strong> portal.
     </p>
     <div style="background-color: #f9f9f9; border-left: 4px solid ${BRAND_COLOR}; padding: 20px; margin: 20px 0; border-radius: 4px;">
-      <p style="color: #333; font-size: 16px; margin: 0;">${safeContent}</p>
+      <p style="color: #333; font-size: 16px; margin: 0; white-space: pre-wrap;">${safeContent}</p>
     </div>
     <div style="text-align: center; margin: 30px 0;">
       <a href="${portalUrl}" style="display: inline-block; background-color: ${BRAND_COLOR}; color: #ffffff; padding: 14px 30px; border-radius: 8px; text-decoration: none; font-size: 16px; font-weight: 600;">
@@ -391,7 +391,7 @@ export function globalAnnouncementEmail(
     <p style="color: #555; font-size: 16px; line-height: 1.6;">
       Hi ${safeName},
     </p>
-    <p style="color: #555; font-size: 16px; line-height: 1.6;">
+    <p style="color: #555; font-size: 16px; line-height: 1.6; white-space: pre-wrap;">
       ${safeContent}
     </p>
     <p style="color: #999; font-size: 12px; margin-top: 30px;">

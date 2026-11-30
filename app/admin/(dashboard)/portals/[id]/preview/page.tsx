@@ -5,7 +5,7 @@
 import React from "react";
 import Link from "next/link";
 import { requireAuth } from "@/lib/auth";
-import { getPortalById } from "@/lib/portal";
+import { getPortalById, getPortalNotices } from "@/lib/portal";
 import { getPortalItemsWithContent } from "@/lib/portal-items";
 import { attachDerivedItems } from "@/lib/itineraries/attach-derived-items";
 import { logActivity } from "@/lib/logging";
@@ -71,6 +71,7 @@ export default async function AdminPreviewPage({ params }: { params: { id: strin
   });
 
   const items = await getPortalItemsWithContent(portal.id);
+  const notices = await getPortalNotices(portal.id);
   const itemsWithDerived = await attachDerivedItems(items);
 
   const settings = await getAllSettings();
@@ -80,7 +81,7 @@ export default async function AdminPreviewPage({ params }: { params: { id: strin
   return (
     <AdminPreviewShell portalId={portal.id}>
       <PreviewBanner variant="info">Preview mode — this is what your client sees.</PreviewBanner>
-      <PortalWall portal={portal} items={itemsWithDerived} mode="admin-preview" brand={brand} />
+      <PortalWall portal={portal} items={itemsWithDerived} mode="admin-preview" brand={brand} notices={notices} />
     </AdminPreviewShell>
   );
 }

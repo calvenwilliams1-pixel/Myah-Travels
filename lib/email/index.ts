@@ -130,6 +130,12 @@ export interface QueueEmailInput {
   toEmail: string;
   subject: string;
   body: string;
+  /**
+   * Optional queueing idempotency key (0043). When set, queueing the
+   * same key twice inserts only one row — a retried notice post can
+   * never email the same traveller twice.
+   */
+  dedupeKey?: string;
 }
 
 export async function queueEmail(input: QueueEmailInput): Promise<number | null> {
@@ -140,13 +146,19 @@ export async function queueEmail(input: QueueEmailInput): Promise<number | null>
       return null;
     }
 
-    const result = await db.insert(emailQueue).values({
+    const insert = db.insert(emailQueue).values({
       toEmail: input.toEmail,
       subject: input.subject,
       body: input.body,
       status: "pending",
       attempts: 0,
-    }).returning({ id: emailQueue.id });
+      dedupeKey: input.dedupeKey ?? null,
+    });
+    const result = input.dedupeKey
+      ? await insert
+          .onConflictDoNothing({ target: emailQueue.dedupeKey })
+          .returning({ id: emailQueue.id })
+      : await insert.returning({ id: emailQueue.id });
 
     return result[0]?.id ?? null;
   } catch (error) {
