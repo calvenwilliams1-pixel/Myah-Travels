@@ -1,0 +1,253 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+
+export interface MemberCardData {
+  id: number;
+  name: string | null;
+  email: string;
+  status: string; // "active" | "banned"
+  link: { lastSentAt: string | null; openedAt: string | null; hasLink: boolean };
+  lastVisitedAt: string | null;
+  documentsOpened: number;
+  documentsTotal: number;
+  itineraryUpdatedSinceView: boolean;
+}
+
+function fmtDate(iso: string | null): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString("en-CA", {
+    month: "short",
+    day: "numeric",
+    timeZone: "America/Toronto",
+  });
+}
+
+function fmtAgo(iso: string | null): string {
+  if (!iso) return "";
+  const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 60) return `${Math.max(1, mins)} min ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return fmtDate(iso);
+}
+
+export function memberStateLabel(m: MemberCardData): string {
+  if (m.status === "banned") return "Paused";
+  if (m.link.openedAt) return `Opened ${fmtAgo(m.link.openedAt)}`;
+  if (m.link.hasLink && m.link.lastSentAt) return `Sent ${fmtAgo(m.link.lastSentAt)}`;
+  return "Not sent yet";
+}
+
+export default function MemberCard({
+  portalId,
+  member,
+  onChanged,
+}: {
+  portalId: number;
+  member: MemberCardData;
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmResend, setConfirmResend] = useState(false);
+  const [confirmPause, setConfirmPause] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
+
+  const displayName = member.name || member.email;
+  const paused = member.status === "banned";
+
+  async function post(path: string): Promise<{ ok: boolean; data: any }> {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+    });
+    const data = await res.json().catch(() => null);
+    return { ok: res.ok, data };
+  }
+
+  async function send() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setConfirmResend(false);
+    try {
+      const { ok, data } = await post(
+        `/api/m/portals/${portalId}/members/${member.id}/send`
+      );
+      if (ok && data?.invite?.status === "sent") {
+        setNotice("Link sent.");
+        onChanged();
+      } else if (data?.invite?.status === "cooldown") {
+        setCooldown(data.invite.retryAfterSeconds ?? 60);
+        setNotice("A link just went out. Give it a moment before resending.");
+      } else if (data?.invite?.status === "suppressed") {
+        setError("That email address can't receive mail. Check the spelling.");
+      } else {
+        setError(data?.error?.message ?? "Not sure this went out. Check before resending.");
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setPaused(next: boolean) {
+    setBusy(true);
+    setError(null);
+    setConfirmPause(false);
+    try {
+      const { ok, data } = await post(
+        `/api/m/portals/${portalId}/members/${member.id}/${next ? "pause" : "resume"}`
+      );
+      if (ok) {
+        setNotice(next ? "Access paused." : "Access resumed. Send them a fresh link.");
+        onChanged();
+      } else {
+        setError(data?.error?.message ?? "Couldn't do that. Try again.");
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium text-gray-900 truncate">{displayName}</p>
+          {member.name && (
+            <p className="text-sm text-gray-600 break-all">{member.email}</p>
+          )}
+        </div>
+        <span
+          className={`text-xs px-2 py-0.5 rounded whitespace-nowrap ${
+            paused
+              ? "bg-red-100 text-red-700"
+              : member.link.openedAt
+                ? "bg-green-100 text-green-800"
+                : member.link.hasLink
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-gray-100 text-gray-600"
+          }`}
+        >
+          {memberStateLabel(member)}
+        </span>
+      </div>
+
+      {!paused && (member.lastVisitedAt || member.documentsOpened > 0 || member.itineraryUpdatedSinceView) && (
+        <div className="text-xs text-gray-500 mt-1 space-y-0.5">
+          {member.lastVisitedAt && <p>Last visited {fmtDate(member.lastVisitedAt)}</p>}
+          {member.documentsTotal > 0 && (
+            <p>
+              Opened {member.documentsOpened} of {member.documentsTotal}{" "}
+              {member.documentsTotal === 1 ? "document" : "documents"}
+            </p>
+          )}
+          {member.itineraryUpdatedSinceView && <p>Itinerary updated since they last looked</p>}
+        </div>
+      )}
+
+      {notice && <p className="text-sm text-green-700 mt-2">{notice}</p>}
+      {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
+
+      {confirmResend ? (
+        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 mt-3">
+          <p className="text-sm text-amber-900 mb-2">
+            {displayName} already has a link
+            {member.link.lastSentAt ? ` from ${fmtAgo(member.link.lastSentAt)}` : ""}. A new
+            one makes the old one stop working.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={send}
+              className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+            >
+              Send anyway
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmResend(false)}
+              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2"
+            >
+              Keep old link
+            </button>
+          </div>
+        </div>
+      ) : confirmPause ? (
+        <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 mt-3">
+          <p className="text-sm text-red-900 mb-2">
+            Pause {displayName}'s access? Their links stop working right away.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPaused(true)}
+              className="rounded-lg bg-red-600 text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+            >
+              Pause access
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmPause(false)}
+              className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex gap-2 mt-3">
+          {paused ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPaused(false)}
+              className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+            >
+              Resume access
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy || cooldown > 0}
+                onClick={() => (member.link.hasLink ? setConfirmResend(true) : send())}
+                className="rounded-lg bg-primary text-white text-sm font-medium px-3 py-2 disabled:opacity-50"
+              >
+                {busy
+                  ? "Sending…"
+                  : cooldown > 0
+                    ? `Resend in ${cooldown}s`
+                    : member.link.hasLink
+                      ? "Resend link"
+                      : "Send access link"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmPause(true)}
+                className="rounded-lg border border-gray-300 text-sm font-medium px-3 py-2 text-gray-700 disabled:opacity-50"
+              >
+                Pause
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

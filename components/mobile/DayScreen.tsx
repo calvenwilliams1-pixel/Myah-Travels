@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { MobileDay, MobileItineraryPayload, MobileSegment } from "@/lib/mobile-api";
-import QuickAddSheet, { readDraft, type SavedSegmentResult } from "./QuickAddSheet";
+import SegmentSheet, { readDraft, type SavedSegmentResult } from "./SegmentSheet";
 
 const TYPE_LABELS: Record<string, string> = {
   activity: "Activity",
@@ -10,6 +10,17 @@ const TYPE_LABELS: Record<string, string> = {
   travel: "Travel",
   free_day: "Free Day",
 };
+
+interface RemovedItem {
+  tombstoneId: number;
+  kind: string;
+  label: string;
+  removedAt: string | null;
+}
+
+type Toast =
+  | { kind: "added"; segmentId: number; label: string }
+  | { kind: "removed"; tombstoneId: number; label: string };
 
 function fmtDayLabel(date: string): string {
   return new Date(date + "T12:00:00").toLocaleDateString("en-CA", {
@@ -30,10 +41,11 @@ function todayISO(): string {
 export default function DayScreen({ initial }: { initial: MobileItineraryPayload }) {
   const itineraryId = initial.itinerary.id;
   const [days, setDays] = useState<MobileDay[]>(initial.days);
+  const [revision, setRevision] = useState(initial.itinerary.revision);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     let last: string | null = null;
     try {
-      last = sessionStorage.getItem(`mct-last-day-${itineraryId}`);
+      last = localStorage.getItem(`mct-last-day-${itineraryId}`);
     } catch {}
     const dates = initial.days.map((d) => d.date);
     if (last && dates.includes(last)) return last;
@@ -41,19 +53,23 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
     if (dates.includes(today)) return today;
     return dates[0] ?? today;
   });
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [toast, setToast] = useState<{ segmentId: number; label: string } | null>(null);
+  const [sheet, setSheet] = useState<{ segment?: MobileSegment } | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
+  const [removed, setRemoved] = useState<RemovedItem[]>([]);
+  const [showRemoved, setShowRemoved] = useState(false);
   const stripRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedDay = days.find((d) => d.date === selectedDate) ?? days[0];
+  const minDate = days[0]?.date ?? selectedDate;
+  const maxDate = days[days.length - 1]?.date ?? selectedDate;
 
   // If a draft survived a sign-in bounce, reopen the sheet with it.
   useEffect(() => {
     if (selectedDay && readDraft(itineraryId, selectedDay.date)) {
-      setSheetOpen(true);
+      setSheet({});
       setDraftRestored(true);
     }
     // Only on first mount.
@@ -62,7 +78,7 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(`mct-last-day-${itineraryId}`, selectedDate);
+      localStorage.setItem(`mct-last-day-${itineraryId}`, selectedDate);
     } catch {}
     stripRef.current
       ?.querySelector(`[data-date="${selectedDate}"]`)
@@ -77,9 +93,26 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
       if (res.ok) {
         const data = (await res.json()) as MobileItineraryPayload;
         setDays(data.days);
+        setRevision(data.itinerary.revision);
       }
     } catch {}
   }, [itineraryId]);
+
+  const refetchRemoved = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/m/itineraries/${itineraryId}/removed`, {
+        headers: { Accept: "application/json" },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { removed: RemovedItem[] };
+        setRemoved(data.removed ?? []);
+      }
+    } catch {}
+  }, [itineraryId]);
+
+  useEffect(() => {
+    refetchRemoved();
+  }, [refetchRemoved]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -89,37 +122,87 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refetch]);
 
+  function showToast(next: Toast) {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(next);
+    toastTimer.current = setTimeout(() => setToast(null), 8000);
+  }
+
   function handleSaved(result: SavedSegmentResult) {
-    setSheetOpen(false);
+    const wasEdit = !!sheet?.segment;
+    setSheet(null);
     setDraftRestored(false);
+    setRevision(result.itineraryRevision);
     const seg = result.segment;
     setDays((prev) =>
       prev.map((d) => {
-        if (d.date !== seg.date) return d;
-        const byId = new Map(d.segments.map((s) => [s.id, s]));
-        byId.set(seg.id, seg);
-        const ordered = result.dayOrder
-          .map((id) => byId.get(id))
-          .filter((s): s is MobileSegment => !!s);
-        const rest = d.segments.filter((s) => !result.dayOrder.includes(s.id));
-        return { ...d, dayId: seg.dayId, segments: [...ordered, ...rest] };
+        if (d.date === seg.date) {
+          const byId = new Map(d.segments.map((s) => [s.id, s]));
+          byId.set(seg.id, seg);
+          const ordered = result.dayOrder
+            .map((id) => byId.get(id))
+            .filter((s): s is MobileSegment => !!s);
+          const rest = d.segments.filter((s) => !result.dayOrder.includes(s.id));
+          return { ...d, dayId: seg.dayId, segments: [...ordered, ...rest] };
+        }
+        // Moved away from this day: drop it here.
+        return { ...d, segments: d.segments.filter((s) => s.id !== seg.id) };
       })
     );
+    setSelectedDate(seg.date);
     setHighlightId(seg.id);
     setTimeout(() => setHighlightId(null), 2500);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ segmentId: seg.id, label: `Added "${seg.title}" to ${fmtDayLabel(seg.date)}` });
-    toastTimer.current = setTimeout(() => setToast(null), 8000);
+    if (!wasEdit) {
+      showToast({
+        kind: "added",
+        segmentId: seg.id,
+        label: `Added "${seg.title}" to ${fmtDayLabel(seg.date)}`,
+      });
+    }
     if (navigator.vibrate) navigator.vibrate(10);
   }
 
-  async function undo(segmentId: number) {
+  function handleRemoved(segment: MobileSegment, tombstoneId: number | null) {
+    setSheet(null);
+    setDays((prev) =>
+      prev.map((d) => ({
+        ...d,
+        segments: d.segments.filter((s) => s.id !== segment.id),
+      }))
+    );
+    if (tombstoneId !== null) {
+      showToast({
+        kind: "removed",
+        tombstoneId,
+        label: `Removed "${segment.title}"`,
+      });
+    }
+    refetchRemoved();
+    refetch();
+  }
+
+  function handleReordered(dayId: number, dayOrder: number[], orderMode: string) {
+    setDays((prev) =>
+      prev.map((d) => {
+        if (d.dayId !== dayId) return d;
+        const byId = new Map(d.segments.map((s) => [s.id, s]));
+        const ordered = dayOrder
+          .map((id) => byId.get(id))
+          .filter((s): s is MobileSegment => !!s);
+        const rest = d.segments.filter((s) => !dayOrder.includes(s.id));
+        return { ...d, orderMode, segments: [...ordered, ...rest] };
+      })
+    );
+    refetch();
+  }
+
+  async function undoAdded(segmentId: number) {
     setToast(null);
     try {
-      const res = await fetch(
-        `/api/m/itineraries/${itineraryId}/segments/${segmentId}`,
-        { method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID() } }
-      );
+      const res = await fetch(`/api/m/itineraries/${itineraryId}/segments/${segmentId}`, {
+        method: "DELETE",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
       if (res.ok) {
         setDays((prev) =>
           prev.map((d) => ({
@@ -127,8 +210,30 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
             segments: d.segments.filter((s) => s.id !== segmentId),
           }))
         );
+        refetchRemoved();
       } else {
         refetch();
+      }
+    } catch {
+      refetch();
+    }
+  }
+
+  async function bringBack(tombstoneId: number) {
+    setToast(null);
+    try {
+      const res = await fetch(`/api/m/undo/${tombstoneId}`, {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as { date?: string } | null;
+        if (data?.date) setSelectedDate(data.date);
+        await refetch();
+        refetchRemoved();
+      } else {
+        refetch();
+        refetchRemoved();
       }
     } catch {
       refetch();
@@ -169,15 +274,20 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
       {selectedDay.title && (
         <h2 className="font-semibold text-gray-900 mt-2">{selectedDay.title}</h2>
       )}
+      {selectedDay.orderMode === "manual" && selectedDay.segments.length > 0 && (
+        <p className="text-xs text-gray-500 mt-1">This day is in your order.</p>
+      )}
 
       <div className="space-y-2 mt-3">
         {selectedDay.segments.length === 0 ? (
           <p className="text-sm text-gray-500">Nothing planned this day yet.</p>
         ) : (
           selectedDay.segments.map((s) => (
-            <div
+            <button
               key={s.id}
-              className={`bg-white border rounded-lg p-3 shadow-sm ${
+              type="button"
+              onClick={() => setSheet({ segment: s })}
+              className={`block w-full text-left bg-white border rounded-lg p-3 shadow-sm ${
                 s.id === highlightId ? "border-primary" : "border-gray-200"
               }`}
             >
@@ -191,32 +301,69 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
                 {TYPE_LABELS[s.type] ?? s.type}
                 {s.location ? ` · ${s.location}` : ""}
               </p>
-            </div>
+            </button>
           ))
         )}
       </div>
 
       <button
         type="button"
-        onClick={() => setSheetOpen(true)}
+        onClick={() => setSheet({})}
         className="w-full mt-4 rounded-lg bg-primary text-white font-medium py-3 hover:opacity-90"
       >
         + Add
       </button>
 
-      {draftRestored && sheetOpen && (
+      {draftRestored && sheet && (
         <p className="text-xs text-gray-500 mt-2">Welcome back — your entry is still here.</p>
       )}
 
-      {sheetOpen && (
-        <QuickAddSheet
+      {removed.length > 0 && (
+        <div className="mt-6">
+          <button
+            type="button"
+            onClick={() => setShowRemoved((v) => !v)}
+            className="text-sm font-medium text-gray-600"
+          >
+            {showRemoved ? "−" : "+"} Recently removed ({removed.length})
+          </button>
+          {showRemoved && (
+            <div className="space-y-2 mt-2">
+              {removed.map((r) => (
+                <div
+                  key={r.tombstoneId}
+                  className="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-lg px-3 py-2"
+                >
+                  <span className="text-sm text-gray-700">{r.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => bringBack(r.tombstoneId)}
+                    className="text-sm font-medium text-primary ml-3"
+                  >
+                    Bring back
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {sheet && (
+        <SegmentSheet
           itineraryId={itineraryId}
           day={selectedDay}
+          minDate={minDate}
+          maxDate={maxDate}
+          segment={sheet.segment}
+          revision={revision}
           onClose={() => {
-            setSheetOpen(false);
+            setSheet(null);
             setDraftRestored(false);
           }}
           onSaved={handleSaved}
+          onRemoved={handleRemoved}
+          onReordered={handleReordered}
         />
       )}
 
@@ -225,7 +372,11 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
           <span className="text-sm">{toast.label}</span>
           <button
             type="button"
-            onClick={() => undo(toast.segmentId)}
+            onClick={() =>
+              toast.kind === "added"
+                ? undoAdded(toast.segmentId)
+                : bringBack(toast.tombstoneId)
+            }
             className="text-sm font-semibold text-white underline ml-3"
           >
             Undo

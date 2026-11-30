@@ -1,19 +1,12 @@
 import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getPortalById, getPortalMembers } from "@/lib/portal";
+import { getMemberLinkInfo, getPortalById, getPortalMembers } from "@/lib/portal";
 import { getMemberViewSummary } from "@/lib/tracking";
+import PeopleSection from "@/components/mobile/PeopleSection";
+import type { MemberCardData } from "@/components/mobile/MemberCard";
 
 export const dynamic = "force-dynamic";
-
-function fmtDate(iso: string | null): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleDateString("en-CA", {
-    month: "short",
-    day: "numeric",
-    timeZone: "America/Toronto",
-  });
-}
 
 export default async function MobilePortalDetailPage({
   params,
@@ -23,8 +16,30 @@ export default async function MobilePortalDetailPage({
   const portal = await getPortalById(Number(params.id));
   if (!portal) notFound();
 
-  const members = await getPortalMembers(portal.id);
-  const viewInfo = await getMemberViewSummary(portal.id);
+  const [members, linkInfo, viewInfo] = await Promise.all([
+    getPortalMembers(portal.id),
+    getMemberLinkInfo(portal.id),
+    getMemberViewSummary(portal.id),
+  ]);
+  const cards: MemberCardData[] = members.map((m) => {
+    const link = linkInfo.get(m.id);
+    const v = viewInfo.get(m.id);
+    return {
+      id: m.id,
+      name: m.name,
+      email: m.email,
+      status: m.status,
+      link: {
+        lastSentAt: link?.lastSentAt ?? null,
+        openedAt: link?.openedAt ?? null,
+        hasLink: link?.hasLink ?? false,
+      },
+      lastVisitedAt: v?.lastVisitedAt ?? null,
+      documentsOpened: v?.documentsOpened ?? 0,
+      documentsTotal: v?.documentsTotal ?? 0,
+      itineraryUpdatedSinceView: v?.itineraryUpdatedSinceView ?? false,
+    };
+  });
 
   return (
     <div>
@@ -45,45 +60,7 @@ export default async function MobilePortalDetailPage({
         Preview what clients see
       </Link>
 
-      <h2 className="font-semibold mb-2">Members ({members.length})</h2>
-      {members.length === 0 ? (
-        <p className="text-sm text-gray-500">No members yet.</p>
-      ) : (
-        <div className="space-y-3">
-          {members.map((m) => {
-            const v = viewInfo.get(m.id);
-            return (
-              <div
-                key={m.id}
-                className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm"
-              >
-                <p className="font-medium text-gray-900">{m.name || "—"}</p>
-                <p className="text-sm text-gray-600 break-all">{m.email}</p>
-                {m.status === "banned" ? (
-                  <p className="text-xs text-red-700 mt-1">Banned</p>
-                ) : v && (v.lastVisitedAt || v.documentsOpened > 0 || v.itineraryUpdatedSinceView) ? (
-                  <div className="text-xs text-gray-500 mt-1 space-y-0.5">
-                    {v.lastVisitedAt && (
-                      <p>Last visited {fmtDate(v.lastVisitedAt)}</p>
-                    )}
-                    {v.documentsTotal > 0 && (
-                      <p>
-                        Opened {v.documentsOpened} of {v.documentsTotal}{" "}
-                        {v.documentsTotal === 1 ? "document" : "documents"}
-                      </p>
-                    )}
-                    {v.itineraryUpdatedSinceView && (
-                      <p>Itinerary updated since they last looked</p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs text-gray-400 mt-1">No visits yet</p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <PeopleSection portalId={portal.id} members={cards} />
     </div>
   );
 }

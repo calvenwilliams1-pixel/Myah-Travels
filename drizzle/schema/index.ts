@@ -47,3 +47,4 @@ export * from "./suggestions";
 export * from "./color-presets";
 export * from "./people";
 export * from "./folders";
+export { mobileUndoTombstones } from "./mobile-undo-tombstones";

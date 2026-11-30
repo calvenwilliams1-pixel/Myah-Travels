@@ -241,3 +241,198 @@ describe("getItineraryForMobile", () => {
     expect(withSeg?.segments[0].title).toBe("Lunch");
   });
 });
+
+// ---------------------------------------------------------------------
+// Mobile full pass slice 1: edit, move, tombstone undo
+// ---------------------------------------------------------------------
+
+import {
+  listRemovedForItinerary,
+  parsePatchSegment,
+  undoTombstoneComposite,
+  updateSegmentComposite,
+} from "./index";
+import { itineraryTravelLegs, mobileUndoTombstones } from "@/drizzle/schema";
+
+function patchViaApi(
+  itineraryId: number,
+  segmentId: number,
+  body: unknown,
+  key = randomUUID()
+) {
+  const input = parsePatchSegment(body);
+  return withIdempotency({
+    key,
+    endpoint: `PATCH /api/m/itineraries/${itineraryId}/segments/${segmentId}`,
+    userId: 1,
+    body: input,
+    execute: (tx) => updateSegmentComposite(tx, itineraryId, segmentId, input),
+  });
+}
+
+function deleteViaApi(itineraryId: number, segmentId: number, key = randomUUID()) {
+  return withIdempotency({
+    key,
+    endpoint: `DELETE /api/m/itineraries/${itineraryId}/segments/${segmentId}`,
+    userId: 1,
+    body: {},
+    execute: (tx) => deleteSegmentComposite(tx, itineraryId, segmentId),
+  });
+}
+
+function undoViaApi(tombstoneId: number, key = randomUUID()) {
+  return withIdempotency({
+    key,
+    endpoint: `POST /api/m/undo/${tombstoneId}`,
+    userId: 1,
+    body: {},
+    execute: (tx) => undoTombstoneComposite(tx, tombstoneId),
+  });
+}
+
+describe("updateSegmentComposite (edit + move)", () => {
+  it("edits only sent fields and never clobbers desktop-only fields", async () => {
+    const { itinerary } = await makeTrip();
+    const created = createViaApi(itinerary.id, {
+      date: "2027-03-05",
+      type: "travel",
+      title: "Flight home",
+      startTime: "10:00",
+    });
+    const seg = (created.payload as { segment: { id: number } }).segment;
+    // Desktop-only fields set behind the phone's back.
+    await db
+      .update(itinerarySegments)
+      .set({ airline: "Air Canada", flightNumber: "AC123", confirmation: "XYZ9" })
+      .where(eq(itinerarySegments.id, seg.id));
+
+    const res = patchViaApi(itinerary.id, seg.id, { title: "Flight home (new)" });
+    expect(res.status).toBe(200);
+    const row = await db
+      .select()
+      .from(itinerarySegments)
+      .where(eq(itinerarySegments.id, seg.id))
+      .get();
+    expect(row?.title).toBe("Flight home (new)");
+    expect(row?.airline).toBe("Air Canada");
+    expect(row?.flightNumber).toBe("AC123");
+    expect(row?.confirmation).toBe("XYZ9");
+    expect(row?.startTime).toBe("10:00");
+  });
+
+  it("rejects a stale expectedRevision with 409", async () => {
+    const { itinerary } = await makeTrip();
+    const created = createViaApi(itinerary.id, {
+      date: "2027-03-05",
+      type: "meal",
+      title: "Dinner",
+    });
+    const seg = (created.payload as { segment: { id: number } }).segment;
+    expect(() =>
+      patchViaApi(itinerary.id, seg.id, { title: "X", expectedRevision: 99999 })
+    ).toThrow(MobileApiError);
+  });
+
+  it("moves to another day in range and appends last", async () => {
+    const { itinerary } = await makeTrip();
+    const a = createViaApi(itinerary.id, { date: "2027-03-05", type: "meal", title: "A" });
+    const b = createViaApi(itinerary.id, { date: "2027-03-06", type: "meal", title: "B" });
+    const segA = (a.payload as { segment: { id: number } }).segment;
+    const segB = (b.payload as { segment: { id: number; dayId: number } }).segment;
+
+    const res = patchViaApi(itinerary.id, segA.id, { date: "2027-03-06" });
+    const payload = res.payload as {
+      segment: { dayId: number; date: string };
+      dayOrder: number[];
+    };
+    expect(payload.segment.dayId).toBe(segB.dayId);
+    expect(payload.segment.date).toBe("2027-03-06");
+    expect(payload.dayOrder).toEqual([segB.id, segA.id]);
+  });
+
+  it("refuses a move outside the trip range", async () => {
+    const { itinerary } = await makeTrip();
+    const a = createViaApi(itinerary.id, { date: "2027-03-05", type: "meal", title: "A" });
+    const segA = (a.payload as { segment: { id: number } }).segment;
+    expect(() => patchViaApi(itinerary.id, segA.id, { date: "2027-04-01" })).toThrow(
+      MobileApiError
+    );
+  });
+});
+
+describe("tombstone undo", () => {
+  it("round-trips a segment with legs, deep-equal", async () => {
+    const { itinerary } = await makeTrip();
+    const created = createViaApi(itinerary.id, {
+      date: "2027-03-05",
+      type: "travel",
+      title: "Train to airport",
+      startTime: "07:30",
+    });
+    const seg = (created.payload as { segment: { id: number } }).segment;
+    await db.insert(itineraryTravelLegs).values({
+      segmentId: seg.id,
+      legOrder: 1,
+      travelMode: "train",
+      origin: "Union",
+      destination: "Pearson",
+    });
+    const before = await db
+      .select()
+      .from(itinerarySegments)
+      .where(eq(itinerarySegments.id, seg.id))
+      .get();
+
+    const del = deleteViaApi(itinerary.id, seg.id);
+    const tombstoneId = (del.payload as { tombstoneId: number }).tombstoneId;
+    expect(tombstoneId).toBeGreaterThan(0);
+    expect(
+      await db.select().from(itinerarySegments).where(eq(itinerarySegments.id, seg.id)).get()
+    ).toBeUndefined();
+
+    const removed = await listRemovedForItinerary(itinerary.id);
+    expect(removed.map((r) => r.tombstoneId)).toContain(tombstoneId);
+
+    const undo = undoViaApi(tombstoneId);
+    expect((undo.payload as { restored: boolean }).restored).toBe(true);
+    const after = await db
+      .select()
+      .from(itinerarySegments)
+      .where(eq(itinerarySegments.id, seg.id))
+      .get();
+    expect(after).toEqual(before);
+    const legs = await db
+      .select()
+      .from(itineraryTravelLegs)
+      .where(eq(itineraryTravelLegs.segmentId, seg.id));
+    expect(legs).toHaveLength(1);
+    expect(legs[0].origin).toBe("Union");
+    // Tombstone consumed.
+    expect(
+      await db
+        .select()
+        .from(mobileUndoTombstones)
+        .where(eq(mobileUndoTombstones.id, tombstoneId))
+        .get()
+    ).toBeUndefined();
+  });
+
+  it("410s on an expired tombstone", async () => {
+    const { itinerary } = await makeTrip();
+    const created = createViaApi(itinerary.id, {
+      date: "2027-03-05",
+      type: "meal",
+      title: "Old",
+    });
+    const seg = (created.payload as { segment: { id: number } }).segment;
+    const del = deleteViaApi(itinerary.id, seg.id);
+    const tombstoneId = (del.payload as { tombstoneId: number }).tombstoneId;
+    await db
+      .update(mobileUndoTombstones)
+      .set({ expiresAt: "2020-01-01T00:00:00.000Z" })
+      .where(eq(mobileUndoTombstones.id, tombstoneId));
+    expect(() => undoViaApi(tombstoneId)).toThrow(MobileApiError);
+    const removed = await listRemovedForItinerary(itinerary.id);
+    expect(removed.map((r) => r.tombstoneId)).not.toContain(tombstoneId);
+  });
+});

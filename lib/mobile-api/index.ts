@@ -8,6 +8,8 @@ import {
   itineraryDays,
   itinerarySections,
   itinerarySegments,
+  itineraryTravelLegs,
+  mobileUndoTombstones,
 } from "@/drizzle/schema";
 import { addDaysToISODate } from "@/lib/itineraries/dates";
 import { getSegmentsForDay } from "@/lib/itineraries";
@@ -419,6 +421,18 @@ export function createSegmentComposite(
   };
 }
 
+export const TOMBSTONE_TTL_DAYS = 7;
+
+function tombstoneExpiry(): string {
+  return new Date(Date.now() + TOMBSTONE_TTL_DAYS * 24 * 3600 * 1000).toISOString();
+}
+
+function purgeExpiredTombstones(tx: Tx): void {
+  tx.run(
+    sql`DELETE FROM mobile_undo_tombstones WHERE rowid IN (SELECT rowid FROM mobile_undo_tombstones WHERE expires_at < datetime('now') LIMIT 100)`
+  );
+}
+
 export function deleteSegmentComposite(
   tx: Tx,
   itineraryId: number,
@@ -442,7 +456,7 @@ export function deleteSegmentComposite(
     // Already gone: undo converges instead of erroring.
     return {
       status: 200,
-      payload: { deleted: false, itineraryRevision: readRevision(tx, itineraryId) },
+      payload: { deleted: false, tombstoneId: null, itineraryRevision: readRevision(tx, itineraryId) },
     };
   }
 
@@ -462,11 +476,115 @@ export function deleteSegmentComposite(
     throw new MobileApiError(404, "segment_not_found", "That item could not be found.");
   }
 
+  // Snapshot the segment and its legs so Undo can restore them with
+  // their original ids. SELECT * shape: new columns ride along.
+  const legs = tx
+    .select()
+    .from(itineraryTravelLegs)
+    .where(eq(itineraryTravelLegs.segmentId, segmentId))
+    .all();
+  const tombstone = tx
+    .insert(mobileUndoTombstones)
+    .values({
+      kind: "segment",
+      itineraryId,
+      label: segment.title,
+      payloadJson: JSON.stringify({ segment, legs }),
+      expiresAt: tombstoneExpiry(),
+    })
+    .returning()
+    .get();
+
   tx.delete(itinerarySegments).where(eq(itinerarySegments.id, segmentId)).run();
+  purgeExpiredTombstones(tx);
   return {
     status: 200,
-    payload: { deleted: true, itineraryRevision: readRevision(tx, itineraryId) },
+    payload: {
+      deleted: true,
+      tombstoneId: tombstone.id,
+      itineraryRevision: readRevision(tx, itineraryId),
+    },
   };
+}
+
+export function undoTombstoneComposite(
+  tx: Tx,
+  tombstoneId: number
+): { status: number; payload: unknown } {
+  const tombstone = tx
+    .select()
+    .from(mobileUndoTombstones)
+    .where(eq(mobileUndoTombstones.id, tombstoneId))
+    .get();
+  if (!tombstone || tombstone.expiresAt < new Date().toISOString()) {
+    throw new MobileApiError(410, "undo_expired", "That can no longer be brought back.");
+  }
+
+  if (tombstone.kind === "segment") {
+    const { segment, legs } = JSON.parse(tombstone.payloadJson) as {
+      segment: SegmentRow;
+      legs: (typeof itineraryTravelLegs.$inferSelect)[];
+    };
+    const day = tx
+      .select()
+      .from(itineraryDays)
+      .where(eq(itineraryDays.id, segment.dayId))
+      .get();
+    if (!day) {
+      throw new MobileApiError(409, "day_gone", "That day is gone, so the item can't go back.");
+    }
+    const clash = tx
+      .select({ id: itinerarySegments.id })
+      .from(itinerarySegments)
+      .where(eq(itinerarySegments.id, segment.id))
+      .get();
+    if (clash) {
+      throw new MobileApiError(409, "already_restored", "That item is already back.");
+    }
+    // In time mode the sort places it; in manual mode it keeps its
+    // old slot (manualPosition rides along in the snapshot).
+    tx.insert(itinerarySegments).values(segment).run();
+    for (const leg of legs) {
+      tx.insert(itineraryTravelLegs).values(leg).run();
+    }
+    tx.delete(mobileUndoTombstones).where(eq(mobileUndoTombstones.id, tombstoneId)).run();
+    return {
+      status: 200,
+      payload: {
+        restored: true,
+        kind: "segment",
+        segmentId: segment.id,
+        date: day.date,
+        itineraryRevision: tombstone.itineraryId ? readRevision(tx, tombstone.itineraryId) : null,
+      },
+    };
+  }
+
+  throw new MobileApiError(422, "undo_unsupported", "That can't be brought back from here.");
+}
+
+export interface RemovedItem {
+  tombstoneId: number;
+  kind: string;
+  label: string;
+  removedAt: string | null;
+}
+
+export async function listRemovedForItinerary(itineraryId: number): Promise<RemovedItem[]> {
+  const now = new Date().toISOString();
+  const rows = await db
+    .select()
+    .from(mobileUndoTombstones)
+    .where(eq(mobileUndoTombstones.itineraryId, itineraryId));
+  return rows
+    .filter((r) => r.expiresAt >= now)
+    .sort((a, b) => (a.id < b.id ? 1 : -1))
+    .map((r) => ({
+      tombstoneId: r.id,
+      kind: r.kind,
+      label: r.label,
+      removedAt: r.createdAt,
+    }));
 }
 
 // ---------------------------------------------------------------------
@@ -489,6 +607,7 @@ export interface MobileDay {
   dayId: number | null;
   title: string | null;
   dayNumber: number | null;
+  orderMode: string;
   segments: MobileSegment[];
 }
 
@@ -565,6 +684,7 @@ export async function getItineraryForMobile(
       dayId: day?.id ?? null,
       title: day?.title ?? null,
       dayNumber: day?.dayNumber ?? null,
+      orderMode: day?.orderMode ?? "time",
       segments,
     });
   }
@@ -572,5 +692,203 @@ export async function getItineraryForMobile(
   return {
     itinerary: { id: itinerary.id, title: itinerary.title, revision: itinerary.revision },
     days,
+  };
+}
+
+// ---------------------------------------------------------------------
+// Edit + move (mobile full pass slice 1)
+// ---------------------------------------------------------------------
+
+export const patchSegmentSchema = z
+  .object({
+    type: z.enum(["activity", "travel", "meal", "free_day"]).optional(),
+    title: z.string().trim().max(120, "Keep the name under 120 characters.").optional(),
+    startTime: nullableTime,
+    endTime: nullableTime,
+    location: z
+      .string()
+      .trim()
+      .max(200, "Keep the location under 200 characters.")
+      .nullable()
+      .optional(),
+    description: z
+      .string()
+      .trim()
+      .max(2000, "Keep the note under 2000 characters.")
+      .nullable()
+      .optional(),
+    date: z.string().regex(DATE_RE, "Pick a day on the trip.").optional(),
+    expectedRevision: z.number().int().positive().optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.date && !isRealDate(v.date)) {
+      ctx.addIssue({ code: "custom", path: ["date"], message: "That date doesn't exist." });
+    }
+    if (v.type && v.type !== "free_day" && v.title !== undefined && v.title.trim() === "") {
+      ctx.addIssue({ code: "custom", path: ["title"], message: "Please give it a name." });
+    }
+    if (v.type === "free_day" && (v.startTime || v.endTime)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["startTime"],
+        message: "A free day doesn't have times.",
+      });
+    }
+    if (v.startTime && v.endTime && v.endTime <= v.startTime) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endTime"],
+        message: "The end time has to be after the start time.",
+      });
+    }
+  });
+
+export type PatchSegmentInput = z.infer<typeof patchSegmentSchema>;
+
+export function parsePatchSegment(body: unknown): PatchSegmentInput {
+  const parsed = patchSegmentSchema.safeParse(body);
+  if (!parsed.success) {
+    const fields: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const key = String(issue.path[0] ?? "body");
+      if (!fields[key]) fields[key] = issue.message;
+    }
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      Object.values(fields)[0] ?? "Please check what you entered.",
+      fields
+    );
+  }
+  return parsed.data;
+}
+
+function segmentPayload(segment: SegmentRow, date: string) {
+  return {
+    id: segment.id,
+    dayId: segment.dayId,
+    date,
+    type: segment.type,
+    title: segment.title,
+    startTime: segment.startTime,
+    endTime: segment.endTime,
+    location: segment.location,
+    description: segment.instructions,
+    position: segment.position,
+  };
+}
+
+function loadSegmentInItinerary(tx: Tx, itineraryId: number, segmentId: number) {
+  const itinerary = tx
+    .select()
+    .from(itineraries)
+    .where(eq(itineraries.id, itineraryId))
+    .get();
+  if (!itinerary || itinerary.deletedAt) {
+    throw new MobileApiError(404, "itinerary_not_found", "This trip could not be found.");
+  }
+  const segment = tx
+    .select()
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.id, segmentId))
+    .get();
+  if (!segment) {
+    throw new MobileApiError(404, "segment_not_found", "That item could not be found.");
+  }
+  const day = tx
+    .select()
+    .from(itineraryDays)
+    .where(eq(itineraryDays.id, segment.dayId))
+    .get();
+  const section = day
+    ? tx
+        .select()
+        .from(itinerarySections)
+        .where(eq(itinerarySections.id, day.sectionId))
+        .get()
+    : null;
+  if (!day || !section || section.itineraryId !== itineraryId) {
+    throw new MobileApiError(404, "segment_not_found", "That item could not be found.");
+  }
+  return { segment, day };
+}
+
+/**
+ * Partial edit. Only fields present in the body are written, so
+ * desktop-only fields the phone sheet doesn't show (flight details,
+ * confirmation numbers, legs) are never clobbered. A date in the
+ * body moves the item to that day (find-or-create, appended last).
+ */
+export function updateSegmentComposite(
+  tx: Tx,
+  itineraryId: number,
+  segmentId: number,
+  input: PatchSegmentInput
+): { status: number; payload: unknown } {
+  const { segment, day } = loadSegmentInItinerary(tx, itineraryId, segmentId);
+
+  if (input.expectedRevision !== undefined) {
+    const current = readRevision(tx, itineraryId);
+    if (input.expectedRevision !== current) {
+      throw new MobileApiError(
+        409,
+        "stale_edit",
+        "This trip changed elsewhere. Reopen the item to see the latest."
+      );
+    }
+  }
+
+  const patch: Partial<SegmentRow> = {};
+  if (input.type !== undefined) patch.type = input.type;
+  if (input.title !== undefined) patch.title = input.title.trim() || segment.title;
+  if (input.startTime !== undefined) patch.startTime = input.startTime ?? null;
+  if (input.endTime !== undefined) patch.endTime = input.endTime ?? null;
+  if (input.location !== undefined) patch.location = input.location?.trim() ? input.location.trim() : null;
+  if (input.description !== undefined) {
+    patch.instructions = input.description?.trim() ? input.description.trim() : null;
+  }
+  if (patch.type === "free_day") {
+    patch.startTime = null;
+    patch.endTime = null;
+  }
+
+  let targetDay = day;
+  if (input.date && input.date !== day.date) {
+    const { day: moved } = findOrCreateDay(tx, itineraryId, input.date);
+    const maxRow = tx
+      .select({ max: sql<number>`COALESCE(MAX(position), 0)` })
+      .from(itinerarySegments)
+      .where(eq(itinerarySegments.dayId, moved.id))
+      .get();
+    patch.dayId = moved.id;
+    patch.position = (maxRow?.max ?? 0) + 1000;
+    patch.manualPosition = null;
+    targetDay = moved;
+  }
+
+  if (Object.keys(patch).length > 0) {
+    tx.update(itinerarySegments).set(patch).where(eq(itinerarySegments.id, segmentId)).run();
+  }
+
+  const updated = tx
+    .select()
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.id, segmentId))
+    .get()!;
+  const daySegments = tx
+    .select()
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.dayId, targetDay.id))
+    .all();
+
+  return {
+    status: 200,
+    payload: {
+      segment: segmentPayload(updated, targetDay.date),
+      day: { id: targetDay.id, date: targetDay.date, orderMode: targetDay.orderMode },
+      dayOrder: sortSegments(daySegments, targetDay.orderMode).map((s) => s.id),
+      itineraryRevision: readRevision(tx, itineraryId),
+    },
   };
 }
