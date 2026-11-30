@@ -238,3 +238,26 @@ export async function exportClientsToCSV(): Promise<string> {
   
   return csv;
 }
+
+/**
+ * Narrow field updaters for the phone API (clients-on-phone build,
+ * 2026-11-30). updateClient spreads its input, so a status-only
+ * caller risks blanking notes; these touch exactly one field and
+ * refuse deleted/anonymized rows. Return the updated row or null
+ * when the row is missing/not editable.
+ */
+export async function updateClientStatus(id: number, status: string) {
+  const result = await db.update(clients)
+    .set({ status, updatedAt: new Date().toISOString() })
+    .where(and(eq(clients.id, id), isNull(clients.deletedAt), eq(clients.isAnonymized, false)))
+    .returning();
+  return result[0] ?? null;
+}
+
+export async function updateClientNotes(id: number, notes: string | null) {
+  const result = await db.update(clients)
+    .set({ notes, updatedAt: new Date().toISOString() })
+    .where(and(eq(clients.id, id), isNull(clients.deletedAt), eq(clients.isAnonymized, false)))
+    .returning();
+  return result[0] ?? null;
+}

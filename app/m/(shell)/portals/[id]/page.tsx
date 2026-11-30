@@ -19,6 +19,7 @@ import PeopleSection from "@/components/mobile/PeopleSection";
 import RememberPortal from "@/components/mobile/RememberPortal";
 import PortalPreviewLink from "@/components/mobile/PortalPreviewLink";
 import type { MemberCardData } from "@/components/mobile/MemberCard";
+import { resolvePersonIdsByEmails } from "@/lib/mobile-api/clients";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,10 @@ export default async function MobilePortalDetailPage({
       itineraryUpdatedSinceView: v?.itineraryUpdatedSinceView ?? false,
     };
   });
+  const personIds = await resolvePersonIdsByEmails(cards.map((c) => c.email));
+  for (const c of cards) {
+    c.personId = personIds.get(c.email.trim().toLowerCase()) ?? null;
+  }
 
   return (
     <div>

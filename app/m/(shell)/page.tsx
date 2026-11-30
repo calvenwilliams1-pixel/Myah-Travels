@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { newInquiryCount } from "@/lib/mobile-api/clients";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,8 @@ const BUTTONS = [
   },
 ];
 
-export default function MobileHomePage() {
+export default async function MobileHomePage() {
+  const newInquiries = await newInquiryCount();
   return (
     <div>
       <h1 className="text-xl font-semibold mb-1">What would you like to do?</h1>
@@ -68,8 +70,16 @@ export default function MobileHomePage() {
           <Link
             key={b.href}
             href={b.href}
-            className="block bg-white border border-gray-200 rounded-xl p-3 shadow-sm hover:border-primary active:border-primary"
+            className="relative block bg-white border border-gray-200 rounded-xl p-3 shadow-sm hover:border-primary active:border-primary"
           >
+            {b.href === "/m/people" && newInquiries > 0 && (
+              <span
+                className="absolute top-2 right-2 min-w-5 h-5 px-1 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center"
+                aria-label={`${newInquiries} new ${newInquiries === 1 ? "inquiry" : "inquiries"}`}
+              >
+                {newInquiries}
+              </span>
+            )}
             <span className="text-primary">{b.icon}</span>
             <span className="block font-semibold text-gray-900 mt-2">{b.label}</span>
             <span className="block text-xs text-gray-500 mt-0.5">{b.blurb}</span>

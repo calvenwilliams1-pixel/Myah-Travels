@@ -18,6 +18,7 @@ const MIME: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".png": "image/png",
   ".webp": "image/webp",
+  ".gif": "image/gif",
   ".doc": "application/msword",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xls": "application/vnd.ms-excel",
@@ -249,11 +250,34 @@ export async function GET(
   const ext = path.extname(abs).toLowerCase();
   const contentType = MIME[ext] || "application/octet-stream";
 
+  // Uploaded files are untrusted content served same-origin under
+  // admin/portal cookies (clients-on-phone build, 2026-11-30).
+  // nosniff stops a browser re-interpreting a file as HTML; only
+  // images, PDFs and plain text render inline (the portal document
+  // viewer embeds those); everything else downloads. `?download=1`
+  // forces a download for inline types too (the phone inquiry
+  // detail uses it for PDFs — Android Chrome won't embed them).
+  // A sandbox CSP rides along on text and download-bound types;
+  // images/PDFs skip it so the shipped PDF viewer keeps working —
+  // nosniff + the explicit type map carry those.
+  const INLINE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf", ".txt"]);
+  const SANDBOX_SKIP = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf"]);
+  const forceDownload = _req.nextUrl.searchParams.get("download") === "1";
+  const disposition =
+    forceDownload || !INLINE_EXTS.has(ext)
+      ? `attachment; filename="${path.basename(abs).replace(/["\r\n]/g, "")}"`
+      : "inline";
+
   return new NextResponse(new Uint8Array(data), {
     status: 200,
     headers: {
       "Content-Type": contentType,
       "Content-Length": String(data.length),
+      "Content-Disposition": disposition,
+      "X-Content-Type-Options": "nosniff",
+      ...(SANDBOX_SKIP.has(ext)
+        ? {}
+        : { "Content-Security-Policy": "sandbox" }),
       // Itinerary photos have random immutable filenames — cache
       // them hard (still private: the route is auth-gated).
       "Cache-Control": rel.startsWith("itinerary-photos/")

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 
 export interface MemberCardData {
   id: number;
@@ -12,6 +13,8 @@ export interface MemberCardData {
   documentsOpened: number;
   documentsTotal: number;
   itineraryUpdatedSinceView: boolean;
+  /** Client-book record for this traveller, when one exists. */
+  personId?: number | null;
 }
 
 function fmtDate(iso: string | null): string {
@@ -247,6 +250,17 @@ export default function MemberCard({
             </>
           )}
         </div>
+      )}
+
+      {member.personId != null && (
+        <p className="mt-2">
+          <Link
+            href={`/m/people/${member.personId}`}
+            className="text-sm font-medium text-primary"
+          >
+            Client notes →
+          </Link>
+        </p>
       )}
     </div>
   );
