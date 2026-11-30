@@ -97,7 +97,7 @@ export const createNoticeSchema = z
     isPinned: z.boolean().optional(),
     emailTravellers: z.boolean().optional(),
     // Auto-expire (0044): ISO timestamp, or null/omitted = never.
-    expiresAt: z.string().datetime().nullable().optional(),
+    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
     // Urgent implies email on first post (attention copy).
     isUrgent: z.boolean().optional(),
   })
@@ -114,7 +114,7 @@ export const patchNoticeSchema = z
     content: z.string().trim().min(1, "Write the notice.").max(10000).optional(),
     isPinned: z.boolean().optional(),
     // null clears the auto-expire (back to Never).
-    expiresAt: z.string().datetime().nullable().optional(),
+    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
     isUrgent: z.boolean().optional(),
   })
   .strict()
