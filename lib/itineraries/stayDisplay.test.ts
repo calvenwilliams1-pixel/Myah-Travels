@@ -3,11 +3,11 @@ import { stayKindIcon, staySleepName, staySubline } from "./stayDisplay";
 
 describe("stayDisplay", () => {
   it("icons per kind, hotel as the default", () => {
-    expect(stayKindIcon("hotel")).toBe("🏨");
+    expect(stayKindIcon("hotel")).toBe("🛏️");
     expect(stayKindIcon("resort")).toBe("🏝️");
     expect(stayKindIcon("cruise")).toBe("🚢");
-    expect(stayKindIcon(null)).toBe("🏨");
-    expect(stayKindIcon(undefined)).toBe("🏨");
+    expect(stayKindIcon(null)).toBe("🛏️");
+    expect(stayKindIcon(undefined)).toBe("🛏️");
   });
 
   it("a ship sleeps 'Aboard …'; other kinds use the plain name", () => {

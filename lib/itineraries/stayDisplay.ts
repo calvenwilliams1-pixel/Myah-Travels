@@ -12,7 +12,7 @@ export interface StayLike {
 export function stayKindIcon(kind: string | null | undefined): string {
   if (kind === "cruise") return "🚢";
   if (kind === "resort") return "🏝️";
-  return "🏨";
+  return "🛏️";
 }
 
 /** "Aboard Icon of the Seas" on a ship, the plain name elsewhere. */

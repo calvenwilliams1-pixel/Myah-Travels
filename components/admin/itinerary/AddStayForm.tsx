@@ -20,7 +20,7 @@ interface AddStayFormProps {
 type StayKind = "hotel" | "resort" | "cruise";
 
 const KIND_OPTIONS: Array<{ value: StayKind; label: string }> = [
-  { value: "hotel", label: "🏨 Hotel" },
+  { value: "hotel", label: "🛏️ Hotel" },
   { value: "resort", label: "🏝️ Resort" },
   { value: "cruise", label: "🚢 Cruise" },
 ];

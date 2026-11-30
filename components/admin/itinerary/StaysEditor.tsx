@@ -19,7 +19,7 @@ interface StaysEditorProps {
 }
 
 const KIND_OPTIONS = [
-  { value: "hotel", label: "🏨 Hotel" },
+  { value: "hotel", label: "🛏️ Hotel" },
   { value: "resort", label: "🏝️ Resort" },
   { value: "cruise", label: "🚢 Cruise" },
 ];
