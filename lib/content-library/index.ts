@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { contentLibrary, portalItems, portals } from "@/drizzle/schema";
-import { eq, and, isNull, desc, like, inArray } from "drizzle-orm";
+import { eq, and, isNull, desc, like, inArray, or } from "drizzle-orm";
 
 export type LibraryItemType = "pdf" | "image" | "text";
 export type LibraryCategory = "guide" | "checklist" | "faq" | "alert" | "document" | "other";
@@ -22,7 +22,14 @@ export async function getLibraryItems(options?: { category?: string; search?: st
   }
 
   if (options?.search) {
-    conditions.push(like(contentLibrary.title, `%${options.search}%`));
+    // Title + description, like the phone's client-side search
+    // (parity pass, 2026-12-01).
+    conditions.push(
+      or(
+        like(contentLibrary.title, `%${options.search}%`),
+        like(contentLibrary.description, `%${options.search}%`)
+      )!
+    );
   }
 
   return db.select().from(contentLibrary).where(and(...conditions)).orderBy(desc(contentLibrary.createdAt));
@@ -53,6 +60,15 @@ export async function updateLibraryItem(id: number, data: Partial<LibraryItemDat
 export async function softDeleteLibraryItem(id: number) {
   return db.update(contentLibrary)
     .set({ deletedAt: new Date().toISOString() })
+    .where(eq(contentLibrary.id, id));
+}
+
+/** Undo a soft delete (desktop parity with the phone's Undo toast).
+ * Wall attachments were never removed — the wall hides soft-deleted
+ * library items at read time — so restoring brings them back. */
+export async function restoreLibraryItem(id: number) {
+  return db.update(contentLibrary)
+    .set({ deletedAt: null })
     .where(eq(contentLibrary.id, id));
 }
 

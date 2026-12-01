@@ -14,6 +14,11 @@ export async function GET() { try {
       id: p.id,
       name: p.name,
       slug: p.slug,
+      // Dates for pickers that show them (library "Add to a trip",
+      // parity pass 2026-12-01). Additive — existing consumers
+      // ignore the extra fields.
+      departureDate: p.departureDate,
+      returnDate: p.returnDate,
     })),
   });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

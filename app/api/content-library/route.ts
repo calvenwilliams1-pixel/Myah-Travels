@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
-import { getLibraryItems, addLibraryItem } from "@/lib/content-library";
+import { getLibraryItems, addLibraryItem, getLibraryUsageCounts } from "@/lib/content-library";
 import { AddLibraryItemSchema } from "@/lib/validation/portal";
 
 export async function GET(req: NextRequest) { try {
@@ -12,7 +12,16 @@ export async function GET(req: NextRequest) { try {
 
   const items = await getLibraryItems({ category, search });
 
-  return NextResponse.json({ items });
+  // Usage counts (parity pass, 2026-12-01): "On N trips" on the
+  // desktop list + delete-with-count warning + trip-picker state.
+  const usage = await getLibraryUsageCounts(items.map((i) => i.id));
+  const withUsage = items.map((item) => ({
+    ...item,
+    usageCount: usage.get(item.id)?.count ?? 0,
+    portalIds: usage.get(item.id)?.portalIds ?? [],
+  }));
+
+  return NextResponse.json({ items: withUsage });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function POST(req: NextRequest) { try {
