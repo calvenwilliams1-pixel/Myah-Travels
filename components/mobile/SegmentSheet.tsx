@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { MobileDay, MobileSegment } from "@/lib/mobile-api";
 import PhotoField from "@/components/shared/PhotoField";
 import { kindForSegmentType } from "@/lib/itinerary-photos-shared";
 import { Icon } from "@/components/ui/Icon";
 import { IconButton } from "@/components/ui/IconButton";
+import SuggestionList, { type SuggestionItem } from "@/components/mobile/SuggestionList";
+import { filterAndRank } from "@/lib/client/suggestion-rank";
 
 export interface SavedSegmentResult {
   segment: MobileSegment & { date: string; dayId: number };
@@ -143,8 +145,44 @@ export default function SegmentSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [titleSugg, setTitleSugg] = useState<SuggestionItem[]>([]);
+  const [locationSugg, setLocationSugg] = useState<SuggestionItem[]>([]);
+  const [pickedTitle, setPickedTitle] = useState<string | null>(null);
+  const [pickedLocation, setPickedLocation] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
   const keyRef = useRef(existing?.idempotencyKey ?? crypto.randomUUID());
+
+  // Suggestion memory, prefetched once at open; filtered + ranked
+  // on-device as she types.
+  useEffect(() => {
+    let cancelled = false;
+    const load = (field: string, set: (items: SuggestionItem[]) => void) => {
+      fetch(`/api/m/suggestions?field=${field}`, {
+        headers: { Accept: "application/json" },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!cancelled && d && Array.isArray(d.items)) {
+            set(d.items as SuggestionItem[]);
+          }
+        })
+        .catch(() => {});
+    };
+    load("segment_title", setTitleSugg);
+    load("segment_location", setLocationSugg);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const titleSuggestions = useMemo(
+    () => filterAndRank(titleSugg, title),
+    [titleSugg, title]
+  );
+  const locationSuggestions = useMemo(
+    () => filterAndRank(locationSugg, location),
+    [locationSugg, location]
+  );
 
   useEffect(() => {
     setOnline(navigator.onLine);
@@ -205,6 +243,32 @@ export default function SegmentSheet({
       const url = editing
         ? `/api/m/itineraries/${itineraryId}/segments/${segment.id}`
         : `/api/m/itineraries/${itineraryId}/segments`;
+      const sugg = [
+        ...(!isFreeDay && title.trim()
+          ? [
+              {
+                field: "segment.title",
+                event:
+                  pickedTitle && title.trim() === pickedTitle
+                    ? "accepted"
+                    : "typed_fresh",
+                value: title.trim(),
+              },
+            ]
+          : []),
+        ...(location.trim()
+          ? [
+              {
+                field: "segment.location",
+                event:
+                  pickedLocation && location.trim() === pickedLocation
+                    ? "accepted"
+                    : "typed_fresh",
+                value: location.trim(),
+              },
+            ]
+          : []),
+      ];
       const body: Record<string, unknown> = editing
         ? {
             type,
@@ -217,6 +281,7 @@ export default function SegmentSheet({
             imageAlt,
             expectedRevision: revision,
             ...(moveDate && moveDate !== day.date ? { date: moveDate } : {}),
+            ...(sugg.length ? { sugg } : {}),
           }
         : {
             date: day.date,
@@ -228,6 +293,7 @@ export default function SegmentSheet({
             description: description.trim() || null,
             imagePath,
             imageAlt,
+            ...(sugg.length ? { sugg } : {}),
           };
       const res = await api(url, {
         method: editing ? "PATCH" : "POST",
@@ -407,10 +473,22 @@ export default function SegmentSheet({
             <input
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (pickedTitle && e.target.value !== pickedTitle) {
+                  setPickedTitle(null);
+                }
+              }}
               placeholder="e.g. Dinner at Mario's"
               className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
               maxLength={120}
+            />
+            <SuggestionList
+              items={titleSuggestions}
+              onPick={(item) => {
+                setTitle(item.label);
+                setPickedTitle(item.label);
+              }}
             />
             <label className="block font-sans text-sm font-medium text-ui-text mb-1">Start time</label>
             <input
@@ -463,9 +541,21 @@ export default function SegmentSheet({
             <input
               type="text"
               value={location}
-              onChange={(e) => setLocation(e.target.value)}
+              onChange={(e) => {
+                setLocation(e.target.value);
+                if (pickedLocation && e.target.value !== pickedLocation) {
+                  setPickedLocation(null);
+                }
+              }}
               className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
               maxLength={200}
+            />
+            <SuggestionList
+              items={locationSuggestions}
+              onPick={(item) => {
+                setLocation(item.label);
+                setPickedLocation(item.label);
+              }}
             />
             <label className="block font-sans text-sm font-medium text-ui-text mb-1">Note</label>
             <textarea

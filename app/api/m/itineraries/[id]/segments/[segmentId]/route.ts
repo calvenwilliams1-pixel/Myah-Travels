@@ -9,6 +9,7 @@ import {
   withIdempotency,
 } from "@/lib/mobile-api";
 import { recordSegmentSave } from "@/lib/suggestions/record";
+import { recordSuggestionTelemetry } from "@/lib/mobile-api/suggestions";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -85,6 +86,7 @@ export async function PATCH(
 
     if (!result.replayed && result.status >= 200 && result.status < 300 && oldValues) {
       await recordSegmentSave(oldValues, effectiveSegmentRecordValues(oldValues, input));
+      await recordSuggestionTelemetry(input.sugg);
     }
 
     return mobileJson(result.payload, result.status, {

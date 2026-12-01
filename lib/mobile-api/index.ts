@@ -17,6 +17,7 @@ import {
   portals,
 } from "@/drizzle/schema";
 import { addDaysToISODate } from "@/lib/itineraries/dates";
+import { suggSchema } from "./sugg-schema";
 import { getSegmentsForDay } from "@/lib/itineraries";
 import {
   PHOTO_FOLDER,
@@ -131,6 +132,7 @@ export const createSegmentSchema = z
       .optional(),
     imagePath: PhotoPathSchema,
     imageAlt: PhotoAltSchema,
+    sugg: suggSchema,
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -867,6 +869,7 @@ export const patchSegmentSchema = z
       .optional(),
     imagePath: PhotoPathSchema,
     imageAlt: PhotoAltSchema,
+    sugg: suggSchema,
     date: z.string().regex(DATE_RE, "Pick a day on the trip.").optional(),
     expectedRevision: z.number().int().positive().optional(),
   })

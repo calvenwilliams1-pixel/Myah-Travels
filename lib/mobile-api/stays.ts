@@ -11,7 +11,7 @@ import { MobileApiError, TOMBSTONE_TTL_DAYS } from "./index";
 import { createStay, deleteStay, updateStay, type StayData } from "@/lib/itineraries";
 import { getCruiseLines, getResortBrands } from "@/lib/suggestions/statics";
 import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
-import { suggSchema } from "./suggestions";
+import { suggSchema } from "./sugg-schema";
 
 /**
  * Stays for /api/m (mobile full pass slice 5). Writes go through the

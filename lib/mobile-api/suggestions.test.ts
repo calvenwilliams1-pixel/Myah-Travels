@@ -8,7 +8,7 @@ import {
   recordSuggestionTelemetry,
 } from "./suggestions";
 import { parseStay } from "./stays";
-import { MobileApiError } from "./index";
+import { MobileApiError, parseCreateSegment, parsePatchSegment } from "./index";
 
 /**
  * /api/m suggestions prefetch + telemetry (2026-11-30).
@@ -136,6 +136,37 @@ describe("sugg in stay schemas", () => {
           event: "accepted" as const,
         })),
       })
+    ).toThrow(MobileApiError);
+  });
+});
+
+describe("sugg in segment schemas", () => {
+  it("accepts sugg on create + patch, rejects bad entries", () => {
+    const created = parseCreateSegment({
+      date: "2027-03-21",
+      type: "meal",
+      title: "Dinner",
+      sugg: [
+        { field: "segment.title", event: "accepted", value: "Dinner" },
+        { field: "segment.location", event: "typed_fresh", value: "Pier 9" },
+      ],
+    });
+    expect(created.sugg).toHaveLength(2);
+    const patched = parsePatchSegment({
+      title: "Lunch",
+      sugg: [{ field: "segment.title", event: "typed_fresh", value: "Lunch" }],
+    });
+    expect(patched.sugg).toHaveLength(1);
+    expect(() =>
+      parseCreateSegment({
+        date: "2027-03-21",
+        type: "meal",
+        title: "Dinner",
+        sugg: [{ field: "segment.title", event: "nope" }],
+      })
+    ).toThrow(MobileApiError);
+    expect(() =>
+      parsePatchSegment({ sugg: [{ field: "segment.title", event: "accepted", extra: 1 }] })
     ).toThrow(MobileApiError);
   });
 });

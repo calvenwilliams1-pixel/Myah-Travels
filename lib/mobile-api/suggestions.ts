@@ -2,6 +2,10 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { suggestionEvents } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
+import type { SuggEntry } from "./sugg-schema";
+
+export { suggSchema } from "./sugg-schema";
+export type { SuggEntry } from "./sugg-schema";
 import { isAutocompleteEnabled } from "@/lib/suggestions/config";
 import { listEntitiesForPrefetch } from "@/lib/suggestions/entities";
 import { listAllFieldValues } from "@/lib/suggestions/field-values";
@@ -103,17 +107,8 @@ export async function getMobileSuggestions(
 // Idempotency-Key, non-fatal. Mirrors POST /api/suggestions/telemetry.
 // ---------------------------------------------------------------------
 
-const suggEntrySchema = z
-  .object({
-    field: z.string().min(1).max(60),
-    event: z.enum(["accepted", "typed_fresh"]),
-    value: z.string().max(200).optional(),
-  })
-  .strict();
-
-export const suggSchema = z.array(suggEntrySchema).max(4).optional();
-
-export type SuggEntry = z.infer<typeof suggEntrySchema>;
+// Schema lives in ./sugg-schema (leaf module, avoids a circular
+// import with ./index which embeds it in the segment schemas).
 
 export async function recordSuggestionTelemetry(
   entries: SuggEntry[] | undefined

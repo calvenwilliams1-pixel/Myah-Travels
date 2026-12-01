@@ -6,6 +6,7 @@ import {
   withIdempotency,
 } from "@/lib/mobile-api";
 import { recordSegmentSave } from "@/lib/suggestions/record";
+import { recordSuggestionTelemetry } from "@/lib/mobile-api/suggestions";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -52,6 +53,7 @@ export async function POST(
         title: input.type === "free_day" ? null : input.title ?? null,
         location: input.location ?? null,
       });
+      await recordSuggestionTelemetry(input.sugg);
     }
 
     return mobileJson(result.payload, result.status, {
