@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { entities } from "@/drizzle/schema";
-import { eq, and, like, desc } from "drizzle-orm";
+import { eq, and, like, desc, sql } from "drizzle-orm";
 
 export interface Entity {
   id: number;
@@ -96,6 +96,23 @@ export async function getRecentEntities(kind: string, limit = 5): Promise<Entity
 
 export async function deleteEntity(id: number): Promise<void> {
   await db.delete(entities).where(eq(entities.id, id));
+}
+
+/**
+ * Rename support (mobile record-on-save): when a stay is renamed, the
+ * old entity loses one use. Floors at 0 and never deletes the row.
+ */
+export async function decrementEntity(kind: string, canonicalName: string): Promise<void> {
+  const trimmed = canonicalName.trim();
+  if (!trimmed) return;
+  const now = new Date().toISOString();
+  await db
+    .update(entities)
+    .set({
+      useCount: sql`MAX(${entities.useCount} - 1, 0)`,
+      lastUsedAt: now,
+    })
+    .where(and(eq(entities.kind, kind), eq(entities.canonicalName, trimmed)));
 }
 
 function hydrate(row: typeof entities.$inferSelect): Entity {

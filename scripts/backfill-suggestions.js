@@ -6,8 +6,16 @@
 //
 // Idempotent: re-running replaces counts from the fresh aggregate.
 //
-// Run: node scripts/backfill-suggestions.js
+// Run: node scripts/backfill-suggestions.js [--dry-run]
+//   --dry-run computes and prints what would be written, then
+//   exits without touching the database.
+//
+// Stay notes are deliberately NOT mined (2026-11-30): notes can
+// contain client names, and the mobile recording allowlist is
+// stay name/address + segment title/location only.
 // ============================================================
+
+const DRY_RUN = process.argv.includes("--dry-run");
 
 const Database = require("better-sqlite3");
 const path = require("path");
@@ -106,11 +114,10 @@ function recordEntity(kind, canonicalName, identity) {
 }
 
 function backfillStays() {
-  const rows = db.prepare("SELECT hotel_name, address, notes FROM itinerary_stays").all();
+  const rows = db.prepare("SELECT hotel_name, address FROM itinerary_stays").all();
   for (const r of rows) {
     recordField(FIELD_KEYS.STAY_HOTEL_NAME, r.hotel_name);
     recordField(FIELD_KEYS.STAY_ADDRESS, r.address);
-    recordField(FIELD_KEYS.STAY_NOTES, r.notes);
     if (r.hotel_name) {
       const identity = {};
       if (r.address) identity.address = norm.freeform(r.address);
@@ -203,13 +210,19 @@ function flushEntities() {
 }
 
 function run() {
-  console.log("Backfilling suggestions from existing data...");
+  console.log("Backfilling suggestions from existing data..." + (DRY_RUN ? " (dry run)" : ""));
   const staysCount = backfillStays();
   const segmentsCount = backfillSegments();
   const legsCount = backfillLegs();
   const sectionsCount = backfillSections();
   const daysCount = backfillDays();
   console.log("  Walked: " + staysCount + " stays, " + segmentsCount + " segments, " + legsCount + " legs, " + sectionsCount + " sections, " + daysCount + " days");
+  if (DRY_RUN) {
+    console.log("  Would write: " + fieldValueCounts.size + " field values, " + entityCounts.size + " entities");
+    console.log("Dry run — nothing written.");
+    db.close();
+    return;
+  }
   const fv = flushFieldValues();
   const en = flushEntities();
   console.log("  Wrote: " + fv + " field values, " + en + " entities");

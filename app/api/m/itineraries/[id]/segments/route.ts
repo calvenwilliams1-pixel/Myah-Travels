@@ -5,6 +5,7 @@ import {
   parseCreateSegment,
   withIdempotency,
 } from "@/lib/mobile-api";
+import { recordSegmentSave } from "@/lib/suggestions/record";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -42,6 +43,16 @@ export async function POST(
       body: input,
       execute: (tx) => createSegmentComposite(tx, itineraryId, input),
     });
+
+    // Suggestion memory: record after the transaction commits,
+    // never on replay. The synthetic "Free day" title was never
+    // typed, so it isn't recorded.
+    if (!result.replayed && result.status >= 200 && result.status < 300) {
+      await recordSegmentSave(null, {
+        title: input.type === "free_day" ? null : input.title ?? null,
+        location: input.location ?? null,
+      });
+    }
 
     return mobileJson(result.payload, result.status, {
       ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),

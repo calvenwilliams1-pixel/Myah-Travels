@@ -3,9 +3,12 @@ import { MobileApiError } from "@/lib/mobile-api";
 import { withIdempotencyAsync } from "@/lib/mobile-api/people";
 import {
   deleteStayComposite,
+  effectiveStayRecordValues,
   parsePatchStay,
+  readStayRecordValues,
   updateStayComposite,
 } from "@/lib/mobile-api/stays";
+import { recordStaySave } from "@/lib/suggestions/record";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -37,6 +40,9 @@ export async function PATCH(
     const itineraryId = Number(params.id);
     const stayId = Number(params.stayId);
 
+    // Pre-save values for change-only suggestion recording.
+    const oldValues = await readStayRecordValues(stayId);
+
     const result = await withIdempotencyAsync({
       key,
       endpoint: `PATCH /api/m/itineraries/${itineraryId}/stays/${stayId}`,
@@ -44,6 +50,10 @@ export async function PATCH(
       body: input,
       execute: () => updateStayComposite(itineraryId, stayId, input),
     });
+
+    if (!result.replayed && result.status >= 200 && result.status < 300 && oldValues) {
+      await recordStaySave(oldValues, effectiveStayRecordValues(oldValues, input));
+    }
 
     return mobileJson(result.payload, result.status, {
       ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),

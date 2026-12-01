@@ -123,3 +123,21 @@ export async function listAllFieldValues(fieldKey: string, limit = 100): Promise
 export async function deleteFieldValue(id: number): Promise<void> {
   await db.delete(fieldValues).where(eq(fieldValues.id, id));
 }
+
+/**
+ * Rename support (mobile record-on-save): when a saved value changes,
+ * the old key loses one use. Floors at 0 and never deletes the row —
+ * a 0-count value simply stops being suggested.
+ */
+export async function decrementFieldValue(fieldKey: string, value: string): Promise<void> {
+  const trimmed = value.trim();
+  if (!trimmed) return;
+  const now = new Date().toISOString();
+  await db
+    .update(fieldValues)
+    .set({
+      useCount: sql`MAX(${fieldValues.useCount} - 1, 0)`,
+      lastUsedAt: now,
+    })
+    .where(and(eq(fieldValues.fieldKey, fieldKey), eq(fieldValues.value, trimmed)));
+}

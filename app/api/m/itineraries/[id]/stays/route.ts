@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { MobileApiError } from "@/lib/mobile-api";
 import { withIdempotencyAsync } from "@/lib/mobile-api/people";
 import { createStayComposite, parseStay } from "@/lib/mobile-api/stays";
+import { recordStaySave } from "@/lib/suggestions/record";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -40,6 +41,16 @@ export async function POST(
       body: input,
       execute: () => createStayComposite(itineraryId, input),
     });
+
+    // Suggestion memory: record after the write, never on replay.
+    // recordStaySave swallows its own failures.
+    if (!result.replayed && result.status >= 200 && result.status < 300) {
+      await recordStaySave(null, {
+        hotelName: input.hotelName,
+        address: input.address ?? null,
+        kind: input.kind,
+      });
+    }
 
     return mobileJson(result.payload, result.status, {
       ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),

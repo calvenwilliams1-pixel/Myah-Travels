@@ -280,6 +280,39 @@ export async function deleteStayComposite(
   return { status: 200, payload: { deleted: true, tombstoneId: tombstone.id } };
 }
 
+/**
+ * Suggestion-memory bookkeeping for the /api/m stay writes
+ * (2026-11-30): the route handlers read the pre-save values here,
+ * then call recordStaySave after the write commits. Only the
+ * allowlisted fields (name/address/kind) ever leave this module.
+ */
+export async function readStayRecordValues(
+  stayId: number
+): Promise<{ hotelName: string; address: string | null; kind: string } | null> {
+  const rows = await db
+    .select({
+      hotelName: itineraryStays.hotelName,
+      address: itineraryStays.address,
+      kind: itineraryStays.kind,
+    })
+    .from(itineraryStays)
+    .where(eq(itineraryStays.id, stayId))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export function effectiveStayRecordValues(
+  oldV: { hotelName: string; address: string | null; kind: string },
+  input: Partial<StayInput>
+): { hotelName: string; address: string | null; kind: string } {
+  const patch = toStayData(input);
+  return {
+    hotelName: patch.hotelName ?? oldV.hotelName,
+    address: patch.address !== undefined ? patch.address : oldV.address,
+    kind: patch.kind ?? oldV.kind,
+  };
+}
+
 export interface MobileCatalogs {
   cruiseLines: { name: string; ships: string[] }[];
   resortBrands: string[];

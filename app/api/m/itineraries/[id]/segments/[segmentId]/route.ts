@@ -2,10 +2,13 @@ import { NextRequest } from "next/server";
 import {
   MobileApiError,
   deleteSegmentComposite,
+  effectiveSegmentRecordValues,
   parsePatchSegment,
+  readSegmentRecordValues,
   updateSegmentComposite,
   withIdempotency,
 } from "@/lib/mobile-api";
+import { recordSegmentSave } from "@/lib/suggestions/record";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -68,6 +71,10 @@ export async function PATCH(
     const itineraryId = Number(params.id);
     const segmentId = Number(params.segmentId);
 
+    // Pre-save values for change-only suggestion recording
+    // (read outside the write transaction).
+    const oldValues = readSegmentRecordValues(segmentId);
+
     const result = withIdempotency({
       key,
       endpoint: `PATCH /api/m/itineraries/${itineraryId}/segments/${segmentId}`,
@@ -75,6 +82,10 @@ export async function PATCH(
       body: input,
       execute: (tx) => updateSegmentComposite(tx, itineraryId, segmentId, input),
     });
+
+    if (!result.replayed && result.status >= 200 && result.status < 300 && oldValues) {
+      await recordSegmentSave(oldValues, effectiveSegmentRecordValues(oldValues, input));
+    }
 
     return mobileJson(result.payload, result.status, {
       ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),

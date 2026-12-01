@@ -967,6 +967,40 @@ function loadSegmentInItinerary(tx: Tx, itineraryId: number, segmentId: number) 
 }
 
 /**
+ * Suggestion-memory bookkeeping for the /api/m segment writes
+ * (2026-11-30): the route handlers read the pre-save values here
+ * (outside the write transaction), then call recordSegmentSave
+ * after the transaction commits. Only title/location — the
+ * allowlisted fields — ever leave this module.
+ */
+export function readSegmentRecordValues(
+  segmentId: number
+): { title: string; location: string | null } | null {
+  const row = db
+    .select({ title: itinerarySegments.title, location: itinerarySegments.location })
+    .from(itinerarySegments)
+    .where(eq(itinerarySegments.id, segmentId))
+    .get();
+  return row ?? null;
+}
+
+export function effectiveSegmentRecordValues(
+  oldV: { title: string; location: string | null },
+  input: PatchSegmentInput
+): { title: string; location: string | null } {
+  return {
+    title:
+      input.title !== undefined ? input.title.trim() || oldV.title : oldV.title,
+    location:
+      input.location !== undefined
+        ? input.location?.trim()
+          ? input.location.trim()
+          : null
+        : oldV.location,
+  };
+}
+
+/**
  * Partial edit. Only fields present in the body are written, so
  * desktop-only fields the phone sheet doesn't show (flight details,
  * confirmation numbers, legs) are never clobbered. A date in the
