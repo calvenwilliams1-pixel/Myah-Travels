@@ -1,8 +1,35 @@
+import fs from "fs/promises";
+import path from "path";
 import { db } from "@/lib/db";
 import { portalItems, contentLibrary, itineraries } from "@/drizzle/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { ITINERARY_SOURCE_TYPES } from "@/types/portal-items";
 import { defaultDisplayModeForType, type DisplayMode } from "./display-mode";
+
+const UPLOADS_DIR =
+  process.env.UPLOADS_DIR || path.join(process.cwd(), "data", "uploads");
+
+/**
+ * Byte size of an uploads file for the offline precache caps
+ * (per-portal offline PWA, 2026-12-01). Same traversal guard as the
+ * uploads route: the resolved path must stay inside UPLOADS_DIR.
+ * Any failure (missing file, bad path) reads as null — the wall
+ * must never fail to render over a stat.
+ */
+async function uploadsFileSize(rel: string | null): Promise<number | null> {
+  if (!rel || rel.includes("..") || rel.startsWith("/")) return null;
+  const realRoot = path.resolve(UPLOADS_DIR);
+  const realFile = path.resolve(path.join(UPLOADS_DIR, rel));
+  if (!realFile.startsWith(realRoot + path.sep) && realFile !== realRoot) {
+    return null;
+  }
+  try {
+    const stat = await fs.stat(realFile);
+    return stat.isFile() ? stat.size : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface PortalSpecificItemData {
   title: string;
@@ -45,9 +72,13 @@ export async function getPortalItemsWithContent(portalId: number) {
             resolvedCategory: null,
             resolvedFilePath: null,
             resolvedTextContent: null,
+            resolvedFileSize: null,
+            itineraryRevision: null,
+            itineraryUpdatedAt: null,
           };
         }
 
+        const resolvedFilePath = libItem[0].filePath ?? null;
         return {
           ...item,
           isMissing: false,
@@ -55,8 +86,11 @@ export async function getPortalItemsWithContent(portalId: number) {
           resolvedDescription: libItem[0].description ?? null,
           resolvedType: libItem[0].type,
           resolvedCategory: libItem[0].category ?? null,
-          resolvedFilePath: libItem[0].filePath ?? null,
+          resolvedFilePath,
           resolvedTextContent: libItem[0].textContent ?? null,
+          resolvedFileSize: await uploadsFileSize(resolvedFilePath),
+          itineraryRevision: null,
+          itineraryUpdatedAt: null,
         };
       }
 
@@ -76,6 +110,9 @@ export async function getPortalItemsWithContent(portalId: number) {
             resolvedCategory: null,
             resolvedFilePath: null,
             resolvedTextContent: null,
+            resolvedFileSize: null,
+            itineraryRevision: null,
+            itineraryUpdatedAt: null,
           };
         }
 
@@ -88,9 +125,15 @@ export async function getPortalItemsWithContent(portalId: number) {
           resolvedCategory: null,
           resolvedFilePath: null,
           resolvedTextContent: null,
+          resolvedFileSize: null,
+          // Offline PWA: revision drives the "Itinerary updated"
+          // indicator; updatedAt is the best-effort display stamp.
+          itineraryRevision: itinerary[0].revision,
+          itineraryUpdatedAt: itinerary[0].updatedAt ?? null,
         };
       }
 
+      const resolvedFilePath = item.filePath ?? null;
       return {
         ...item,
         isMissing: false,
@@ -98,8 +141,11 @@ export async function getPortalItemsWithContent(portalId: number) {
         resolvedDescription: item.description ?? null,
         resolvedType: item.type ?? "pdf",
         resolvedCategory: item.category ?? null,
-        resolvedFilePath: item.filePath ?? null,
+        resolvedFilePath,
         resolvedTextContent: item.textContent ?? null,
+        resolvedFileSize: await uploadsFileSize(resolvedFilePath),
+        itineraryRevision: null,
+        itineraryUpdatedAt: null,
       };
     })
   );

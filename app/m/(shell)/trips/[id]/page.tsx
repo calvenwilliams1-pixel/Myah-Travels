@@ -102,6 +102,7 @@ export default async function MobileTripPage({
         documentsOpened: v?.documentsOpened ?? 0,
         documentsTotal: v?.documentsTotal ?? 0,
         itineraryUpdatedSinceView: v?.itineraryUpdatedSinceView ?? false,
+        offlineReadyAt: v?.offlineReadyAt ?? null,
       };
     });
   }

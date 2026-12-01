@@ -1,6 +1,6 @@
 import React from "react";
-import Image from "next/image";
 import { resolveReferenceLabel } from "@/lib/itineraries/referenceTypes";
+import { resolveSectionTimezone } from "@/lib/itineraries/derive";
 import { getPalette } from "@/lib/theme/palettes";
 import { palettePairings } from "@/lib/theme/pairings";
 import { fontPairingOverrideVars } from "@/lib/theme/font-pairings";
@@ -16,7 +16,11 @@ import { stayKindIcon, staySleepName, staySubline } from "@/lib/itineraries/stay
 import { tripSummaryStrip } from "@/lib/itineraries/tripSummary";
 import PrintButton from "./PrintButton";
 import CardPhoto from "./CardPhoto";
-import type { PhotoUrls } from "@/lib/itinerary-photos-shared";
+import {
+  isValidPhotoPath,
+  photoVariantPath,
+  type PhotoUrls,
+} from "@/lib/itinerary-photos-shared";
 
 interface Segment {
   id: number;
@@ -115,6 +119,8 @@ interface Section {
   startDate: string | null;
   endDate: string | null;
   themePresetOverride: string | null;
+  /** Section timezone (IANA); null/absent = inherit the itinerary's. */
+  timezone?: string | null;
   days: Day[];
   stays: Stay[];
 }
@@ -129,6 +135,10 @@ interface Itinerary {
   themePack?: string | null;
   /** theme_art JSON overrides; null/absent = pack defaults. */
   themeArt?: string | null;
+  /** Itinerary timezone (IANA); sections may override it. */
+  timezone?: string | null;
+  /** Last direct edit stamp (ISO); null/absent = no stamp shown. */
+  updatedAt?: string | null;
   sections: Section[];
 }
 
@@ -187,10 +197,22 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
     primary: coverTheme.primary,
     accent: coverTheme.accent,
   });
+  // Cover photo: served as a plain <img> (no optimizer) so the
+  // offline PWA caches exactly one URL per image. Itinerary-photo
+  // covers use the pre-derived 1100px WebP variant directly.
+  const coverRelPath = coverImage
+    ? coverImage.startsWith("/api/uploads/")
+      ? coverImage.slice("/api/uploads/".length)
+      : coverImage.startsWith("/")
+        ? null
+        : coverImage
+    : null;
   const coverSrc = coverImage
-    ? coverImage.startsWith("/")
-      ? coverImage
-      : `/api/uploads/${coverImage}`
+    ? coverRelPath && isValidPhotoPath(coverRelPath)
+      ? `/api/uploads/${photoVariantPath(coverRelPath)}`
+      : coverImage.startsWith("/")
+        ? coverImage
+        : `/api/uploads/${coverImage}`
     : null;
   const summary = tripSummaryStrip(itinerary.sections);
   const totalDays = itinerary.sections.reduce((sum, s) => sum + s.days.length, 0);
@@ -240,13 +262,10 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
         <div className="cover-page relative overflow-hidden rounded-2xl mb-10 print:rounded-none print:border print:border-gray-300">
           {coverSrc ? (
             <>
-              <Image
+              <img
                 src={coverSrc}
                 alt=""
-                fill
-                priority
-                sizes="(max-width: 1024px) 100vw, 1024px"
-                className="object-cover print:hidden"
+                className="absolute inset-0 w-full h-full object-cover print:hidden"
               />
               <div className="absolute inset-0 bg-black/25 print:hidden" aria-hidden="true" />
               <div className="hero-scrim print:hidden" aria-hidden="true" />
@@ -284,6 +303,7 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
             key={section.id}
             section={section}
             itineraryTheme={itinerary.themePreset}
+            itineraryTimezone={itinerary.timezone ?? null}
             packPaletteName={theme.packPaletteName}
             sitePalette={sitePalette}
             dividerArtId={theme.dividerArtId}
@@ -291,6 +311,12 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
         ))}
 
         <SignOff assetId={theme.coverArtId} accent={coverTheme.accent} />
+
+        {itinerary.updatedAt && (
+          <p className="text-xs text-gray-500 mt-6 print:hidden">
+            Snapshot · Last updated {formatSnapshotStamp(itinerary.updatedAt)}
+          </p>
+        )}
       </div>
 
       {/* Print footer */}
@@ -304,16 +330,22 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
 function SectionView({
   section,
   itineraryTheme,
+  itineraryTimezone,
   packPaletteName,
   sitePalette,
   dividerArtId,
 }: {
   section: Section;
   itineraryTheme: string | null;
+  itineraryTimezone: string | null;
   packPaletteName: string | null;
   sitePalette: { primary: string; accent: string };
   dividerArtId: string | null;
 }) {
+  // Effective timezone for this section's day cards (section wins
+  // over itinerary; "" = UTC fallback, matching derive.ts).
+  const resolvedTz =
+    resolveSectionTimezone(section, { timezone: itineraryTimezone }) ?? "";
   const theme = resolveThemePalette(section, itineraryTheme, packPaletteName, sitePalette);
   const pairings = palettePairings({
     name: section.title,
@@ -418,7 +450,7 @@ function SectionView({
         {section.days.map((day, i) => (
           <React.Fragment key={day.id}>
             {i > 0 && dividerArtId && <DividerRule assetId={dividerArtId} />}
-            <DayView day={day} stays={section.stays} dividerArtId={dividerArtId} />
+            <DayView day={day} stays={section.stays} dividerArtId={dividerArtId} timezone={resolvedTz} />
           </React.Fragment>
         ))}
       </div>
@@ -430,10 +462,14 @@ function DayView({
   day,
   stays,
   dividerArtId,
+  timezone,
 }: {
   day: Day;
   stays: Stay[];
   dividerArtId: string | null;
+  /** Resolved section timezone ("" = UTC fallback) for the offline
+   * client's client-side "today" recompute. */
+  timezone: string;
 }) {
   const stayTonight = stays.find(
     (s) => s.checkInDate <= day.date && day.date < s.checkOutDate
@@ -445,6 +481,8 @@ function DayView({
     <div
       className="day-card print:border-gray-300 print:break-inside-avoid print:shadow-none"
       style={{ borderLeft: "4px solid var(--itinerary-accent-ui, var(--itinerary-accent))" }}
+      data-date={day.date}
+      data-tz={timezone}
     >
       <div className="bg-gray-50 px-4 py-3 border-b border-gray-200 print:bg-gray-100">
         <div className="flex items-center gap-2">
@@ -876,6 +914,21 @@ function formatDate(dateStr: string): string {
     });
   } catch {
     return dateStr;
+  }
+}
+
+/** "Snapshot · Last updated" stamp: full date + time, client voice. */
+function formatSnapshotStamp(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("en-US", {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
   }
 }
 

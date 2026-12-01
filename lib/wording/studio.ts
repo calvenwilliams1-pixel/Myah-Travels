@@ -53,8 +53,16 @@ export const STUDIO_SURFACES: StudioSurface[] = [
   {
     id: "session",
     title: "Session ended message",
-    blurb: "What a client sees when their visit times out and they are signed out.",
-    keys: ["session_heading", "session_body"],
+    blurb: "What a client sees when their visit times out, their link expires, or their trip portal closes.",
+    keys: [
+      "session_heading",
+      "session_body",
+      "link_expired_ribbon",
+      "portal_paused_ribbon",
+      "trip_ended_heading",
+      "trip_ended_body",
+      "trip_ended_remove_hint",
+    ],
   },
   {
     id: "about",

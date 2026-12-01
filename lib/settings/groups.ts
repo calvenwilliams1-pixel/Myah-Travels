@@ -16,6 +16,7 @@ export const SETTINGS_GROUPS = {
   fonts: ["font_pairing"],
   links: ["instagram_url", "youtube_url", "footer_text"],
   logo: ["logo_path"],
+  portal: ["portal_install_label"],
 } as const;
 
 export type SettingsGroup = keyof typeof SETTINGS_GROUPS;

@@ -107,6 +107,11 @@
   .day-card {
     @apply overflow-hidden rounded-xl border border-gray-200 bg-white shadow-card;
   }
+  /* Today's card on the itinerary page, marked client-side by
+     TodayMarker (data-date/data-tz recompute — offline-safe). */
+  .day-card.is-today {
+    box-shadow: 0 0 0 2px var(--itinerary-accent-ui, var(--itinerary-accent));
+  }
   /* One section spacing rhythm. */
   .section-y {
     @apply py-14 md:py-20;

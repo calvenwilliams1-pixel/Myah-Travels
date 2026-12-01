@@ -20,6 +20,9 @@ export const portalMembers = sqliteTable(
     banReason: text("ban_reason"),
     linkRevokedAt: text("link_revoked_at"),
     personId: integer("person_id"),
+    // Offline PWA (2026-12-01): stamped when the member's device
+    // reports its portal cache is verified complete.
+    offlineReadyAt: text("offline_ready_at"),
     createdAt: text("created_at").default(sql`CURRENT_TIMESTAMP`),
     deletedAt: text("deleted_at"),
   },

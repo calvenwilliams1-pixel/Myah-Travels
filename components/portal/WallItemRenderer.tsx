@@ -3,6 +3,7 @@ import DOMPurify from "isomorphic-dompurify";
 import { PURIFY_CONFIG } from "@/lib/editor/extensions";
 import DocumentViewer from "./DocumentViewer";
 import ExpandableText from "./ExpandableText";
+import OfflineDocMarker from "./OfflineDocMarker";
 import { resolveDisplayMode } from "@/lib/portal-items/display-mode";
 
 interface WallItemProps {
@@ -18,6 +19,9 @@ interface WallItemProps {
     displayMode?: string | null;
     portalSlug?: string;
     itineraryId?: number | null;
+    resolvedFileSize?: number | null;
+    itineraryRevision?: number | null;
+    itineraryUpdatedAt?: string | null;
   };
   mode?: "client" | "admin-preview";
   portalId?: number;
@@ -118,6 +122,7 @@ export default function WallItemRenderer({
             >
               Download
             </a>
+            <OfflineDocMarker url={fileUrl} size={item.resolvedFileSize ?? null} />
           </div>
         )}
         {fileUrl && embeddable && (

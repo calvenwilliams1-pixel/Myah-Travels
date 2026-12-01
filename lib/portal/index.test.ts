@@ -21,6 +21,8 @@ import {
   getMemberLinkInfo,
   banMember,
   unbanMember,
+  getPortalSessionState,
+  hashToken,
 } from "./index";
 import { addLibraryItem, softDeleteLibraryItem } from "@/lib/content-library";
 import {
@@ -337,5 +339,91 @@ describe("guarded sends: timestamps and ban cycle", () => {
     // cooldown to protect: the send goes through.
     const result = await sendMagicLinkToMember(portal.id, member.id);
     expect(result.status).toBe("sent");
+  });
+});
+
+describe("getPortalSessionState (offline PWA)", () => {
+  const portalIds: number[] = [];
+
+  afterAll(async () => {
+    for (const portalId of portalIds) {
+      await db.delete(portalSessions).where(eq(portalSessions.portalId, portalId));
+      await db.delete(portalMagicLinks).where(eq(portalMagicLinks.portalId, portalId));
+      await db.delete(portalMembers).where(eq(portalMembers.portalId, portalId));
+      await db.delete(portals).where(eq(portals.id, portalId));
+    }
+  });
+
+  async function setupSession(expiresAt: Date) {
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const [portal] = await createPortal({ name: `State Test ${stamp}` });
+    portalIds.push(portal.id);
+    const [member] = await addPortalMember(portal.id, `state-${stamp}@example.com`);
+    const sessionId = `raw-session-${stamp}`;
+    await db.insert(portalSessions).values({
+      id: hashToken(sessionId),
+      portalId: portal.id,
+      memberId: member.id,
+      expiresAt: expiresAt.toISOString(),
+    });
+    return { portal, member, sessionId };
+  }
+
+  it("valid session for an active member is ok", async () => {
+    const { portal, sessionId } = await setupSession(
+      new Date(Date.now() + 24 * 3600 * 1000)
+    );
+    const result = await getPortalSessionState(sessionId, portal);
+    expect(result.state).toBe("ok");
+    expect(result.session?.portalId).toBe(portal.id);
+  });
+
+  it("banned member with a live session row is banned (and the row survives the ban)", async () => {
+    const { portal, member, sessionId } = await setupSession(
+      new Date(Date.now() + 24 * 3600 * 1000)
+    );
+    await banMember(member.id, "test ban");
+
+    // banMember must NOT delete the session row any more — the
+    // discriminated state (and pause/resume) depends on it.
+    const rows = await db.select().from(portalSessions)
+      .where(eq(portalSessions.id, hashToken(sessionId)));
+    expect(rows).toHaveLength(1);
+
+    const result = await getPortalSessionState(sessionId, portal);
+    expect(result.state).toBe("banned");
+  });
+
+  it("unban restores ok with the same cookie (pause/resume)", async () => {
+    const { portal, member, sessionId } = await setupSession(
+      new Date(Date.now() + 24 * 3600 * 1000)
+    );
+    await banMember(member.id);
+    expect((await getPortalSessionState(sessionId, portal)).state).toBe("banned");
+    await unbanMember(member.id);
+    expect((await getPortalSessionState(sessionId, portal)).state).toBe("ok");
+  });
+
+  it("expired session for an active member is expired", async () => {
+    const { portal, sessionId } = await setupSession(
+      new Date(Date.now() - 3600 * 1000)
+    );
+    const result = await getPortalSessionState(sessionId, portal);
+    expect(result.state).toBe("expired");
+  });
+
+  it("banned wins over expired so the purge signal is never masked", async () => {
+    const { portal, member, sessionId } = await setupSession(
+      new Date(Date.now() - 3600 * 1000)
+    );
+    await banMember(member.id);
+    const result = await getPortalSessionState(sessionId, portal);
+    expect(result.state).toBe("banned");
+  });
+
+  it("unknown session id and missing cookie are expired", async () => {
+    const { portal } = await setupSession(new Date(Date.now() + 3600 * 1000));
+    expect((await getPortalSessionState("no-such-session", portal)).state).toBe("expired");
+    expect((await getPortalSessionState(undefined, portal)).state).toBe("expired");
   });
 });

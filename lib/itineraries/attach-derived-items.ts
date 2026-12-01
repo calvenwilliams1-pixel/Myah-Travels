@@ -2,9 +2,20 @@ import { getFullItinerary } from "./index";
 import {
   deriveGlance,
   deriveDayByDay,
+  resolveSectionTimezone,
 } from "./derive";
 import { todayISOInTimezone } from "./dates";
 import type { GlanceData, DayByDayState } from "./derive";
+
+/** One row of the compact day index the wall banner uses to
+ * recompute "today" client-side (offline snapshots stay correct). */
+export interface DayIndexEntry {
+  date: string;
+  tz: string;
+  dayNumber: number;
+  title: string | null;
+  sectionTitle: string;
+}
 
 interface PortalItemLike {
   id: number;
@@ -27,6 +38,8 @@ export async function attachDerivedItems<T extends PortalItemLike>(
 ): Promise<(T & {
   glance?: GlanceData;
   dayByDay?: DayByDayState;
+  dayIndex?: DayIndexEntry[];
+  itineraryTz?: string | null;
   itineraryFontPairing?: string | null;
   derivedError?: boolean;
 })[]> {
@@ -68,7 +81,29 @@ export async function attachDerivedItems<T extends PortalItemLike>(
           full.title ||
           "your trip";
         const dayByDay = deriveDayByDay(full, new Date(), destination);
-        return { ...item, dayByDay, itineraryFontPairing: full.fontPairing ?? null };
+        // Compact day index for client-side today recompute. Day
+        // numbers mirror deriveDayByDay: 1-based over all days
+        // sorted by date across sections.
+        const dayIndex: DayIndexEntry[] = (full.sections ?? [])
+          .flatMap((section: any) =>
+            (section.days ?? []).map((day: any) => ({ section, day }))
+          )
+          .filter(({ day }: any) => !!day.date)
+          .sort((a: any, b: any) => String(a.day.date).localeCompare(String(b.day.date)))
+          .map(({ section, day }: any, i: number) => ({
+            date: day.date,
+            tz: resolveSectionTimezone(section, full) ?? "",
+            dayNumber: i + 1,
+            title: day.title ?? null,
+            sectionTitle: section.title ?? section.baseCity ?? "",
+          }));
+        return {
+          ...item,
+          dayByDay,
+          dayIndex,
+          itineraryTz: (full as any).timezone ?? null,
+          itineraryFontPairing: full.fontPairing ?? null,
+        };
       } catch (err) {
         console.error(
           `[attach-derived-items] derive failed for portal_item ${item.id} (itinerary ${item.itineraryId}):`,

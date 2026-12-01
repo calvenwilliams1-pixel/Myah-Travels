@@ -124,12 +124,113 @@ export async function recordView(args: RecordViewArgs): Promise<boolean> {
   return true;
 }
 
+export interface RecordOfflineReadyArgs {
+  portalId: number;
+  memberId: number;
+  /** Itinerary the device cached, when the client reports one. */
+  itineraryId?: number;
+  /** Itinerary revision the device holds (clamped to the server's). */
+  revision?: number;
+  /** Injectable clock for tests; defaults to the real now. */
+  now?: Date;
+}
+
+/**
+ * Record a device's offline-ready report (per-portal offline PWA,
+ * 2026-12-01): the portal cache on the member's phone is verified
+ * complete. Stamps portal_members.offline_ready_at, and when the
+ * report names an itinerary + revision, syncs that itinerary's
+ * lastSeenVersion — a sync report, not a view, so viewCount is
+ * never incremented (a fresh row starts at 0). The reported
+ * revision is clamped to the server's current revision and never
+ * moves lastSeenVersion backwards. Returns false (and writes
+ * nothing) for the promo portal or a member who doesn't belong
+ * to the portal — same contract as recordView.
+ */
+export async function recordOfflineReady(
+  args: RecordOfflineReadyArgs
+): Promise<boolean> {
+  const now = args.now ?? new Date();
+  const nowIso = now.toISOString();
+
+  const portalRows = await db
+    .select({ isPromo: portals.isPromo })
+    .from(portals)
+    .where(eq(portals.id, args.portalId))
+    .limit(1);
+  if (portalRows.length === 0 || portalRows[0].isPromo) return false;
+
+  const stamped = await db
+    .update(portalMembers)
+    .set({ offlineReadyAt: nowIso })
+    .where(
+      and(
+        eq(portalMembers.id, args.memberId),
+        eq(portalMembers.portalId, args.portalId)
+      )
+    )
+    .returning({ id: portalMembers.id });
+  if (stamped.length === 0) return false;
+
+  if (args.itineraryId !== undefined && args.revision !== undefined) {
+    const itin = await db
+      .select({ id: itineraries.id, revision: itineraries.revision })
+      .from(itineraries)
+      .where(
+        and(
+          eq(itineraries.id, args.itineraryId),
+          eq(itineraries.portalId, args.portalId)
+        )
+      )
+      .limit(1);
+    if (itin.length > 0) {
+      const reported = Math.min(args.revision, itin[0].revision);
+      const existing = await db
+        .select()
+        .from(portalItemViews)
+        .where(
+          and(
+            eq(portalItemViews.memberId, args.memberId),
+            eq(portalItemViews.itemKind, "itinerary"),
+            eq(portalItemViews.itemId, args.itineraryId)
+          )
+        )
+        .limit(1);
+      if (existing.length === 0) {
+        await db.insert(portalItemViews).values({
+          portalId: args.portalId,
+          memberId: args.memberId,
+          itemKind: "itinerary",
+          itemId: args.itineraryId,
+          firstViewedAt: nowIso,
+          lastViewedAt: nowIso,
+          viewCount: 0,
+          lastSeenVersion: Math.max(0, reported),
+        });
+      } else {
+        const row = existing[0];
+        await db
+          .update(portalItemViews)
+          .set({
+            lastViewedAt: nowIso,
+            lastSeenVersion: Math.max(row.lastSeenVersion ?? 0, reported),
+          })
+          .where(eq(portalItemViews.id, row.id));
+      }
+    }
+  }
+
+  return true;
+}
+
 export interface MemberViewSummary {
   /** ISO timestamp of the member's last wall visit, if any. */
   lastVisitedAt: string | null;
   documentsOpened: number;
   documentsTotal: number;
   itineraryUpdatedSinceView: boolean;
+  /** ISO timestamp of the member's last offline-ready report, if any. */
+  offlineReadyAt: string | null;
 }
 
 /** Per-member view summary for the admin Members list. */
@@ -170,6 +271,7 @@ export async function getMemberViewSummary(
         documentsOpened: 0,
         documentsTotal,
         itineraryUpdatedSinceView: false,
+        offlineReadyAt: null,
       } satisfies MemberViewSummary);
     if (v.itemKind === "wall") {
       cur.lastVisitedAt = v.lastViewedAt
@@ -189,6 +291,36 @@ export async function getMemberViewSummary(
     }
     map.set(v.memberId, cur);
   }
+
+  // Offline-ready lives on the member row, not in view rows — a
+  // member can be offline-ready before any view row exists (the
+  // cache-fill visit may not have stamped one yet), so merge it
+  // in independently of the views loop.
+  const readyMembers = await db
+    .select({ id: portalMembers.id, offlineReadyAt: portalMembers.offlineReadyAt })
+    .from(portalMembers)
+    .where(
+      and(
+        eq(portalMembers.portalId, portalId),
+        isNotNull(portalMembers.offlineReadyAt)
+      )
+    );
+  for (const m of readyMembers) {
+    const cur =
+      map.get(m.id) ??
+      ({
+        lastVisitedAt: null,
+        documentsOpened: 0,
+        documentsTotal,
+        itineraryUpdatedSinceView: false,
+        offlineReadyAt: null,
+      } satisfies MemberViewSummary);
+    cur.offlineReadyAt = m.offlineReadyAt
+      ? parseDbTimestamp(m.offlineReadyAt).toISOString()
+      : null;
+    map.set(m.id, cur);
+  }
+
   return map;
 }
 

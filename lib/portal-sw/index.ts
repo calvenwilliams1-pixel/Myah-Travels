@@ -1,0 +1,748 @@
+/**
+ * Portal offline service worker source.
+ *
+ * The worker itself ships as a plain-JS string (PORTAL_SW_SOURCE)
+ * served by the /portal/sw.js route handler. It is assembled from
+ * self-contained function declarations via .toString() so unit
+ * tests can import the exact pure helpers the worker runs. Helpers
+ * must never close over module state or use imports — service
+ * worker globals only.
+ *
+ * Cache discipline: this worker only ever touches caches named
+ * mct-portal-*. The /m worker owns mct-m-*.
+ */
+
+export interface PortalPrecacheJson {
+  v: number;
+  portalId: number;
+  slug: string;
+  purgeAfter: string | null;
+  departureDate: string | null;
+  pages: string[];
+  documents: { url: string; size: number | null }[];
+  photos: string[];
+  hero: string | null;
+  itineraries: { id: number; url: string; revision: number | null; updatedAt: string | null }[];
+  caps: { perFile: number; perPortal: number };
+}
+
+export type PortalStateAction = "update" | "keep-ribbon" | "purge" | "passthrough";
+
+/** Cache key for a URL: origin + pathname, query and hash stripped. */
+export function stripQueryKey(url: string): string {
+  try {
+    const parsed = new URL(url, "https://mct.invalid");
+    return parsed.origin + parsed.pathname;
+  } catch {
+    return url.split("?")[0].split("#")[0];
+  }
+}
+
+/** Portal slug from a pathname, or null for reserved/non-portal paths. */
+export function parsePortalSlug(pathname: string): string | null {
+  const reserved = ["access", "consume", "logout", "sw.js", "ended", "offline"];
+  const match = /^\/portal\/([^/]+)(?:\/.*)?$/.exec(pathname);
+  if (!match) return null;
+  const slug = match[1];
+  if (reserved.indexOf(slug) !== -1) return null;
+  return slug;
+}
+
+/** True for wall and itinerary page URLs (full URL or bare pathname). */
+export function isPortalPageUrl(url: string): boolean {
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    pathname = url.split("?")[0].split("#")[0];
+  }
+  const wall = /^\/portal\/([^/]+)\/?$/.exec(pathname);
+  const itinerary = /^\/portal\/([^/]+)\/itinerary\/\d+\/?$/.exec(pathname);
+  const slug = wall ? wall[1] : itinerary ? itinerary[1] : null;
+  if (!slug) return false;
+  const reserved = ["access", "consume", "logout", "sw.js", "ended", "offline"];
+  return reserved.indexOf(slug) === -1;
+}
+
+/** Document precache caps: per-file and running per-portal total. */
+export function withinCaps(
+  size: number | null | undefined,
+  caps: { perFile: number; perPortal: number },
+  currentTotal: number
+): boolean {
+  if (size == null) return true;
+  if (size > caps.perFile) return false;
+  return currentTotal + size <= caps.perPortal;
+}
+
+/**
+ * What the worker does with a navigation response, by portal state.
+ * "ok" only updates the cache when the page also carries
+ * mct-portal-pwa="1" (installable portals); the promo portal omits
+ * it and passes through untouched. `pwa === undefined` (legacy
+ * one-arg calls) is treated as enabled.
+ */
+export function stateAction(
+  state: string | null | undefined,
+  pwa?: string | null
+): PortalStateAction {
+  if (state === "ok") {
+    if (pwa === undefined) return "update";
+    return pwa === "1" ? "update" : "passthrough";
+  }
+  if (state === "expired" || state === "paused") return "keep-ribbon";
+  if (state === "banned") return "purge";
+  return "passthrough";
+}
+
+/** Content of <meta name="..."> in an HTML string, either attr order. */
+export function extractMeta(html: string, name: string): string | null {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nameFirst = new RegExp(
+    "<meta[^>]*\\bname\\s*=\\s*[\"']" + escaped + "[\"'][^>]*\\bcontent\\s*=\\s*[\"']([^\"']*)[\"']",
+    "i"
+  );
+  const contentFirst = new RegExp(
+    "<meta[^>]*\\bcontent\\s*=\\s*[\"']([^\"']*)[\"'][^>]*\\bname\\s*=\\s*[\"']" + escaped + "[\"']",
+    "i"
+  );
+  const match = nameFirst.exec(html) || contentFirst.exec(html);
+  return match ? match[1] : null;
+}
+
+/** Same-origin asset URLs referenced by an HTML string. */
+export function extractAssetUrls(html: string): string[] {
+  const prefixes = ["/_next/static/", "/api/uploads/", "/images/", "/icons/portal/"];
+  const found: string[] = [];
+  const seen: Record<string, boolean> = {};
+  const push = (candidate: string) => {
+    const url = candidate.trim();
+    if (!url || seen[url]) return;
+    for (const prefix of prefixes) {
+      if (url.indexOf(prefix) === 0) {
+        seen[url] = true;
+        found.push(url);
+        return;
+      }
+    }
+  };
+  const attrRe = /\b(?:src|href)\s*=\s*["']([^"']+)["']/gi;
+  let match: RegExpExecArray | null;
+  while ((match = attrRe.exec(html)) !== null) push(match[1]);
+  const srcsetRe = /\bsrcset\s*=\s*["']([^"']+)["']/gi;
+  while ((match = srcsetRe.exec(html)) !== null) {
+    for (const part of match[1].split(",")) {
+      push(part.trim().split(/\s+/)[0] ?? "");
+    }
+  }
+  return found;
+}
+
+/** The embedded precache manifest from wall HTML, or null. */
+export function extractPrecacheJson(html: string): PortalPrecacheJson | null {
+  const match =
+    /<script[^>]*\bid\s*=\s*["']mct-portal-precache["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]) as PortalPrecacheJson;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The worker body. Everything lives inside main() so .toString()
+ * carries the whole implementation; the pure helpers above are
+ * emitted ahead of it in the source string.
+ */
+function main(): void {
+  type SwScope = {
+    addEventListener(type: string, listener: (event: never) => void): void;
+    skipWaiting(): Promise<void>;
+    clients: {
+      claim(): Promise<void>;
+      matchAll(options?: { includeUncontrolled?: boolean }): Promise<{ postMessage(msg: unknown): void }[]>;
+    };
+  };
+  type SwExtendableEvent = { waitUntil(promise: Promise<unknown>): void };
+  type SwFetchEvent = SwExtendableEvent & {
+    request: Request;
+    respondWith(response: Promise<Response>): void;
+  };
+  type SwMessageEvent = SwExtendableEvent & {
+    data: unknown;
+    source: { postMessage(msg: unknown): void } | null;
+  };
+  const sw = self as unknown as SwScope;
+  const REGISTRY_CACHE = "mct-portal-registry";
+  const SHARED_CACHE = "mct-portal-shared";
+  const NETWORK_TIMEOUT_MS = 3000;
+  const SW_VERSION = 1;
+  void SW_VERSION;
+  const contentCacheName = (id: number | string): string => "mct-portal-" + id + "-content";
+
+  interface RegistryEntry {
+    portalId: number | null;
+    purgeAfter: string | null;
+    state: string | null;
+    updatedAt: string | null;
+    revision: number | null;
+    ready?: boolean;
+  }
+
+  const registryKey = (slug: string): string => "/__registry__/" + slug;
+
+  async function getRegistry(slug: string): Promise<RegistryEntry | null> {
+    try {
+      const cache = await caches.open(REGISTRY_CACHE);
+      const hit = await cache.match(registryKey(slug));
+      if (!hit) return null;
+      return (await hit.json()) as RegistryEntry;
+    } catch {
+      return null;
+    }
+  }
+
+  async function setRegistry(slug: string, entry: RegistryEntry): Promise<void> {
+    const cache = await caches.open(REGISTRY_CACHE);
+    await cache.put(
+      registryKey(slug),
+      new Response(JSON.stringify(entry), {
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+  }
+
+  async function deleteRegistry(slug: string): Promise<void> {
+    const cache = await caches.open(REGISTRY_CACHE);
+    await cache.delete(registryKey(slug));
+  }
+
+  async function listRegistry(): Promise<{ slug: string; entry: RegistryEntry }[]> {
+    const out: { slug: string; entry: RegistryEntry }[] = [];
+    try {
+      const cache = await caches.open(REGISTRY_CACHE);
+      const keys = await cache.keys();
+      for (const key of keys) {
+        const pathname = new URL(key.url).pathname;
+        const match = /^\/__registry__\/(.+)$/.exec(pathname);
+        if (!match) continue;
+        const hit = await cache.match(key);
+        if (!hit) continue;
+        try {
+          out.push({ slug: decodeURIComponent(match[1]), entry: (await hit.json()) as RegistryEntry });
+        } catch {
+          // Corrupt entry: skip it; orphan sweep will clean its cache.
+        }
+      }
+    } catch {
+      // Registry unreadable: treat as empty.
+    }
+    return out;
+  }
+
+  async function fetchWithTimeout(url: string): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), NETWORK_TIMEOUT_MS);
+    try {
+      return await fetch(url, { signal: controller.signal, credentials: "same-origin" });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function injectStateScript(html: string, state: string): string {
+    const script = '<script>window.__MCT_PORTAL_STATE="' + state + '"</script>';
+    if (html.indexOf("</head>") !== -1) return html.replace("</head>", script + "</head>");
+    return script + html;
+  }
+
+  function htmlResponse(html: string): Response {
+    return new Response(html, {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
+
+  async function notifyClients(message: Record<string, unknown>): Promise<void> {
+    const clients = await sw.clients.matchAll({ includeUncontrolled: true });
+    for (const client of clients) client.postMessage(message);
+  }
+
+  /** Fetch + store any missing snapshot assets, then the HTML last. */
+  async function snapshotPage(
+    cache: Cache,
+    url: string,
+    html: string
+  ): Promise<void> {
+    const assets = extractAssetUrls(html);
+    for (const asset of assets) {
+      try {
+        if (await cache.match(asset)) continue;
+        const shared = await caches.open(SHARED_CACHE);
+        if (await shared.match(asset)) continue;
+        const res = await fetch(asset, { credentials: "same-origin" });
+        if (res.status === 200) await cache.put(asset, res);
+      } catch {
+        // Best-effort: one bad asset never blocks the page snapshot.
+      }
+    }
+    await cache.put(stripQueryKey(url), htmlResponse(html));
+  }
+
+  async function cacheTotalBytes(cache: Cache): Promise<number> {
+    let total = 0;
+    const keys = await cache.keys();
+    for (const key of keys) {
+      const hit = await cache.match(key);
+      if (!hit) continue;
+      try {
+        total += (await hit.clone().blob()).size;
+      } catch {
+        // Unreadable entry contributes nothing.
+      }
+    }
+    return total;
+  }
+
+  /** Evict the oldest-ended other portal to make room. Returns true if one went. */
+  async function evictOldestEnded(excludePortalId: number): Promise<boolean> {
+    const entries = await listRegistry();
+    const candidates = entries
+      .filter(
+        (e) =>
+          e.entry.portalId != null &&
+          e.entry.portalId !== excludePortalId &&
+          !!e.entry.purgeAfter
+      )
+      .sort((a, b) => String(a.entry.purgeAfter).localeCompare(String(b.entry.purgeAfter)));
+    const victim = candidates[0];
+    if (!victim || victim.entry.portalId == null) return false;
+    await caches.delete(contentCacheName(victim.entry.portalId));
+    await deleteRegistry(victim.slug);
+    return true;
+  }
+
+  async function putWithQuotaRetry(
+    cache: Cache,
+    key: string,
+    response: Response,
+    portalId: number
+  ): Promise<boolean> {
+    try {
+      await cache.put(key, response);
+      return true;
+    } catch (err) {
+      if ((err as Error)?.name !== "QuotaExceededError") return false;
+      const evicted = await evictOldestEnded(portalId);
+      if (!evicted) return false;
+      try {
+        await cache.put(key, response.clone());
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  async function precacheFill(precache: PortalPrecacheJson): Promise<void> {
+    const portalId = precache.portalId;
+    const slug = precache.slug;
+    const caps = precache.caps || { perFile: 5242880, perPortal: 26214400 };
+    const cache = await caches.open(contentCacheName(portalId));
+
+    // Pages first (wall + itineraries): only snapshot ok+pwa pages.
+    const pageUrls = Array.from(
+      new Set([...(precache.pages || []), ...(precache.itineraries || []).map((i) => i.url)])
+    );
+    for (const pageUrl of pageUrls) {
+      try {
+        const res = await fetch(pageUrl, { credentials: "same-origin" });
+        if (res.status !== 200) continue;
+        const html = await res.text();
+        if (stateAction(extractMeta(html, "mct-portal-state"), extractMeta(html, "mct-portal-pwa")) !== "update") {
+          continue;
+        }
+        await snapshotPage(cache, pageUrl, html);
+      } catch {
+        // Offline mid-fill: keep whatever landed.
+      }
+    }
+
+    // Documents under caps, full 200s only (never a Range request).
+    let total = await cacheTotalBytes(cache);
+    for (const doc of precache.documents || []) {
+      try {
+        if (!withinCaps(doc.size, caps, total)) continue;
+        if (await cache.match(doc.url)) continue;
+        const res = await fetch(doc.url, { credentials: "same-origin" });
+        if (res.status !== 200) continue;
+        const size = (await res.clone().blob()).size;
+        if (!withinCaps(size, caps, total)) continue;
+        if (await putWithQuotaRetry(cache, doc.url, res, portalId)) total += size;
+      } catch {
+        // Skip this document; the marker stays "open once online".
+      }
+    }
+
+    // Photos + hero.
+    const photoUrls = [...(precache.photos || []), ...(precache.hero ? [precache.hero] : [])];
+    for (const photoUrl of photoUrls) {
+      try {
+        if (await cache.match(photoUrl)) continue;
+        const res = await fetch(photoUrl, { credentials: "same-origin" });
+        if (res.status === 200) await putWithQuotaRetry(cache, photoUrl, res, portalId);
+      } catch {
+        // Best-effort.
+      }
+    }
+
+    // Verify the essentials landed before claiming readiness.
+    const wallHit = await cache.match("/portal/" + slug);
+    let itinerariesOk = true;
+    for (const itin of precache.itineraries || []) {
+      if (!(await cache.match(itin.url))) itinerariesOk = false;
+    }
+    if (wallHit && itinerariesOk) {
+      const updatedAt = new Date().toISOString();
+      const existing = await getRegistry(slug);
+      await setRegistry(slug, {
+        portalId,
+        purgeAfter: precache.purgeAfter ?? existing?.purgeAfter ?? null,
+        state: "ok",
+        updatedAt,
+        revision: existing?.revision ?? null,
+        ready: true,
+      });
+      await notifyClients({ type: "mct-cache-ready", slug, updatedAt });
+    }
+  }
+
+  async function handleNavigation(
+    request: Request,
+    slug: string,
+    event: SwFetchEvent
+  ): Promise<Response> {
+    const url = request.url;
+    let networkResponse: Response | null = null;
+    try {
+      networkResponse = await fetchWithTimeout(url);
+    } catch {
+      networkResponse = null;
+    }
+
+    if (networkResponse && networkResponse.status < 400) {
+      const html = await networkResponse.clone().text();
+      const state = extractMeta(html, "mct-portal-state");
+      const pwa = extractMeta(html, "mct-portal-pwa");
+      const action = stateAction(state, pwa);
+      const metaPortalId = extractMeta(html, "mct-portal-id");
+      const metaRevision = extractMeta(html, "mct-portal-revision");
+      const revision = metaRevision ? Number(metaRevision) : null;
+
+      if (action === "update") {
+        const existing = await getRegistry(slug);
+        const portalId = metaPortalId ? Number(metaPortalId) : existing?.portalId ?? null;
+        if (portalId != null && !Number.isNaN(portalId)) {
+          const updatedAt = new Date().toISOString();
+          await setRegistry(slug, {
+            portalId,
+            purgeAfter: extractMeta(html, "mct-portal-purge-after") || existing?.purgeAfter || null,
+            state: "ok",
+            updatedAt,
+            revision: revision ?? existing?.revision ?? null,
+            ready: existing?.ready,
+          });
+          if (
+            revision != null &&
+            existing?.revision != null &&
+            revision !== existing.revision
+          ) {
+            event.waitUntil(
+              notifyClients({ type: "mct-itinerary-updated", slug, revision })
+            );
+          }
+          const cache = await caches.open(contentCacheName(portalId));
+          event.waitUntil(snapshotPage(cache, url, html));
+          const precache = extractPrecacheJson(html);
+          if (precache) event.waitUntil(precacheFill(precache));
+        }
+        return networkResponse;
+      }
+
+      if (action === "keep-ribbon" && state) {
+        const existing = await getRegistry(slug);
+        const portalId = metaPortalId ? Number(metaPortalId) : existing?.portalId ?? null;
+        if (existing || portalId != null) {
+          await setRegistry(slug, {
+            portalId: portalId ?? existing?.portalId ?? null,
+            purgeAfter: existing?.purgeAfter ?? null,
+            state,
+            updatedAt: existing?.updatedAt ?? null,
+            revision: existing?.revision ?? null,
+            ready: existing?.ready,
+          });
+        }
+        if (portalId != null && !Number.isNaN(portalId)) {
+          const cache = await caches.open(contentCacheName(portalId));
+          const hit = await cache.match(stripQueryKey(url));
+          if (hit) return htmlResponse(injectStateScript(await hit.text(), state));
+        }
+        return networkResponse;
+      }
+
+      if (action === "purge") {
+        const existing = await getRegistry(slug);
+        const portalId = metaPortalId ? Number(metaPortalId) : existing?.portalId ?? null;
+        if (portalId != null && !Number.isNaN(portalId)) {
+          await caches.delete(contentCacheName(portalId));
+        }
+        await setRegistry(slug, {
+          portalId: portalId ?? existing?.portalId ?? null,
+          purgeAfter: null,
+          state: "banned",
+          updatedAt: new Date().toISOString(),
+          revision: null,
+        });
+        const shared = await caches.open(SHARED_CACHE);
+        const ended = await shared.match("/portal/ended");
+        return ended || networkResponse;
+      }
+
+      // passthrough: promo portal, captive portal, or non-portal HTML.
+      return networkResponse;
+    }
+
+    if (networkResponse) return networkResponse;
+
+    // Network failure / timeout: serve from cache by registry state.
+    const registry = await getRegistry(slug);
+    const shared = await caches.open(SHARED_CACHE);
+    if (registry?.state === "banned") {
+      const ended = await shared.match("/portal/ended");
+      if (ended) return ended;
+    }
+    if (registry?.portalId != null) {
+      const cache = await caches.open(contentCacheName(registry.portalId));
+      const hit = await cache.match(stripQueryKey(url));
+      if (hit) {
+        const html = await hit.text();
+        if (registry.state === "expired" || registry.state === "paused") {
+          return htmlResponse(injectStateScript(html, registry.state));
+        }
+        return htmlResponse(html);
+      }
+    }
+    const anyHit = await caches.match(stripQueryKey(url));
+    if (anyHit) return anyHit;
+    const offline = await shared.match("/portal/offline");
+    return offline || Response.error();
+  }
+
+  async function handleSharedAsset(request: Request): Promise<Response> {
+    const anyHit = await caches.match(request.url);
+    if (anyHit) return anyHit;
+    const res = await fetch(request);
+    if (res.status === 200) {
+      const shared = await caches.open(SHARED_CACHE);
+      await shared.put(request.url, res.clone());
+    }
+    return res;
+  }
+
+  async function handleUpload(request: Request): Promise<Response> {
+    const keys = await caches.keys();
+    for (const key of keys) {
+      if (!/^mct-portal-\d+-content$/.test(key)) continue;
+      const cache = await caches.open(key);
+      const hit = await cache.match(request.url);
+      if (hit) return hit;
+    }
+    const res = await fetch(request);
+    if (res.status !== 200) return res;
+    let target: Cache | null = null;
+    try {
+      const referrerSlug = request.referrer
+        ? parsePortalSlug(new URL(request.referrer).pathname)
+        : null;
+      if (referrerSlug) {
+        const registry = await getRegistry(referrerSlug);
+        if (registry?.portalId != null) {
+          target = await caches.open(contentCacheName(registry.portalId));
+        }
+      }
+    } catch {
+      target = null;
+    }
+    if (!target) target = await caches.open(SHARED_CACHE);
+    await target.put(request.url, res.clone());
+    return res;
+  }
+
+  sw.addEventListener("install", (event: SwExtendableEvent) => {
+    event.waitUntil(
+      (async () => {
+        const shared = await caches.open(SHARED_CACHE);
+        for (const page of ["/portal/ended", "/portal/offline"]) {
+          try {
+            await shared.add(page);
+          } catch {
+            // Best-effort: pages may not exist yet on first deploy.
+          }
+        }
+        await sw.skipWaiting();
+      })()
+    );
+  });
+
+  sw.addEventListener("activate", (event: SwExtendableEvent) => {
+    event.waitUntil(
+      (async () => {
+        await sw.clients.claim();
+        // Orphan sweep: drop content caches with no registry entry or
+        // a passed purgeAfter. Only ever touch mct-portal-* caches.
+        const today = new Date().toISOString().slice(0, 10);
+        const entries = await listRegistry();
+        const byPortalId = new Map<number, { slug: string; entry: RegistryEntry }>();
+        for (const e of entries) {
+          if (e.entry.portalId != null) byPortalId.set(e.entry.portalId, e);
+        }
+        const keys = await caches.keys();
+        for (const key of keys) {
+          const match = /^mct-portal-(\d+)-content$/.exec(key);
+          if (!match) continue;
+          const portalId = Number(match[1]);
+          const known = byPortalId.get(portalId);
+          const expired =
+            !!known?.entry.purgeAfter && String(known.entry.purgeAfter) < today;
+          if (!known || expired) {
+            await caches.delete(key);
+            if (known) await deleteRegistry(known.slug);
+          }
+        }
+      })()
+    );
+  });
+
+  sw.addEventListener("fetch", (event: SwFetchEvent) => {
+    const { request } = event;
+    if (request.method !== "GET") return;
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+
+    if (request.mode === "navigate" && isPortalPageUrl(url.href)) {
+      const slug = parsePortalSlug(pathname);
+      if (slug) event.respondWith(handleNavigation(request, slug, event));
+      return;
+    }
+    if (
+      pathname.indexOf("/_next/static/") === 0 ||
+      pathname.indexOf("/icons/portal/") === 0 ||
+      pathname.indexOf("/images/") === 0
+    ) {
+      event.respondWith(handleSharedAsset(request));
+      return;
+    }
+    if (pathname.indexOf("/api/uploads/") === 0) {
+      event.respondWith(handleUpload(request));
+      return;
+    }
+    // Everything else: passthrough.
+  });
+
+  sw.addEventListener("message", (event: SwMessageEvent) => {
+    const data = event.data as { type?: string; slug?: string } | null;
+    if (!data || typeof data.type !== "string") return;
+    const slug = typeof data.slug === "string" ? data.slug : null;
+
+    if (data.type === "mct-precache" && slug) {
+      event.waitUntil(
+        (async () => {
+          try {
+            const res = await fetch("/portal/" + slug, { credentials: "same-origin" });
+            if (res.status !== 200) return;
+            const precache = extractPrecacheJson(await res.text());
+            if (precache) await precacheFill(precache);
+          } catch {
+            // Offline or expired: nothing to fill.
+          }
+        })()
+      );
+      return;
+    }
+
+    if (data.type === "mct-remove-portal" && slug) {
+      event.waitUntil(
+        (async () => {
+          const registry = await getRegistry(slug);
+          if (registry?.portalId != null) {
+            await caches.delete(contentCacheName(registry.portalId));
+          }
+          await deleteRegistry(slug);
+        })()
+      );
+      return;
+    }
+
+    if (data.type === "mct-status" && slug) {
+      event.waitUntil(
+        (async () => {
+          const registry = await getRegistry(slug);
+          let ready = false;
+          if (registry?.portalId != null) {
+            const cache = await caches.open(contentCacheName(registry.portalId));
+            ready = !!(await cache.match("/portal/" + slug));
+          }
+          event.source?.postMessage({
+            type: "mct-status-reply",
+            slug,
+            ready,
+            updatedAt: registry?.updatedAt ?? null,
+            revision: registry?.revision ?? null,
+            state: registry?.state ?? null,
+          });
+        })()
+      );
+    }
+  });
+}
+
+const SW_HELPERS = [
+  stripQueryKey,
+  parsePortalSlug,
+  isPortalPageUrl,
+  withinCaps,
+  stateAction,
+  extractMeta,
+  extractAssetUrls,
+  extractPrecacheJson,
+];
+
+export const PORTAL_SW_SOURCE: string =
+  "// MyCalTravels portal offline service worker (per-portal PWA).\n" +
+  SW_HELPERS.map((fn) => fn.toString()).join("\n\n") +
+  "\n\n" +
+  main.toString() +
+  "\n\nmain();\n";
+
+/**
+ * Kill switch: serve this instead of PORTAL_SW_SOURCE to retire the
+ * portal worker — clears every mct-portal-* cache, unregisters, and
+ * reloads open clients onto the plain network site.
+ */
+export const PORTAL_SW_KILLSWITCH_SOURCE: string = [
+  "// MyCalTravels portal service worker KILL SWITCH.",
+  'self.addEventListener("install", function (event) {',
+  "  event.waitUntil(sw.skipWaiting());",
+  "});",
+  'self.addEventListener("activate", function (event) {',
+  "  event.waitUntil((async function () {",
+  "    const keys = await caches.keys();",
+  "    await Promise.all(keys.filter(function (k) { return /^mct-portal-/.test(k); }).map(function (k) { return caches.delete(k); }));",
+  "    await self.registration.unregister();",
+  "    const clients = await sw.clients.matchAll({ includeUncontrolled: true });",
+  "    for (const client of clients) { if (client.navigate) client.navigate(client.url); }",
+  "  })());",
+  "});",
+  "",
+].join("\n");

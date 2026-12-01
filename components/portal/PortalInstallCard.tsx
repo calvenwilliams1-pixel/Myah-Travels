@@ -1,0 +1,401 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+/** Installed-app detection: display-mode standalone, or iOS's legacy flag. */
+export function isStandalone(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true
+  );
+}
+
+export function isIOS(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+/** In-app webviews (Gmail, WhatsApp, Messenger…) can't install PWAs. */
+export function isInAppBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /FBAN|FBAV|Instagram|WhatsApp|Line\/|MicroMessenger|; wv\)|GSA\//i.test(
+    navigator.userAgent
+  );
+}
+
+export function isIOSSafari(): boolean {
+  if (!isIOS() || isInAppBrowser()) return false;
+  // Safari proper: has "Safari" but none of the third-party iOS browser tokens.
+  return /Safari/i.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(navigator.userAgent);
+}
+
+/** "just now / Xm ago / Xh ago / <date>" for the saved-offline chip. */
+export function relativeTime(iso: string | null): string {
+  if (!iso) return "";
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return "";
+  const diffMs = Date.now() - then;
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return new Date(then).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) != null;
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string): void {
+  try {
+    localStorage.setItem(key, "1");
+  } catch {
+    // Private mode etc.: the card just reappears next visit.
+  }
+}
+
+interface CacheStatus {
+  ready: boolean;
+  updatedAt: string | null;
+}
+
+/**
+ * Install / offline-ready card at the top of the portal wall.
+ *
+ * - Installed (standalone): "Saved offline" chip once the worker
+ *   confirms the cache, with a remove-from-device escape hatch.
+ * - Android/Chrome: native install prompt behind the label button.
+ * - iOS Safari: 3-step Share → Add to Home Screen sheet.
+ * - iOS in-app browser: open-in-Safari guidance + copy link.
+ * - Departure within 7 days and not yet saved: a nudge banner
+ *   above the card (separately dismissible).
+ */
+export default function PortalInstallCard({
+  label,
+  slug,
+  portalId,
+  departureDate,
+}: {
+  label: string;
+  slug: string;
+  portalId: number;
+  departureDate: string | null;
+}) {
+  const [standalone, setStandalone] = useState(false);
+  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const [installedFlag, setInstalledFlag] = useState(false);
+  const [showIOSSheet, setShowIOSSheet] = useState(false);
+  const [status, setStatus] = useState<CacheStatus | null>(null);
+  const [removed, setRemoved] = useState(false);
+  const [copied, setCopied] = useState(false);
+  void portalId;
+
+  const wallUrl = `/portal/${slug}`;
+
+  const askStatus = useCallback(() => {
+    const controller = navigator.serviceWorker?.controller;
+    if (controller) {
+      controller.postMessage({ type: "mct-status", slug });
+      return;
+    }
+    // No controlling worker yet: fall back to a direct cache probe.
+    if ("caches" in window) {
+      caches
+        .match(wallUrl)
+        .then((hit) => setStatus({ ready: !!hit, updatedAt: null }))
+        .catch(() => {});
+    }
+  }, [slug, wallUrl]);
+
+  useEffect(() => {
+    setStandalone(isStandalone());
+    setDismissed(readFlag(`mct-install-dismissed-${slug}`));
+    setNudgeDismissed(readFlag(`mct-nudge-dismissed-${slug}`));
+    setInstalledFlag(readFlag(`mct-installed-${slug}`));
+
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferred(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        slug?: string;
+        ready?: boolean;
+        updatedAt?: string | null;
+      } | null;
+      if (!data || data.slug !== slug) return;
+      if (data.type === "mct-status-reply") {
+        setStatus({ ready: !!data.ready, updatedAt: data.updatedAt ?? null });
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", onSwMessage);
+
+    const onReady = (event: Event) => {
+      const detail = (event as CustomEvent<{ slug?: string; updatedAt?: string | null }>).detail;
+      if (detail?.slug !== slug) return;
+      setStatus({ ready: true, updatedAt: detail.updatedAt ?? new Date().toISOString() });
+    };
+    window.addEventListener("mct-cache-ready", onReady);
+
+    askStatus();
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+      window.removeEventListener("mct-cache-ready", onReady);
+    };
+  }, [slug, askStatus]);
+
+  const ready = status?.ready === true;
+
+  const dismissCard = () => {
+    writeFlag(`mct-install-dismissed-${slug}`);
+    setDismissed(true);
+  };
+
+  const dismissNudge = () => {
+    writeFlag(`mct-nudge-dismissed-${slug}`);
+    setNudgeDismissed(true);
+  };
+
+  const markInstalled = () => {
+    writeFlag(`mct-installed-${slug}`);
+    setInstalledFlag(true);
+    setShowIOSSheet(false);
+  };
+
+  const removeFromDevice = () => {
+    navigator.serviceWorker?.controller?.postMessage({
+      type: "mct-remove-portal",
+      slug,
+    });
+    setStatus({ ready: false, updatedAt: null });
+    setRemoved(true);
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+    } catch {
+      // Clipboard denied: nothing else to offer in a webview.
+    }
+  };
+
+  // Pre-departure nudge: within 7 days, not past, not yet saved.
+  let showNudge = false;
+  if (departureDate && !ready && !nudgeDismissed && !standalone) {
+    const departure = Date.parse(departureDate + "T00:00:00Z");
+    if (!Number.isNaN(departure)) {
+      const today = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+      const daysUntil = Math.round((departure - today) / 86400000);
+      showNudge = daysUntil >= 0 && daysUntil <= 7;
+    }
+  }
+
+  const nudge = showNudge ? (
+    <div className="mb-4 flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
+      <p className="flex-1 text-sm text-gray-800">
+        Heading out soon? Save this trip to your phone while you have Wi-Fi so
+        it works offline.
+      </p>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        onClick={dismissNudge}
+        className="shrink-0 rounded px-2 py-0.5 text-gray-600 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        ×
+      </button>
+    </div>
+  ) : null;
+
+  // Installed app: saved-offline chip (or saving state).
+  if (standalone && !removed) {
+    return (
+      <div>
+        {ready ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
+            <span className="text-sm font-medium text-gray-900">
+              Saved offline
+              {status?.updatedAt ? ` · updated ${relativeTime(status.updatedAt)}` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={removeFromDevice}
+              className="text-xs text-gray-500 underline hover:text-gray-700"
+            >
+              Remove from this device
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
+            <span className="text-sm text-gray-700">Saving your trip…</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (dismissed || installedFlag) return nudge;
+
+  const ios = isIOS();
+  const inApp = isInAppBrowser();
+  const iosSafari = isIOSSafari();
+
+  // Nothing actionable on this browser: desktop without a deferred
+  // prompt, or a non-Safari iOS browser. The nudge may still show.
+  if (!deferred && !iosSafari && !(ios && inApp)) return nudge;
+
+  return (
+    <div>
+      {nudge}
+      <div className="relative rounded-lg border border-primary/20 bg-primary/5 p-4">
+        <button
+          type="button"
+          aria-label="Dismiss"
+          onClick={dismissCard}
+          className="absolute right-2 top-2 rounded px-2 py-0.5 text-gray-500 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          ×
+        </button>
+
+        {ios && inApp ? (
+          <div>
+            <p className="mb-3 pr-8 text-sm text-gray-800">
+              Open this page in Safari to save your trip offline.
+            </p>
+            <button
+              type="button"
+              onClick={copyLink}
+              className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {copied ? "Link copied" : "Copy link"}
+            </button>
+          </div>
+        ) : iosSafari ? (
+          <div>
+            <p className="mb-3 pr-8 text-sm text-gray-800">
+              Save this trip to your home screen so it works offline, even
+              without signal.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIOSSheet(true)}
+              className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {label}
+            </button>
+          </div>
+        ) : (
+          <div>
+            <p className="mb-3 pr-8 text-sm text-gray-800">
+              Save this trip to your home screen so it works offline, even
+              without signal.
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!deferred) return;
+                await deferred.prompt();
+                const choice = await deferred.userChoice;
+                setDeferred(null);
+                if (choice.outcome === "accepted") markInstalled();
+              }}
+              className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {label}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {showIOSSheet && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add to Home Screen"
+        >
+          <div className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl">
+            <p className="mb-4 text-base font-semibold text-gray-900">
+              Add this trip to your home screen
+            </p>
+            <ol className="space-y-4 text-sm text-gray-800">
+              <li className="flex items-start gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-primary">
+                  1
+                </span>
+                <span>
+                  Tap the Share button
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="mx-1 inline h-5 w-5 align-text-bottom text-primary"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M12 3v13" />
+                    <path d="m7 8 5-5 5 5" />
+                    <path d="M5 13v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" />
+                  </svg>
+                  at the bottom of Safari.
+                </span>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-primary">
+                  2
+                </span>
+                <span>Scroll down and tap “Add to Home Screen”.</span>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-primary">
+                  3
+                </span>
+                <span>Tap “Add”. Your trip will be on your home screen.</span>
+              </li>
+            </ol>
+            <div className="mt-5 flex gap-3">
+              <button
+                type="button"
+                onClick={markInstalled}
+                className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                I added it
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowIOSSheet(false)}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

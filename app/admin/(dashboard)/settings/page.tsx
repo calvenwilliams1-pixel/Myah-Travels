@@ -169,6 +169,18 @@ export default async function SettingsPage({
           </div>
         </Card>
 
+        <Card>
+          <h3 className="font-semibold mb-4">Client Portals</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Input
+              label="Offline save button label"
+              name="portal_install_label"
+              defaultValue={settings.portal_install_label || "Save this trip to your phone"}
+              helperText="Shown on client portals on the button that saves the trip to their phone."
+            />
+          </div>
+        </Card>
+
         <Button type="submit">Save Settings</Button>
       </form>
 

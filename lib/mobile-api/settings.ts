@@ -13,6 +13,7 @@ import {
   derivePalette,
   hexEqual,
   normalizeFooterText,
+  normalizePortalInstallLabel,
   normalizeSiteName,
   normalizeSocialUrl,
   normalizeTagline,
@@ -80,6 +81,16 @@ export function toGroupView(
         logo_path: raw.logo_path ?? "",
         mediaId: logoMediaId(raw.logo_path),
       };
+    case "portal":
+      return {
+        // Unset (or blank) reads as the default the wall falls
+        // back to, so the editor shows what clients actually see.
+        // Keep in step with DEFAULT_SETTINGS.portal_install_label
+        // (lib/settings) — imported directly here would drag
+        // React's cache() into this module.
+        portal_install_label:
+          raw.portal_install_label || "Save this trip to your phone",
+      };
   }
 }
 
@@ -122,6 +133,12 @@ export const settingsPatchSchemas = {
     ),
   logo: z
     .object({ baseHash, mediaId: z.number().int().positive().nullable() })
+    .strict(),
+  portal: z
+    .object({
+      baseHash,
+      portal_install_label: z.string().trim().min(1).max(60),
+    })
     .strict(),
 } as const;
 
@@ -236,6 +253,13 @@ function buildWrites(
         });
       }
       writes.logo_path = resolvedLogoPath;
+      break;
+    }
+    case "portal": {
+      const v = input as z.infer<(typeof settingsPatchSchemas)["portal"]>;
+      const r = normalizePortalInstallLabel(v.portal_install_label);
+      if (!r.ok) fields.portal_install_label = r.error;
+      else writes.portal_install_label = r.value;
       break;
     }
   }

@@ -24,6 +24,7 @@ export interface MemberRow {
     documentsOpened: number;
     documentsTotal: number;
     itineraryUpdatedSinceView: boolean;
+    offlineReadyAt: string | null;
   } | null;
 }
 
@@ -102,15 +103,27 @@ function LinkStatus({ member }: { member: MemberRow }) {
  * Quiet read-tracking summary: dates and counts, no red states.
  * Renders nothing until the member has actually visited, so an
  * unopened portal looks exactly like it did before tracking.
+ * The offline-ready line is independent of the visit gate: a
+ * device can report its cache complete before any view row
+ * lands, and that state is worth showing on its own.
  */
 function ViewSummary({ member }: { member: MemberRow }) {
   const v = member.views;
-  if (!v || (!v.lastVisitedAt && v.documentsOpened === 0 && !v.itineraryUpdatedSinceView)) {
+  if (
+    !v ||
+    (!v.lastVisitedAt &&
+      v.documentsOpened === 0 &&
+      !v.itineraryUpdatedSinceView &&
+      !v.offlineReadyAt)
+  ) {
     return null;
   }
   return (
     <span className="inline-flex flex-col text-xs text-gray-500">
       {v.lastVisitedAt && <span>Last visited {fmtDate(v.lastVisitedAt)}</span>}
+      {v.offlineReadyAt && (
+        <span>Offline ready ✓ · {fmtDate(v.offlineReadyAt)}</span>
+      )}
       {v.documentsTotal > 0 && (
         <span>
           Opened {v.documentsOpened} of {v.documentsTotal}{" "}

@@ -103,4 +103,5 @@ export const DEFAULT_SETTINGS = {
   tiktok_url: "",
   facebook_url: "",
   youtube_url: "",
+  portal_install_label: "Save this trip to your phone",
 };

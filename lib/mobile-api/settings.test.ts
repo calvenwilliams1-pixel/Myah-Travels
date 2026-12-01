@@ -33,6 +33,7 @@ const ALL_KEYS = [
   "tiktok_url",
   "facebook_url",
   "welcome_content",
+  "portal_install_label",
 ];
 
 let savedRows: { key: string; value: string | null; updatedAt: string | null }[] = [];
@@ -87,6 +88,9 @@ describe("parseSettingsPatch", () => {
     expect(parseSettingsPatch("fonts", { baseHash: "x", pairing: "b" })).toBeTruthy();
     expect(parseSettingsPatch("links", { baseHash: "x", instagram: "@a" })).toBeTruthy();
     expect(parseSettingsPatch("logo", { baseHash: "x", mediaId: null })).toBeTruthy();
+    expect(
+      parseSettingsPatch("portal", { baseHash: "x", portal_install_label: "Save my trip" })
+    ).toBeTruthy();
   });
 
   it("rejects stray keys, empty patches, and wrong shapes with 400", () => {
@@ -95,6 +99,7 @@ describe("parseSettingsPatch", () => {
       ["identity", { baseHash: "x" }],
       ["identity", { baseHash: "x", welcome_content: "{}" }],
       ["identity", { baseHash: "x", __proto__: {} }],
+      ["identity", { baseHash: "x", site_name: "Hi", portal_install_label: "Save" }],
       ["colours", { baseHash: "x", primary_color: "#123456" }],
       ["colours", { baseHash: "x", palette: "Coastal", accent_color: "#123456" }],
       ["fonts", { baseHash: "x", font_family: "Inter" }],
@@ -102,6 +107,11 @@ describe("parseSettingsPatch", () => {
       ["logo", { baseHash: "x", logo_path: "/api/uploads/x.webp" }],
       ["logo", { baseHash: "x", mediaId: "3" }],
       ["logo", { baseHash: "x", mediaId: -1 }],
+      ["portal", { baseHash: "x", site_name: "Hi" }],
+      ["portal", { baseHash: "x" }],
+      ["portal", { baseHash: "x", portal_install_label: "" }],
+      ["portal", { baseHash: "x", portal_install_label: "   " }],
+      ["portal", { baseHash: "x", portal_install_label: "x".repeat(61) }],
     ] as [SettingsGroup, unknown][]) {
       let caught: unknown = null;
       try {
@@ -311,6 +321,54 @@ describe("logo group", () => {
     const after = getSettingsGroupForMobile("logo");
     patch("logo", { baseHash: after.hash, mediaId: null }, randomUUID(), "");
     expect(await rawOf("logo_path")).toBe("");
+  });
+});
+
+describe("portal group", () => {
+  it("round-trips portal_install_label and touches nothing else", async () => {
+    await setRaw({ site_name: "Untouched", portal_install_label: "Old label" });
+    const before = getSettingsGroupForMobile("portal");
+    expect(before.values.portal_install_label).toBe("Old label");
+    const res = patch("portal", {
+      baseHash: before.hash,
+      portal_install_label: "Keep this trip on your phone",
+    });
+    expect(res.status).toBe(200);
+    const payload = res.payload as {
+      values: Record<string, string>;
+      changed: string[];
+      previous: Record<string, string>;
+    };
+    expect(payload.values.portal_install_label).toBe("Keep this trip on your phone");
+    expect(payload.changed).toEqual(["portal_install_label"]);
+    expect(payload.previous.portal_install_label).toBe("Old label");
+    expect(await rawOf("portal_install_label")).toBe("Keep this trip on your phone");
+    expect(await rawOf("site_name")).toBe("Untouched");
+  });
+
+  it("reads the default label when the key is unset, without writing it", async () => {
+    await db.delete(settings).where(inArray(settings.key, ["portal_install_label"]));
+    expect(getSettingsGroupForMobile("portal").values.portal_install_label).toBe(
+      "Save this trip to your phone"
+    );
+    expect(await rawOf("portal_install_label")).toBeNull();
+  });
+
+  it("409s on a stale hash and writes nothing", async () => {
+    await setRaw({ portal_install_label: "Keep Me" });
+    const res = patch("portal", { baseHash: "stale", portal_install_label: "Clobber" });
+    expect(res.status).toBe(409);
+    expect(await rawOf("portal_install_label")).toBe("Keep Me");
+  });
+
+  it("trims and collapses whitespace on save", async () => {
+    const before = getSettingsGroupForMobile("portal");
+    const res = patch("portal", {
+      baseHash: before.hash,
+      portal_install_label: "  Save   this trip  ",
+    });
+    expect(res.status).toBe(200);
+    expect(await rawOf("portal_install_label")).toBe("Save this trip");
   });
 });
 

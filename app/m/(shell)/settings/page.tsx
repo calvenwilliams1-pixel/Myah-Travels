@@ -1,5 +1,5 @@
 import React from "react";
-import { Image as ImageIcon, Link2, Palette, Type, Type as TypeIcon } from "lucide-react";
+import { Image as ImageIcon, Link2, Palette, Smartphone, Type, Type as TypeIcon } from "lucide-react";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { SettingsRow } from "@/components/ui/SettingsRow";
 import { getSettingsGroupForMobile } from "@/lib/mobile-api/settings";
@@ -19,6 +19,7 @@ export default function MobileSettingsPage() {
   const fonts = getSettingsGroupForMobile("fonts");
   const links = getSettingsGroupForMobile("links");
   const logo = getSettingsGroupForMobile("logo");
+  const portal = getSettingsGroupForMobile("portal");
 
   const siteName = String(identity.values.site_name ?? "");
   const palette = String(colours.values.palette ?? "custom");
@@ -26,6 +27,7 @@ export default function MobileSettingsPage() {
   const hasLinks =
     String(links.values.instagram ?? "") !== "" || String(links.values.youtube ?? "") !== "";
   const hasLogo = String(logo.values.logo_path ?? "") !== "";
+  const portalLabel = String(portal.values.portal_install_label ?? "");
 
   return (
     <div>
@@ -64,6 +66,12 @@ export default function MobileSettingsPage() {
           icon={ImageIcon}
           title="Logo"
           value={hasLogo ? "Custom logo" : "Using your site name"}
+        />
+        <SettingsRow
+          href="/m/settings/portal"
+          icon={Smartphone}
+          title="Client portals"
+          value={portalLabel || "Not set yet"}
         />
       </ListGroup>
     </div>

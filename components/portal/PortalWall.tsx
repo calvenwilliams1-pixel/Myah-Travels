@@ -5,6 +5,8 @@ import NoticeStrip, { type PortalWallNotice } from "@/components/portal/NoticeSt
 import ItineraryGlanceView from "@/components/portal/glance/ItineraryGlanceView";
 import DayByDayView from "@/components/portal/day-by-day/DayByDayView";
 import PortalPrintSetup from "@/components/portal/PortalPrintSetup";
+import PortalInstallCard from "@/components/portal/PortalInstallCard";
+import type { DayIndexEntry } from "@/components/portal/day-by-day/DayByDayView";
 import type { GlanceData, DayByDayState } from "@/lib/itineraries/derive";
 import { fontPairingOverrideVars } from "@/lib/theme/font-pairings";
 
@@ -38,6 +40,12 @@ export interface PortalWallItem {
   isMissing?: boolean;
   glance?: GlanceData;
   dayByDay?: DayByDayState;
+  /** Compact day index for client-side today recompute (attach-derived-items). */
+  dayIndex?: DayIndexEntry[];
+  itineraryTz?: string | null;
+  resolvedFileSize?: number | null;
+  itineraryRevision?: number | null;
+  itineraryUpdatedAt?: string | null;
   /** Per-itinerary font pairing, attached with the derived data. */
   itineraryFontPairing?: string | null;
   derivedError?: boolean;
@@ -51,6 +59,10 @@ interface PortalWallProps {
   brand?: { from: string; to: string };
   /** Wall notices, pinned-first newest-first. Absent/empty = no strip. */
   notices?: PortalWallNotice[];
+  /** Install-button wording (site setting); defaults in the card call below. */
+  installLabel?: string;
+  /** False for the promo portal: no install affordance at all. */
+  showInstall?: boolean;
 }
 
 export default function PortalWall({
@@ -59,6 +71,8 @@ export default function PortalWall({
   mode = "client",
   brand,
   notices,
+  installLabel,
+  showInstall = true,
 }: PortalWallProps) {
   const isClient = mode === "client";
   const visibleItems = isClient
@@ -111,6 +125,18 @@ export default function PortalWall({
         />
       </div>
 
+      {/* Install / offline-ready card — client surface only, never promo. */}
+      {isClient && showInstall && (
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-6">
+          <PortalInstallCard
+            label={installLabel ?? "Save this trip to your phone"}
+            slug={portal.slug}
+            portalId={portal.id}
+            departureDate={portal.departureDate}
+          />
+        </div>
+      )}
+
       {/* Day by Day banner — renders each itinerary_today item attached to this portal */}
       {todayItems.length > 0 && (
         <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-6">
@@ -127,6 +153,13 @@ export default function PortalWall({
                   <DayByDayView
                     dayByDay={item.dayByDay}
                     itineraryTitle={item.resolvedTitle}
+                    dayIndex={item.dayIndex}
+                    itineraryTz={item.itineraryTz ?? null}
+                    itineraryUrl={
+                      item.itineraryId
+                        ? `/portal/${portal.slug}/itinerary/${item.itineraryId}`
+                        : undefined
+                    }
                   />
                 ) : (
                   <div className="p-6 border border-gray-200 rounded-lg bg-gray-50 text-center text-gray-600">

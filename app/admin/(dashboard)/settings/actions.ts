@@ -13,6 +13,7 @@ import { logActivity } from "@/lib/logging";
 import { isFontPairingId } from "@/lib/theme/font-pairings";
 import {
   normalizeFooterText,
+  normalizePortalInstallLabel,
   normalizeSiteName,
   normalizeSocialUrl,
   normalizeTagline,
@@ -50,6 +51,7 @@ export async function saveSettingsAction(formData: FormData) {
     "tiktok_url",
     "facebook_url",
     "youtube_url",
+    "portal_install_label",
   ];
 
   for (const key of keys) {
@@ -97,6 +99,7 @@ export async function saveSettingsAction(formData: FormData) {
   normalizeIfChanged("site_name", normalizeSiteName);
   normalizeIfChanged("tagline", normalizeTagline);
   normalizeIfChanged("footer_text", normalizeFooterText);
+  normalizeIfChanged("portal_install_label", normalizePortalInstallLabel);
   normalizeIfChanged("instagram_url", (raw) => normalizeSocialUrl("instagram", raw));
   normalizeIfChanged("youtube_url", (raw) => normalizeSocialUrl("youtube", raw));
   for (const key of ["tiktok_url", "facebook_url"]) {

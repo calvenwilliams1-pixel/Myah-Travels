@@ -57,13 +57,18 @@ export default function CardPhoto({
       ? "aspect-[2/1] sm:aspect-[2/1]"
       : "aspect-[2/1] sm:aspect-[5/2]";
 
+  // Serve the 1100px variant directly (one URL per image, so the
+  // offline snapshot precaches exactly what renders). photo.srcSet
+  // is "<1100-url> 1100w, <1600-url> 1600w" — take the first URL.
+  // The print hook still swaps to data-full-src (1600) on beforeprint.
+  const smallSrc =
+    photo.srcSet?.split(",")[0]?.trim().split(/\s+/)[0] || photo.src;
+
   return (
     // eslint-disable-next-line @next/next/no-img-element -- pre-sized WebP variants; the Next optimizer would only re-encode them
     <img
       ref={ref}
-      src={photo.src}
-      srcSet={photo.srcSet}
-      sizes="(max-width: 768px) 100vw, 720px"
+      src={smallSrc}
       alt={alt}
       loading="lazy"
       decoding="async"

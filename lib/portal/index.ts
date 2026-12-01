@@ -282,8 +282,15 @@ export async function banMember(memberId: number, reason?: string): Promise<void
     })
     .where(eq(portalMembers.id, memberId));
 
-  // Kill any live sessions for this member immediately.
-  await db.delete(portalSessions).where(eq(portalSessions.memberId, memberId));
+  // Session rows are deliberately KEPT (per-portal offline PWA,
+  // 2026-12-01): getPortalSessionState needs the row to tell a banned
+  // member apart from a merely expired session, so the client app
+  // knows to purge its offline cache. Access is still cut off
+  // immediately — validatePortalSession checks membership live via
+  // isMemberOfPortal, so a lingering cookie stops working the moment
+  // the status flips. Keeping the row also means pause/resume
+  // (ban/unban) works with the client's existing cookie instead of
+  // forcing a fresh magic link.
 
   // Revoke all unused magic links for this member.
   await db.update(portalMagicLinks)
@@ -888,6 +895,63 @@ export async function addPortalFaq(
 // ============================================
 // SESSION VALIDATION
 // ============================================
+
+export type PortalSessionState = "ok" | "expired" | "banned";
+
+/**
+ * Discriminated session state for the per-portal offline PWA
+ * (2026-12-01). validatePortalSession collapses every failure to
+ * null, but the offline client must treat them differently:
+ * "expired" keeps the saved trip readable, "banned" purges it.
+ *
+ * Order matters: a banned member reports "banned" even when their
+ * session has also expired, so the purge signal is never masked.
+ * banMember keeps session rows for exactly this lookup (see there).
+ */
+export async function getPortalSessionState(
+  sessionId: string | undefined,
+  portal: { id: number } | null
+): Promise<{
+  state: PortalSessionState;
+  session?: typeof portalSessions.$inferSelect;
+}> {
+  if (!sessionId) return { state: "expired" };
+
+  // Include expired rows: an expired session is still evidence of
+  // who held it, which is how a ban is detected after the fact.
+  const result = await db.select().from(portalSessions)
+    .where(eq(portalSessions.id, hashToken(sessionId)))
+    .limit(1);
+
+  if (result.length === 0) return { state: "expired" };
+
+  const session = result[0];
+
+  // A session minted for a different portal never counts here.
+  if (portal && session.portalId !== portal.id) {
+    return { state: "expired", session };
+  }
+
+  const memberRows = await db.select().from(portalMembers)
+    .where(and(
+      eq(portalMembers.id, session.memberId),
+      eq(portalMembers.portalId, session.portalId)
+    ))
+    .limit(1);
+
+  if (memberRows[0]?.status === "banned") {
+    return { state: "banned", session };
+  }
+
+  if (new Date(session.expiresAt) < new Date()) {
+    return { state: "expired", session };
+  }
+
+  const stillMember = await isMemberOfPortal(session.memberId, session.portalId);
+  if (!stillMember) return { state: "expired", session };
+
+  return { state: "ok", session };
+}
 
 export async function validatePortalSession(sessionId: string) {
   const result = await db.select().from(portalSessions)

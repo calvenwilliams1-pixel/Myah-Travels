@@ -64,6 +64,7 @@ export default async function MobilePortalDetailPage({
       documentsOpened: v?.documentsOpened ?? 0,
       documentsTotal: v?.documentsTotal ?? 0,
       itineraryUpdatedSinceView: v?.itineraryUpdatedSinceView ?? false,
+      offlineReadyAt: v?.offlineReadyAt ?? null,
     };
   });
   const personIds = await resolvePersonIdsByEmails(cards.map((c) => c.email));

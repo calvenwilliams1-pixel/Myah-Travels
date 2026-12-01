@@ -16,6 +16,8 @@ export interface MemberCardData {
   documentsOpened: number;
   documentsTotal: number;
   itineraryUpdatedSinceView: boolean;
+  /** ISO timestamp of the member's last offline-ready report, if any. */
+  offlineReadyAt: string | null;
   /** Client-book record for this traveller, when one exists. */
   personId?: number | null;
 }
@@ -153,9 +155,10 @@ export default function MemberCard({
         </Chip>
       </div>
 
-      {!paused && (member.lastVisitedAt || member.documentsOpened > 0 || member.itineraryUpdatedSinceView) && (
+      {!paused && (member.lastVisitedAt || member.documentsOpened > 0 || member.itineraryUpdatedSinceView || member.offlineReadyAt) && (
         <div className="text-ui-caption text-ui-muted mt-1 space-y-1">
           {member.lastVisitedAt && <p>Last visited {fmtDate(member.lastVisitedAt)}</p>}
+          {member.offlineReadyAt && <p>Offline ready ✓ · {fmtDate(member.offlineReadyAt)}</p>}
           {member.documentsTotal > 0 && (
             <p>
               Opened {member.documentsOpened} of {member.documentsTotal}{" "}

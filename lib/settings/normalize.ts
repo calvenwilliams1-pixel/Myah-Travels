@@ -18,6 +18,7 @@ export const SETTINGS_CAPS = {
   tagline: 140,
   footer_text: 200,
   social: 200,
+  portal_install_label: 60,
 } as const;
 
 export type NormalizeResult =
@@ -71,6 +72,20 @@ export function normalizeFooterText(raw: string): NormalizeResult {
   return normalizeSettingsText(raw, {
     cap: SETTINGS_CAPS.footer_text,
     label: "",
+  });
+}
+
+/**
+ * The offline save button label on client portals (plain setting,
+ * not wording — per-portal offline PWA, 2026-12-01). Plain text:
+ * NFC/trim/whitespace-collapse only, so ordinary wording passes
+ * through untouched.
+ */
+export function normalizePortalInstallLabel(raw: string): NormalizeResult {
+  return normalizeSettingsText(raw, {
+    cap: SETTINGS_CAPS.portal_install_label,
+    required: true,
+    label: "Give the button a label.",
   });
 }
 

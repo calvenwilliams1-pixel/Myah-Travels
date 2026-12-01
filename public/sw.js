@@ -24,7 +24,13 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))
+          // Only ever clean up OUR OWN caches (mct-m-*): the portal
+          // service worker shares this origin and keeps its saved
+          // trips in mct-portal-* caches — deleting foreign keys
+          // here would wipe them on every /m update.
+          keys
+            .filter((key) => key.startsWith("mct-m-") && key !== CACHE)
+            .map((key) => caches.delete(key))
         )
       )
   );

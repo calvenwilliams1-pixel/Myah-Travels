@@ -1,12 +1,75 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import type { DayByDayState, DayByDayTransport } from "@/lib/itineraries/derive";
+import { computeTodayInTimezone } from "@/lib/itineraries/derive";
 import { stayKindIcon, staySubline } from "@/lib/itineraries/stayDisplay";
+
+/** Compact day index attached server-side for client today recompute. */
+export interface DayIndexEntry {
+  date: string;
+  tz: string;
+  dayNumber: number;
+  title: string | null;
+  sectionTitle: string;
+}
 
 interface DayByDayViewProps {
   dayByDay: DayByDayState;
   itineraryTitle: string;
+  dayIndex?: DayIndexEntry[];
+  itineraryTz?: string | null;
+  itineraryUrl?: string;
+}
+
+type RecomputedState =
+  | { kind: "during-trip"; entry: DayIndexEntry }
+  | { kind: "pre-trip"; daysUntil: number }
+  | { kind: "post-trip" }
+  | { kind: "no-plan-today" };
+
+function daysBetweenUTC(fromISO: string, toISO: string): number {
+  const from = Date.parse(fromISO + "T00:00:00Z");
+  const to = Date.parse(toISO + "T00:00:00Z");
+  return Math.round((to - from) / 86400000);
+}
+
+/**
+ * Recompute the banner state from the day index at view time, so a
+ * cached offline wall shows the right "today". Returns null when
+ * the recompute agrees with the server state (render server content
+ * untouched, segments and all).
+ */
+function recomputeToday(
+  dayIndex: DayIndexEntry[],
+  itineraryTz: string | null | undefined,
+  server: DayByDayState
+): RecomputedState | null {
+  if (!dayIndex.length) return null;
+
+  for (const entry of dayIndex) {
+    if (entry.date === computeTodayInTimezone(entry.tz || null)) {
+      if (server.state === "during-trip" && server.day.date === entry.date) {
+        return null;
+      }
+      return { kind: "during-trip", entry };
+    }
+  }
+
+  const dates = dayIndex.map((e) => e.date).sort();
+  const earliest = dates[0];
+  const latest = dates[dates.length - 1];
+  const fallbackToday = computeTodayInTimezone(itineraryTz ?? null);
+
+  if (fallbackToday < earliest) {
+    const daysUntil = daysBetweenUTC(fallbackToday, earliest);
+    if (server.state === "pre-trip" && server.daysUntil === daysUntil) return null;
+    return { kind: "pre-trip", daysUntil };
+  }
+  if (fallbackToday > latest) {
+    return server.state === "post-trip" ? null : { kind: "post-trip" };
+  }
+  return server.state === "no-plan-today" ? null : { kind: "no-plan-today" };
 }
 
 function transportIcon(mode: DayByDayTransport["mode"]): string {
@@ -54,7 +117,90 @@ function formatTime(raw: string | null): string {
   return `${display}:${m} ${ampm}`;
 }
 
-export default function DayByDayView({ dayByDay, itineraryTitle }: DayByDayViewProps) {
+export default function DayByDayView({
+  dayByDay,
+  itineraryTitle,
+  dayIndex,
+  itineraryTz,
+  itineraryUrl,
+}: DayByDayViewProps) {
+  const [recomputed, setRecomputed] = useState<RecomputedState | null>(null);
+
+  useEffect(() => {
+    if (!dayIndex || dayIndex.length === 0) return;
+    setRecomputed(recomputeToday(dayIndex, itineraryTz, dayByDay));
+    // Server state is fixed per render; recompute once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (recomputed?.kind === "post-trip") {
+    return (
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6 text-center">
+        <p className="text-2xl mb-2">🌴</p>
+        <p className="text-lg font-semibold text-gray-900">Welcome home</p>
+        <p className="text-sm text-gray-600">Safe travels. See you on the next one.</p>
+      </div>
+    );
+  }
+
+  if (recomputed?.kind === "no-plan-today") {
+    return (
+      <div className="day-by-day-banner bg-gray-50 border border-gray-200 rounded-lg p-4 sm:p-6 text-center">
+        <p className="text-sm text-gray-600">Nothing scheduled today. Enjoy the free time.</p>
+      </div>
+    );
+  }
+
+  if (recomputed?.kind === "pre-trip") {
+    const destination =
+      dayByDay.state === "pre-trip"
+        ? dayByDay.destination
+        : dayIndex?.[0]?.sectionTitle ?? "";
+    return (
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6">
+        <p className="text-xs uppercase tracking-wider text-primary font-semibold mb-1">Coming up</p>
+        <p className="text-2xl font-semibold text-gray-900 mb-1">
+          {recomputed.daysUntil === 0
+            ? "Your trip starts today"
+            : recomputed.daysUntil === 1
+              ? "1 day until your trip"
+              : `${recomputed.daysUntil} days until your trip`}
+        </p>
+        <p className="text-sm text-gray-600">{destination}</p>
+      </div>
+    );
+  }
+
+  if (recomputed?.kind === "during-trip") {
+    const entry = recomputed.entry;
+    return (
+      <div className="day-by-day-banner day-card">
+        <div className="bg-primary/5 border-b border-primary/20 px-4 sm:px-6 py-3">
+          <p className="text-xs uppercase tracking-wider text-primary font-semibold">
+            Today's Plan · {itineraryTitle}
+          </p>
+          <p className="text-lg font-semibold text-gray-900">
+            {entry.title === "At Sea"
+              ? "Day at sea"
+              : entry.title
+                ? `Day ${entry.dayNumber}: ${entry.title.replace(/^(Embark|Disembark) — /, "")}`
+                : `Day ${entry.dayNumber} · ${formatDate(entry.date)}`}
+          </p>
+          <p className="text-xs text-gray-600">
+            {entry.title ? `${formatDate(entry.date)} · ${entry.sectionTitle}` : entry.sectionTitle}
+          </p>
+        </div>
+        {itineraryUrl && (
+          <div className="p-4 sm:p-6">
+            <a href={itineraryUrl} className="text-sm font-medium text-primary hover:underline">
+              See today's plan
+            </a>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (dayByDay.state === "post-trip") {
     return (
       <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6 text-center">
