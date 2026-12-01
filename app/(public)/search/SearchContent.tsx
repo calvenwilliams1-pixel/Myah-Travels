@@ -8,7 +8,6 @@ import Link from "next/link";
 interface SearchResult {
   rowid: number;
   title: string;
-  content: string;
   contentType: string;
   contentId: number;
   slug: string | null;
@@ -76,7 +75,9 @@ export default function SearchContent() {
                   </span>
                   <h2 className="text-lg font-semibold">{result.title}</h2>
                 </div>
-                <p className="text-sm text-gray-600">{result.snippet}</p>
+                {result.snippet && (
+                  <p className="text-sm text-gray-600">{result.snippet}</p>
+                )}
               </Link>
             </Card>
           ))}

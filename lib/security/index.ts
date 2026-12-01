@@ -16,13 +16,48 @@ interface RateLimitEntry {
 
 const rateLimitStore = new Map<string, RateLimitEntry>();
 
+/**
+ * Client IP for rate limiting (bug hunt R2, 2026-12-01).
+ *
+ * Trust model, verified live against prod Funnel + preview Serve on
+ * 2026-12-01: the app binds 127.0.0.1 only, so the ONLY ingress is
+ * Tailscale Serve/Funnel. Tailscale overwrites/prepends X-Forwarded-For
+ * with the connection it observed (via Funnel the value is "ip:port" —
+ * the source port changes per request, which is why the old code's
+ * counters never tripped through Funnel). A client-supplied XFF never
+ * survives as the FIRST entry, so the first entry — with any port
+ * stripped — is the trustworthy key here. This is the opposite of the
+ * generic "appending proxy" assumption; it holds only while Tailscale
+ * is the sole ingress. If a different proxy (e.g. Cloudflare Tunnel)
+ * is ever put in front, revisit this before trusting XFF again.
+ *
+ * `cf-connecting-ip` is deliberately NOT trusted: there is no
+ * Cloudflare in the path, and the live check proved Funnel passes the
+ * header through untouched — rotating it reset every IP limit.
+ */
+function stripPort(entry: string): string {
+  const e = entry.trim();
+  if (e.startsWith("[")) {
+    // Bracketed IPv6, optionally with :port — "[2001:db8::1]:443".
+    const end = e.indexOf("]");
+    return end > 0 ? e.slice(1, end) : e;
+  }
+  const parts = e.split(":");
+  // IPv4 with port has exactly one colon and a numeric port. Bare IPv6
+  // has several colons and no port to strip.
+  if (parts.length === 2 && /^\d+$/.test(parts[1])) return parts[0];
+  return e;
+}
+
 export function getClientIp(headers: Headers): string {
-  return (
-    headers.get("cf-connecting-ip") ||
-    headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    headers.get("x-real-ip") ||
-    "unknown"
-  );
+  const xff = headers.get("x-forwarded-for");
+  if (xff) {
+    const first = xff.split(",")[0]?.trim();
+    if (first) return stripPort(first);
+  }
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return stripPort(realIp);
+  return "unknown";
 }
 
 export function rateLimit(
