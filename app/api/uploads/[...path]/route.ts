@@ -74,7 +74,13 @@ export async function GET(
   // header images) are public by definition: the pages that embed them are
   // served to anonymous visitors, so the files must be too. Everything else
   // (portal documents, unreferenced uploads) stays gated behind Auth 1/2.
-  if (!isAdmin && portalSessions.length === 0) {
+  // This runs for every non-admin — portal members included. A client
+  // signed into their trip portal who browses the public blog must see
+  // its photos too; before this, the public tier was skipped whenever a
+  // portal cookie was present and members got 403s (wiring audit B2,
+  // 2026-11-30).
+  let isPublicContent = false;
+  if (!isAdmin) {
     const needle = `/api/uploads/${rel}`;
     // Variants (-2400/-1100/-320) are derived from the stored base
     // path, and public post markup references the BASE path in its
@@ -126,13 +132,19 @@ export async function GET(
         )
         .limit(1),
     ]);
-    if (inPosts.length === 0 && inGuides.length === 0 && inReviews.length === 0) {
-      // Public settings files (the homepage hero photo) are public
-      // by definition — the page embedding them is anonymous
-      // (welcome editor, 2026-11-30).
-      if (!(await isPublicSettingsFile(rel))) {
-        return new NextResponse("Unauthorized", { status: 401 });
-      }
+    // Public settings files (the homepage hero photo) are public
+    // by definition — the page embedding them is anonymous
+    // (welcome editor, 2026-11-30).
+    isPublicContent =
+      inPosts.length > 0 ||
+      inGuides.length > 0 ||
+      inReviews.length > 0 ||
+      (await isPublicSettingsFile(rel));
+    // Anonymous visitors get nothing beyond public content.
+    // Portal members fall through to the attachment check below,
+    // which also allows public content (B2).
+    if (portalSessions.length === 0 && !isPublicContent) {
+      return new NextResponse("Unauthorized", { status: 401 });
     }
   }
 
@@ -228,14 +240,12 @@ export async function GET(
       }
     }
 
-    if (!attached) {
-      // Not a portal-attached file. Public settings files (the
-      // homepage hero) still serve — a signed-in client viewing
-      // the homepage carries a portal cookie. Everything else
-      // stays denied; portal-wall privacy is untouched.
-      if (!(await isPublicSettingsFile(rel))) {
-        return new NextResponse("Forbidden", { status: 403 });
-      }
+    if (!attached && !isPublicContent) {
+      // Not attached to any portal this browser is signed into,
+      // and not public content either — denied. Public files
+      // (published-post photos, homepage hero) serve to members
+      // too (B2); portal-wall privacy is untouched.
+      return new NextResponse("Forbidden", { status: 403 });
     }
   }
 

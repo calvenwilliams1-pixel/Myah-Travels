@@ -91,3 +91,69 @@ describe("PostRenderer skip-empty", () => {
     expect(html).toContain("★");
   });
 });
+
+// Wiring audit B1 (2026-11-30): the public page and phone preview
+// render posts.title as their own H1, and the phone syncs that same
+// text into a level-1 title block on every save — so phone-published
+// posts showed the title twice. When the page passes postTitle, a
+// level-1 title block repeating it is skipped; everything else
+// (different text, level ≥2, editor previews without postTitle)
+// renders exactly as before.
+describe("PostRenderer duplicate-title guard (audit B1)", () => {
+  function renderWithTitle(blocks: BlockData[], postTitle?: string): string {
+    return renderToStaticMarkup(
+      React.createElement(PostRenderer, {
+        blocks,
+        template: TEMPLATE,
+        isPreview: false,
+        postTitle,
+      })
+    );
+  }
+
+  it("phone-shaped post: synced level-1 title block is skipped when postTitle matches", () => {
+    const blocks: BlockData[] = [
+      { id: "t", type: "title", data: { text: "My review", level: 1 } },
+      bodyBlock("b", "Wrote this on the phone."),
+    ];
+    const html = renderWithTitle(blocks, "My review");
+    expect(html).toContain("Wrote this on the phone.");
+    expect(html).not.toContain("My review");
+    expect(html).not.toContain("<h1");
+  });
+
+  it("level-1 title block with different text still renders", () => {
+    const blocks: BlockData[] = [
+      { id: "t", type: "title", data: { text: "A different heading", level: 1 } },
+      bodyBlock("b", "Words."),
+    ];
+    const html = renderWithTitle(blocks, "My review");
+    expect(html).toContain("A different heading");
+  });
+
+  it("level-2 title block with the same text still renders (subheading, not a duplicate H1)", () => {
+    const blocks: BlockData[] = [
+      { id: "t", type: "title", data: { text: "My review", level: 2 } },
+      bodyBlock("b", "Words."),
+    ];
+    const html = renderWithTitle(blocks, "My review");
+    expect(html).toContain("My review");
+    expect(html).toContain("<h2");
+  });
+
+  it("without postTitle the title block renders (editor previews unchanged)", () => {
+    const blocks: BlockData[] = [
+      { id: "t", type: "title", data: { text: "My review", level: 1 } },
+      bodyBlock("b", "Words."),
+    ];
+    const html = renderWithTitle(blocks, undefined);
+    expect(html).toContain("My review");
+    expect(html).toContain("<h1");
+  });
+
+  it("legacy post without a title block renders normally with postTitle set", () => {
+    const blocks: BlockData[] = [bodyBlock("b", "Old words.")];
+    const html = renderWithTitle(blocks, "Legacy title");
+    expect(html).toContain("Old words.");
+  });
+});

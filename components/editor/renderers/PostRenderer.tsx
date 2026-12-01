@@ -21,9 +21,17 @@ interface PostRendererProps {
    * Editor previews keep the default; public-facing pages pass false.
    */
   isPreview?: boolean;
+  /**
+   * The post's title (posts.title) when the surrounding page already
+   * renders it as the page H1 (public blog page, phone preview).
+   * A level-1 title block repeating that exact text is skipped so
+   * the title shows once (wiring audit B1, 2026-11-30). Editor
+   * previews omit this and render the title block as content.
+   */
+  postTitle?: string;
 }
 
-export default function PostRenderer({ blocks, template, isPreview = true }: PostRendererProps) {
+export default function PostRenderer({ blocks, template, isPreview = true, postTitle }: PostRendererProps) {
   const style = getTemplateStyle(template.themeVariant);
 
   return (
@@ -44,6 +52,18 @@ export default function PostRenderer({ blocks, template, isPreview = true }: Pos
           // phone shows no placeholder boxes for sections that wait
           // for the computer. The block stays in the stored JSON.
           if (isBlockDataEmpty(block)) return null;
+          // The page renders posts.title as its H1; the phone syncs
+          // that same text into a level-1 title block on every save.
+          // Skip the block when it merely repeats the page title so
+          // phone-published posts don't show the title twice (B1).
+          if (
+            postTitle !== undefined &&
+            block.type === "title" &&
+            block.data.level === 1 &&
+            (block.data.text ?? "").trim() === postTitle.trim()
+          ) {
+            return null;
+          }
           switch (block.type) {
             case "title":
               return <TitleRenderer key={block.id} data={block.data} style={style} />;

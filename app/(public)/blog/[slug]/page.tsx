@@ -42,7 +42,7 @@ export default async function BlogDetailPage({ params }: { params: { slug: strin
         {dateString ? new Date(dateString).toLocaleDateString() : "Not available"}
       </p>
       {parsed ? (
-        <PostRenderer blocks={parsed.blocks} template={parsed.template} isPreview={false} />
+        <PostRenderer blocks={parsed.blocks} template={parsed.template} isPreview={false} postTitle={post.title} />
       ) : (
         <p className="text-gray-500 italic">Content unavailable.</p>
       )}

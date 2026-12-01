@@ -40,7 +40,7 @@ export default function PostPreviewFrame({
           Nothing to preview yet. Add a title or some writing first.
         </p>
       ) : blocks && template ? (
-        <PostRenderer blocks={blocks} template={template} isPreview={false} />
+        <PostRenderer blocks={blocks} template={template} isPreview={false} postTitle={title} />
       ) : (
         <p className="text-ui-muted italic">Content unavailable.</p>
       )}

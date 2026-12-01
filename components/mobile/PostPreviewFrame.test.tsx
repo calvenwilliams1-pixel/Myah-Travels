@@ -91,3 +91,66 @@ describe("PostPreviewFrame early states", () => {
     expect(screen.getByText("Content unavailable.")).toBeTruthy();
   });
 });
+
+// Wiring audit B1 (2026-11-30): the frame renders the post title as
+// its own H1 and then PostRenderer — which used to render the
+// phone's synced level-1 title block as a second H1, so the preview
+// (and the public page, same structure) showed the title twice.
+// The frame now passes postTitle through and the duplicate block
+// is skipped.
+describe("PostPreviewFrame duplicate-title guard (audit B1)", () => {
+  function phoneBlocks(title: string, bodyText: string): BlockData[] {
+    const parsed = parseMobilePostContent(createMobilePostContent(title));
+    if (parsed.kind !== "blocks") throw new Error("expected blocks parse");
+    return parsed.blocks.map((b) =>
+      b.type === "body"
+        ? {
+            ...b,
+            data: {
+              tiptapJson: serializeBodyContent(
+                JSON.stringify({
+                  type: "doc",
+                  content: [
+                    { type: "paragraph", content: [{ type: "text", text: bodyText }] },
+                  ],
+                })
+              ),
+            },
+          }
+        : b
+    );
+  }
+
+  it("phone-shaped post shows the title exactly once", () => {
+    render(
+      <PostPreviewFrame
+        title="My review"
+        dateString={null}
+        blocks={phoneBlocks("My review", "Wrote this on the phone.")}
+        template={TEMPLATE}
+      />
+    );
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].textContent).toBe("My review");
+    expect(screen.getByText("Wrote this on the phone.")).toBeTruthy();
+  });
+
+  it("legacy post without a title block still shows the frame title once", () => {
+    const blocks = phoneBlocks("Legacy title", "Old words.").filter(
+      (b) => b.type !== "title"
+    );
+    render(
+      <PostPreviewFrame
+        title="Legacy title"
+        dateString={null}
+        blocks={blocks}
+        template={TEMPLATE}
+      />
+    );
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].textContent).toBe("Legacy title");
+    expect(screen.getByText("Old words.")).toBeTruthy();
+  });
+});
