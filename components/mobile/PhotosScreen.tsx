@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Eye, EyeOff, Image as ImageIcon, ImagePlus, Search, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Eye, EyeOff, Image as ImageIcon, ImagePlus, Search, Tag, X } from "lucide-react";
 import {
   PHOTO_CATEGORIES,
   photoUrl,
@@ -84,6 +84,21 @@ async function patchPhoto(
   };
 }
 
+interface TagCount {
+  tag: string;
+  count: number;
+}
+
+/** Display-side slug preview (server stays the validator). */
+function draftSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^#/, "")
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9-]/g, "");
+}
+
 function detailFromItem(item: LibraryPhotoItem, hidden: boolean): MobileMediaDetail {
   return {
     id: item.id,
@@ -118,6 +133,16 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [busy, setBusy] = useState(false);
+  // Hashtags (2026-12-01): one active filter tag, ANDed with the
+  // category chip. The editor in the detail sheet starts
+  // collapsed — an empty field must never read as homework.
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [tagSheetOpen, setTagSheetOpen] = useState(false);
+  const [tagCounts, setTagCounts] = useState<TagCount[] | null>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [tagDraft, setTagDraft] = useState("");
+  const [tagError, setTagError] = useState<string | null>(null);
+  const [tagBusy, setTagBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -126,7 +151,13 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
 
   const fetchList = useCallback(
     async (
-      params: { category: string; q: string; cursor: number | null; hidden: boolean },
+      params: {
+        category: string;
+        q: string;
+        tag: string | null;
+        cursor: number | null;
+        hidden: boolean;
+      },
       append: boolean
     ) => {
       if (abortRef.current) abortRef.current.abort();
@@ -139,6 +170,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         const url = new URL("/api/m/media", window.location.origin);
         url.searchParams.set("category", params.category);
         if (params.q) url.searchParams.set("q", params.q);
+        if (params.tag) url.searchParams.set("tag", params.tag);
         url.searchParams.set("limit", "24");
         if (params.cursor != null) url.searchParams.set("cursor", String(params.cursor));
         if (params.hidden) url.searchParams.set("hidden", "1");
@@ -190,6 +222,9 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   }
 
   function openSheet(item: LibraryPhotoItem) {
+    setTagsOpen(false);
+    setTagDraft("");
+    setTagError(null);
     setSheet({
       detail: detailFromItem(item, view === "hidden"),
       labelDraft: item.label ?? "",
@@ -205,12 +240,21 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         if (!res.ok) return;
         const data = (await res.json().catch(() => null)) as {
           usage?: { count?: number };
+          media?: { tags?: string[] };
         } | null;
         const count = data?.usage?.count;
-        if (typeof count !== "number") return;
-        setSheet((prev) =>
-          prev && prev.detail.id === item.id ? { ...prev, usageCount: count } : prev
-        );
+        const serverTags = data?.media?.tags;
+        setSheet((prev) => {
+          if (!prev || prev.detail.id !== item.id) return prev;
+          return {
+            ...prev,
+            ...(typeof count === "number" ? { usageCount: count } : {}),
+            // The detail read is authoritative for hashtags.
+            ...(Array.isArray(serverTags)
+              ? { detail: { ...prev.detail, tags: serverTags } }
+              : {}),
+          };
+        });
       } catch {
         /* offline — leave the line out */
       }
@@ -219,14 +263,20 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
 
   function chooseCategory(next: PhotoCategory | "all") {
     setCategory(next);
-    void fetchList({ category: next, q, cursor: null, hidden: false }, false);
+    void fetchList(
+      { category: next, q, tag: activeTag, cursor: null, hidden: false },
+      false
+    );
   }
 
   function onSearchChange(value: string) {
     setQ(value);
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => {
-      void fetchList({ category, q: value, cursor: null, hidden: false }, false);
+      void fetchList(
+        { category, q: value, tag: activeTag, cursor: null, hidden: false },
+        false
+      );
     }, 300);
   }
 
@@ -234,12 +284,13 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
     setView(next);
     setSheet(null);
     void fetchList(
-      { category: "all", q: "", cursor: null, hidden: next === "hidden" },
+      { category: "all", q: "", tag: null, cursor: null, hidden: next === "hidden" },
       false
     );
     if (next === "main") {
       setCategory("all");
       setQ("");
+      setActiveTag(null);
       setSearchOpen(false);
     }
   }
@@ -253,9 +304,106 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
     setItems((prev) =>
       prev.map((i) =>
         i.id === media.id
-          ? { ...i, alt: media.alt, label: media.label, category: media.category }
+          ? {
+              ...i,
+              alt: media.alt,
+              label: media.label,
+              category: media.category,
+              tags: media.tags,
+            }
           : i
       )
+    );
+  }
+
+  async function loadTagCounts() {
+    try {
+      const res = await fetch("/api/m/media/tags");
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        tags?: TagCount[];
+      } | null;
+      setTagCounts(data?.tags ?? []);
+    } catch {
+      /* suggestions are best-effort */
+    }
+  }
+
+  function applyTags(media: MobileMediaDetail) {
+    setSheet((prev) =>
+      prev && prev.detail.id === media.id ? { ...prev, detail: media } : prev
+    );
+    setItems((prev) =>
+      prev.map((i) => (i.id === media.id ? { ...i, tags: media.tags } : i))
+    );
+  }
+
+  /**
+   * Save the whole hashtag array (each add/remove saves
+   * immediately). The raw typed value goes to the server, which
+   * normalizes + validates — the phone never silently mangles.
+   */
+  async function saveTags(next: string[]) {
+    if (!sheet || tagBusy) return;
+    const id = sheet.detail.id;
+    setTagBusy(true);
+    const outcome = await patchPhoto(id, { tags: next });
+    setTagBusy(false);
+    if (outcome.ok) {
+      applyTags(outcome.media);
+      setTagError(null);
+      setTagDraft("");
+      void loadTagCounts();
+      // A live tag filter may no longer include this photo.
+      if (
+        view === "main" &&
+        activeTag &&
+        !outcome.media.tags.includes(activeTag)
+      ) {
+        setItems((prev) => prev.filter((i) => i.id !== id));
+      }
+    } else {
+      const fieldMsg = outcome.fields
+        ? Object.values(outcome.fields)[0]
+        : undefined;
+      setTagError(fieldMsg ?? outcome.message);
+    }
+  }
+
+  function addTag(value: string) {
+    if (!sheet) return;
+    void saveTags([...sheet.detail.tags, value]);
+  }
+
+  function removeTag(tag: string) {
+    if (!sheet) return;
+    void saveTags(sheet.detail.tags.filter((t) => t !== tag));
+  }
+
+  function expandTags() {
+    setTagsOpen(true);
+    void loadTagCounts();
+  }
+
+  function openTagSheet() {
+    setTagSheetOpen(true);
+    void loadTagCounts();
+  }
+
+  function chooseTag(tag: string) {
+    setActiveTag(tag);
+    setTagSheetOpen(false);
+    void fetchList(
+      { category, q, tag, cursor: null, hidden: false },
+      false
+    );
+  }
+
+  function clearTag() {
+    setActiveTag(null);
+    void fetchList(
+      { category, q, tag: null, cursor: null, hidden: false },
+      false
     );
   }
 
@@ -371,8 +519,14 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           tags: [],
         };
       }
-      void fetchList({ category, q, cursor: null, hidden: false }, false);
+      void fetchList(
+        { category, q, tag: activeTag, cursor: null, hidden: false },
+        false
+      );
       if (detail) {
+        setTagsOpen(false);
+        setTagDraft("");
+        setTagError(null);
         setSheet({
           detail,
           labelDraft: detail.label ?? "",
@@ -420,6 +574,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                   {
                     category,
                     q,
+                    tag: activeTag,
                     cursor: null,
                     hidden: view === "hidden",
                   },
@@ -467,6 +622,17 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
 
   function renderDetailBody() {
     if (!sheet) return null;
+    const currentTags = sheet.detail.tags;
+    const slug = draftSlug(tagDraft);
+    const suggestions = (tagCounts ?? [])
+      .filter((t) => !currentTags.includes(t.tag))
+      .filter((t) => (slug ? t.tag.startsWith(slug) : true))
+      .slice(0, 6);
+    const showCreate =
+      slug !== "" &&
+      !currentTags.includes(slug) &&
+      !(tagCounts ?? []).some((t) => t.tag === slug);
+    const atTagCap = currentTags.length >= 10;
     return (
       <>
         {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized photo variant */}
@@ -502,6 +668,131 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           Helps you find this photo later.
         </p>
       )}
+
+      {/* Hashtags: quiet and collapsed until tapped — optional,
+          never homework. Each add/remove saves right away. */}
+      <div className="mb-4">
+        {!tagsOpen ? (
+          <button
+            type="button"
+            onClick={expandTags}
+            aria-expanded={false}
+            className="w-full min-h-11 flex items-center gap-2 text-left rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Tag size={16} aria-hidden="true" className="shrink-0 text-ui-muted" />
+            {currentTags.length === 0 ? (
+              <span className="font-sans text-ui-secondary text-ui-muted">
+                Add hashtags
+              </span>
+            ) : (
+              <span className="flex flex-wrap gap-1.5">
+                {currentTags.map((t) => (
+                  <span
+                    key={t}
+                    className="rounded-full border border-ui-border-strong bg-surface px-2.5 py-1 font-sans text-ui-caption font-medium text-ui-text"
+                  >
+                    #{t}
+                  </span>
+                ))}
+              </span>
+            )}
+            <ChevronDown
+              size={16}
+              aria-hidden="true"
+              className="ml-auto shrink-0 text-ui-muted"
+            />
+          </button>
+        ) : (
+          <div>
+            <p className="font-sans text-ui-secondary font-medium text-ui-text">
+              Hashtags
+            </p>
+            <p className="text-ui-caption text-ui-muted mt-0.5 mb-2">
+              Add hashtags to find this later.
+            </p>
+            {currentTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {currentTags.map((t) => (
+                  <span
+                    key={t}
+                    className="inline-flex items-center gap-1 rounded-full border border-ui-border-strong bg-surface pl-2.5 pr-1 py-1 font-sans text-ui-caption font-medium text-ui-text"
+                  >
+                    #{t}
+                    <button
+                      type="button"
+                      disabled={tagBusy}
+                      aria-label={`Remove #${t}`}
+                      onClick={() => removeTag(t)}
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {atTagCap ? (
+              <p className="text-ui-caption text-ui-muted">
+                That&apos;s the most hashtags one photo can have.
+              </p>
+            ) : (
+              <>
+                <input
+                  type="text"
+                  value={tagDraft}
+                  disabled={tagBusy}
+                  onChange={(e) => {
+                    setTagDraft(e.target.value);
+                    setTagError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && tagDraft.trim() !== "") {
+                      e.preventDefault();
+                      addTag(tagDraft);
+                    }
+                  }}
+                  placeholder="e.g. japan"
+                  aria-label="Add a hashtag"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  className={INPUT}
+                />
+                {(suggestions.length > 0 || showCreate) && (
+                  <div className="mt-1">
+                    {suggestions.map((s) => (
+                      <button
+                        key={s.tag}
+                        type="button"
+                        disabled={tagBusy}
+                        onClick={() => addTag(s.tag)}
+                        className="w-full min-h-11 flex items-center justify-between px-2 rounded-ui font-sans text-ui-secondary text-ui-text hover:bg-ui-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                      >
+                        <span>#{s.tag}</span>
+                        <span className="text-ui-caption text-ui-muted">
+                          {s.count}
+                        </span>
+                      </button>
+                    ))}
+                    {showCreate && (
+                      <button
+                        type="button"
+                        disabled={tagBusy}
+                        onClick={() => addTag(tagDraft)}
+                        className="w-full min-h-11 flex items-center px-2 rounded-ui font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] hover:bg-ui-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                      >
+                        Create #{slug}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+            {tagError && (
+              <p className="text-ui-danger text-ui-secondary mt-1">{tagError}</p>
+            )}
+          </div>
+        )}
+      </div>
 
       <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Group</p>
       <div className="flex flex-wrap gap-2 mb-6" role="group" aria-label="Group">
@@ -619,14 +910,37 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             </div>
             <button
               type="button"
+              onClick={openTagSheet}
+              aria-haspopup="dialog"
+              className="shrink-0 ml-2 inline-flex h-11 items-center gap-1.5 rounded-ui px-2 font-sans text-ui-secondary font-medium text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Tag size={18} aria-hidden="true" />
+              Tags
+            </button>
+            <button
+              type="button"
               aria-label="Search photos"
               aria-pressed={searchOpen}
               onClick={() => setSearchOpen((v) => !v)}
-              className="shrink-0 ml-2 flex h-11 w-11 items-center justify-center rounded-ui text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="shrink-0 ml-1 flex h-11 w-11 items-center justify-center rounded-ui text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Search size={20} aria-hidden="true" />
             </button>
           </div>
+
+          {activeTag && (
+            <div className="mb-2">
+              <button
+                type="button"
+                onClick={clearTag}
+                aria-label={`Remove hashtag filter #${activeTag}`}
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary text-[var(--color-on-primary)] px-3 min-h-9 font-sans text-ui-secondary font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                #{activeTag}
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           {searchOpen && (
             <input
@@ -634,7 +948,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               value={q}
               autoFocus
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search by label or file name"
+              placeholder="Search by label, file name or #hashtag"
               className={`${INPUT} mb-3`}
             />
           )}
@@ -666,6 +980,8 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             title="Nothing hidden"
             body="Photos you hide will wait here until you put them back."
           />
+        ) : activeTag ? (
+          <EmptyState icon={Tag} title={`No photos tagged #${activeTag}`} />
         ) : q ? (
           <EmptyState icon={Search} title="No photos match that search" />
         ) : (
@@ -701,7 +1017,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               disabled={loadingMore}
               onClick={() =>
                 void fetchList(
-                  { category, q, cursor: nextCursor, hidden: isHiddenView },
+                  { category, q, tag: activeTag, cursor: nextCursor, hidden: isHiddenView },
                   true
                 )
               }
@@ -742,6 +1058,37 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           footer={renderDetailFooter()}
         >
           {renderDetailBody()}
+        </Sheet>
+      )}
+
+      {tagSheetOpen && (
+        <Sheet
+          title="Hashtags"
+          ariaLabel="Filter photos by hashtag"
+          onClose={() => setTagSheetOpen(false)}
+        >
+          {tagCounts === null ? (
+            <p className="text-ui-secondary text-ui-muted">Loading…</p>
+          ) : tagCounts.length === 0 ? (
+            <p className="text-ui-secondary text-ui-muted">
+              No hashtags yet. Open a photo and tap Add hashtags.
+            </p>
+          ) : (
+            <div>
+              {tagCounts.map((t) => (
+                <button
+                  key={t.tag}
+                  type="button"
+                  onClick={() => chooseTag(t.tag)}
+                  aria-pressed={activeTag === t.tag}
+                  className="w-full min-h-11 flex items-center justify-between px-2 rounded-ui font-sans text-ui-secondary text-ui-text hover:bg-ui-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="font-medium">#{t.tag}</span>
+                  <span className="text-ui-caption text-ui-muted">{t.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </Sheet>
       )}
     </div>
