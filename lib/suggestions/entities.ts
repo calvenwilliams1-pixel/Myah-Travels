@@ -99,6 +99,22 @@ export async function deleteEntity(id: number): Promise<void> {
 }
 
 /**
+ * Phone prefetch (suggestions on /m, 2026-11-30): the whole memory
+ * for one kind, capped, so the sheet can filter + rank on-device
+ * with zero keystroke latency. use_count 0 rows (renamed away)
+ * are excluded.
+ */
+export async function listEntitiesForPrefetch(kind: string, limit = 200): Promise<Entity[]> {
+  const rows = await db
+    .select()
+    .from(entities)
+    .where(and(eq(entities.kind, kind), sql`${entities.useCount} > 0`))
+    .orderBy(desc(entities.useCount), desc(entities.lastUsedAt))
+    .limit(limit);
+  return rows.map(hydrate);
+}
+
+/**
  * Rename support (mobile record-on-save): when a stay is renamed, the
  * old entity loses one use. Floors at 0 and never deletes the row.
  */

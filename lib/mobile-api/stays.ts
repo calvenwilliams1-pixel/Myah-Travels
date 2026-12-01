@@ -11,6 +11,7 @@ import { MobileApiError, TOMBSTONE_TTL_DAYS } from "./index";
 import { createStay, deleteStay, updateStay, type StayData } from "@/lib/itineraries";
 import { getCruiseLines, getResortBrands } from "@/lib/suggestions/statics";
 import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
+import { suggSchema } from "./suggestions";
 
 /**
  * Stays for /api/m (mobile full pass slice 5). Writes go through the
@@ -55,6 +56,7 @@ export const staySchema = z
     resortBrand: optStr(120),
     imagePath: PhotoPathSchema,
     imageAlt: PhotoAltSchema,
+    sugg: suggSchema,
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -112,6 +114,7 @@ export const patchStaySchema = z
     resortBrand: optStr(120),
     imagePath: PhotoPathSchema,
     imageAlt: PhotoAltSchema,
+    sugg: suggSchema,
   })
   .strict()
   .superRefine((v, ctx) => {

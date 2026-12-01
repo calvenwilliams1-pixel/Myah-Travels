@@ -3,6 +3,7 @@ import { MobileApiError } from "@/lib/mobile-api";
 import { withIdempotencyAsync } from "@/lib/mobile-api/people";
 import { createStayComposite, parseStay } from "@/lib/mobile-api/stays";
 import { recordStaySave } from "@/lib/suggestions/record";
+import { recordSuggestionTelemetry } from "@/lib/mobile-api/suggestions";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -50,6 +51,7 @@ export async function POST(
         address: input.address ?? null,
         kind: input.kind,
       });
+      await recordSuggestionTelemetry(input.sugg);
     }
 
     return mobileJson(result.payload, result.status, {

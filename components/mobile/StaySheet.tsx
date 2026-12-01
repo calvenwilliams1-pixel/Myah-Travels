@@ -4,6 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import PhotoField from "@/components/shared/PhotoField";
 import { IconButton } from "@/components/ui/IconButton";
+import SuggestionList, { type SuggestionItem } from "@/components/mobile/SuggestionList";
+import { filterAndRank } from "@/lib/client/suggestion-rank";
+import { useToast } from "@/components/ui/toast/ToastProvider";
 
 export interface StayCardData {
   id: number;
@@ -76,6 +79,9 @@ export default function StaySheet({
     !!(stay?.address || stay?.notes || stay?.cabin || stay?.embarkPort)
   );
   const [catalogs, setCatalogs] = useState<Catalogs | null>(null);
+  const [suggItems, setSuggItems] = useState<SuggestionItem[]>([]);
+  const [picked, setPicked] = useState<{ id: string; label: string } | null>(null);
+  const { showToast } = useToast();
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +93,47 @@ export default function StaySheet({
       .then((d) => d && setCatalogs(d as Catalogs))
       .catch(() => {});
   }, []);
+
+  // Suggestion memory, prefetched once at open; filtered + ranked
+  // on-device as she types.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/m/suggestions?field=stay_name", {
+      headers: { Accept: "application/json" },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && Array.isArray(d.items)) {
+          setSuggItems(d.items as SuggestionItem[]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const nameSuggestions = useMemo(
+    () => (kind === "cruise" ? [] : filterAndRank(suggItems, name)),
+    [suggItems, name, kind]
+  );
+
+  function pickSuggestion(item: SuggestionItem) {
+    setName(item.label);
+    setPicked({ id: item.id, label: item.label });
+    // Address fills only on tap, and only into an empty field —
+    // a wrong address must never silently overwrite hers.
+    if (item.fill?.address && address.trim() === "") {
+      const prev = address;
+      setAddress(item.fill.address);
+      setShowMore(true);
+      showToast("Address filled", {
+        variant: "success",
+        duration: 8000,
+        actions: [{ label: "Undo", onClick: () => setAddress(prev) }],
+      });
+    }
+  }
 
   const shipMatches = useMemo(() => {
     if (!catalogs || kind !== "cruise" || name.trim().length < 2) return [];
@@ -121,6 +168,20 @@ export default function StaySheet({
         notes: notes.trim() || null,
         imagePath,
         imageAlt,
+        ...(kind !== "cruise" && name.trim()
+          ? {
+              sugg: [
+                {
+                  field: "stay.hotel_name",
+                  event:
+                    picked && name.trim() === picked.label
+                      ? "accepted"
+                      : "typed_fresh",
+                  value: name.trim(),
+                },
+              ],
+            }
+          : {}),
       };
       const res = await fetch(
         editing
@@ -208,11 +269,19 @@ export default function StaySheet({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            // Typing over a picked suggestion breaks the link.
+            if (picked && e.target.value !== picked.label) setPicked(null);
+          }}
           placeholder={kind === "cruise" ? "Start typing the ship name" : "e.g. Hotel Riu Palace"}
           className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-2"
           maxLength={160}
         />
+
+        {kind !== "cruise" && (
+          <SuggestionList items={nameSuggestions} onPick={pickSuggestion} />
+        )}
 
         {kind === "cruise" && shipMatches.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-3">
@@ -235,7 +304,7 @@ export default function StaySheet({
           <p className="text-xs text-ui-muted mb-3">{cruiseLine}</p>
         )}
 
-        {kind !== "cruise" && catalogs && catalogs.recentStays.length > 0 && !editing && (
+        {kind !== "cruise" && catalogs && catalogs.recentStays.length > 0 && !editing && name.trim() === "" && (
           <div className="flex flex-wrap gap-2 mb-3">
             {catalogs.recentStays.map((r) => (
               <button
