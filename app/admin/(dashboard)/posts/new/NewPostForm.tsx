@@ -8,9 +8,13 @@ import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { createPostAction } from "../actions";
 import TagInput from "@/components/editor/TagInput";
+import {
+  isoToZonedInputValue,
+  zonedInputValueToIso,
+} from "@/lib/client/datetime-local";
 import type { Template } from "@/types/blocks";
 
-type PostStatus = "draft" | "published" | "hidden";
+type PostStatus = "draft" | "published" | "hidden" | "scheduled";
 
 type SaveTemplateFn = (
   template: Template,
@@ -30,6 +34,7 @@ export default function NewPostForm({ templates, onSaveAsTemplate }: NewPostForm
   const [instagramUrl, setInstagramUrl] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [status, setStatus] = useState<PostStatus>("draft");
+  const [scheduledInput, setScheduledInput] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
@@ -38,6 +43,15 @@ export default function NewPostForm({ templates, onSaveAsTemplate }: NewPostForm
     if (!title.trim()) {
       setError("Title is required");
       return;
+    }
+
+    if (status === "scheduled") {
+      const iso = zonedInputValueToIso(scheduledInput);
+      if (!iso) {
+        setError("Pick a date and time for the scheduled post.");
+        return;
+      }
+      formData.append("scheduledAt", iso);
     }
 
     formData.append("content", content);
@@ -68,7 +82,11 @@ export default function NewPostForm({ templates, onSaveAsTemplate }: NewPostForm
             Cancel
           </Button>
           <Button type="submit" isLoading={isSaving}>
-            {status === "published" ? "Publish" : "Save Draft"}
+            {status === "published"
+              ? "Publish"
+              : status === "scheduled"
+                ? "Schedule"
+                : "Save Draft"}
           </Button>
         </div>
       </div>
@@ -150,7 +168,12 @@ export default function NewPostForm({ templates, onSaveAsTemplate }: NewPostForm
           value={status}
           onChange={(e) => {
             const value = e.target.value;
-            if (value === "draft" || value === "published" || value === "hidden") {
+            if (
+              value === "draft" ||
+              value === "published" ||
+              value === "hidden" ||
+              value === "scheduled"
+            ) {
               setStatus(value);
             }
           }}
@@ -159,7 +182,25 @@ export default function NewPostForm({ templates, onSaveAsTemplate }: NewPostForm
           <option value="draft">Draft</option>
           <option value="published">Published</option>
           <option value="hidden">Hidden</option>
+          <option value="scheduled">Scheduled</option>
         </select>
+        {status === "scheduled" && (
+          <div className="mt-4">
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Publish at
+            </label>
+            <input
+              type="datetime-local"
+              value={scheduledInput}
+              min={isoToZonedInputValue(new Date().toISOString())}
+              onChange={(e) => setScheduledInput(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+            />
+            <p className="text-sm text-gray-600 mt-2">
+              The post goes live on its own at this time (Toronto time).
+            </p>
+          </div>
+        )}
       </Card>
     </form>
   );

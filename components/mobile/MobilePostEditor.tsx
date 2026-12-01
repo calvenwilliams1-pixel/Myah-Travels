@@ -31,6 +31,14 @@ import {
 import type { BlockData } from "@/types/blocks";
 import type { PostPreviewSnapshot } from "./MobilePostPreviewOverlay";
 import BlockEditSheet from "./blocks/BlockEditSheet";
+import PostDetailsSheet, {
+  type PostDetailsValues,
+} from "./PostDetailsSheet";
+import {
+  fmtZonedDateTime,
+  isoToZonedInputValue,
+  zonedInputValueToIso,
+} from "@/lib/client/datetime-local";
 import EditorToolbar from "./EditorToolbar";
 import { hashBlockData } from "@/lib/blocks/block-hash";
 import { blockPreview } from "@/lib/blocks/block-preview";
@@ -47,8 +55,10 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
   Heading2,
   Image as ImageIcon,
+  ListChecks,
   Megaphone,
   MessageSquare,
   Plus,
@@ -101,6 +111,11 @@ interface LocalDraft {
   updatedAt: number;
   /** Full local blocks when section edits are unsynced. */
   blocks?: BlockData[] | null;
+  /** Post meta (parity slice B); absent in drafts from older builds. */
+  excerpt?: string;
+  instagramUrl?: string;
+  youtubeUrl?: string;
+  tags?: string[];
 }
 
 const PILL: Record<SaveState, string> = {
@@ -111,14 +126,6 @@ const PILL: Record<SaveState, string> = {
   dirty: "Not saved yet",
 };
 
-function fmtDate(iso: string | null): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleDateString("en-CA", {
-    month: "short",
-    day: "numeric",
-    timeZone: "America/Toronto",
-  });
-}
 
 // ------------------------------------------------------------------
 // Reorder helpers (add-section plan, Slice 2). Pure functions of
@@ -193,6 +200,21 @@ export default function MobilePostEditor({
     initial.featuredPath
   );
   const [status, setStatus] = useState(initial.post.status);
+  // Post meta (parity slice B): excerpt, social links, tags —
+  // edited in the details sheet, carried by the save engine.
+  const [excerpt, setExcerpt] = useState(initial.post.excerpt ?? "");
+  const [instagramUrl, setInstagramUrl] = useState(
+    initial.post.instagramUrl ?? ""
+  );
+  const [youtubeUrl, setYoutubeUrl] = useState(initial.post.youtubeUrl ?? "");
+  const [tags, setTags] = useState<string[]>(initial.post.tags ?? []);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Scheduling (parity slice B).
+  const [scheduledAt, setScheduledAt] = useState<string | null>(
+    initial.post.scheduledAt
+  );
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleValue, setScheduleValue] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [conflict, setConflict] = useState<{ currentRevision: number } | null>(
     null
@@ -292,6 +314,22 @@ export default function MobilePostEditor({
   const localTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
 
+  const metaRef = useRef<PostDetailsValues>({
+    excerpt,
+    instagramUrl,
+    youtubeUrl,
+    tags,
+  });
+  metaRef.current = { excerpt, instagramUrl, youtubeUrl, tags };
+  // Meta as last known on the server — fields are only sent when
+  // they differ (dirty-only, like the body doc).
+  const serverMetaRef = useRef<PostDetailsValues>({
+    excerpt: initial.post.excerpt ?? "",
+    instagramUrl: initial.post.instagramUrl ?? "",
+    youtubeUrl: initial.post.youtubeUrl ?? "",
+    tags: initial.post.tags ?? [],
+  });
+
   titleRef.current = title;
   featuredRef.current = featuredPath;
   statusRef.current = status;
@@ -330,10 +368,22 @@ export default function MobilePostEditor({
     const docDirty =
       doc !== undefined && JSON.stringify(doc) !== serverDocHashRef.current;
     const dirty = [...dirtyBlocksRef.current.entries()];
+    const meta = metaRef.current;
+    const srvMeta = serverMetaRef.current;
     return {
       title: titleRef.current,
       doc: docDirty ? doc : undefined,
       featuredImage: featuredRef.current,
+      ...(meta.excerpt !== srvMeta.excerpt ? { excerpt: meta.excerpt } : {}),
+      ...(meta.instagramUrl !== srvMeta.instagramUrl
+        ? { instagramUrl: meta.instagramUrl }
+        : {}),
+      ...(meta.youtubeUrl !== srvMeta.youtubeUrl
+        ? { youtubeUrl: meta.youtubeUrl }
+        : {}),
+      ...(JSON.stringify(meta.tags) !== JSON.stringify(srvMeta.tags)
+        ? { tagNames: meta.tags }
+        : {}),
       ...(dirty.length > 0
         ? {
             blockPatches: dirty.map(([id, e]) => ({
@@ -356,6 +406,10 @@ export default function MobilePostEditor({
       updatedAt: Date.now(),
       blocks:
         dirtyBlocksRef.current.size > 0 ? blocksRef.current : null,
+      excerpt: metaRef.current.excerpt,
+      instagramUrl: metaRef.current.instagramUrl,
+      youtubeUrl: metaRef.current.youtubeUrl,
+      tags: metaRef.current.tags,
     };
     writeDraft(draftKey, local);
   }, [currentPayload, draftKey]);
@@ -425,6 +479,24 @@ export default function MobilePostEditor({
               }
             }
           }
+          // Adopt the server's normalized meta (parity slice B):
+          // empty excerpt/links come back as null, tags as the
+          // stored spellings.
+          if ("excerpt" in data || "tags" in data) {
+            const nextMeta: PostDetailsValues = {
+              excerpt: typeof data.excerpt === "string" ? data.excerpt : "",
+              instagramUrl:
+                typeof data.instagramUrl === "string" ? data.instagramUrl : "",
+              youtubeUrl:
+                typeof data.youtubeUrl === "string" ? data.youtubeUrl : "",
+              tags: Array.isArray(data.tags) ? data.tags : metaRef.current.tags,
+            };
+            serverMetaRef.current = nextMeta;
+            setExcerpt(nextMeta.excerpt);
+            setInstagramUrl(nextMeta.instagramUrl);
+            setYoutubeUrl(nextMeta.youtubeUrl);
+            setTags(nextMeta.tags);
+          }
           // The sent payload's hash includes blockPatches; the
           // clean-state payload (nothing dirty) hashes differently,
           // so without this the next flush would fire a no-op save
@@ -434,6 +506,10 @@ export default function MobilePostEditor({
           if (
             !cleanNow.blockPatches &&
             cleanNow.doc === undefined &&
+            cleanNow.excerpt === undefined &&
+            cleanNow.instagramUrl === undefined &&
+            cleanNow.youtubeUrl === undefined &&
+            cleanNow.tagNames === undefined &&
             cleanNow.title === payload.title &&
             cleanNow.featuredImage === payload.featuredImage
           ) {
@@ -587,6 +663,10 @@ export default function MobilePostEditor({
         // state — restore silently and let autosave sync them.
         setTitle(local.title);
         setFeaturedPath(local.featuredPath);
+        if (local.excerpt !== undefined) setExcerpt(local.excerpt);
+        if (local.instagramUrl !== undefined) setInstagramUrl(local.instagramUrl);
+        if (local.youtubeUrl !== undefined) setYoutubeUrl(local.youtubeUrl);
+        if (local.tags !== undefined) setTags(local.tags);
         if (editable && local.doc && editor) {
           editor.commands.setContent(local.doc as any);
         }
@@ -849,8 +929,8 @@ export default function MobilePostEditor({
       blocks,
       template: initial.template ?? null,
       pillText,
-      instagramUrl: initial.post.instagramUrl,
-      youtubeUrl: initial.post.youtubeUrl,
+      instagramUrl: metaRef.current.instagramUrl || null,
+      youtubeUrl: metaRef.current.youtubeUrl || null,
     };
   }
 
@@ -910,6 +990,10 @@ export default function MobilePostEditor({
       baseRevision: revisionRef.current,
       updatedAt: Date.now(),
       blocks: blocksRef.current,
+      excerpt: metaRef.current.excerpt,
+      instagramUrl: metaRef.current.instagramUrl,
+      youtubeUrl: metaRef.current.youtubeUrl,
+      tags: metaRef.current.tags,
     } satisfies LocalDraft);
     try {
       const res = await fetch(`/api/m/posts/${postId}`);
@@ -919,6 +1003,18 @@ export default function MobilePostEditor({
         setTitle(data.post.title);
         setFeaturedPath(data.featuredPath);
         setStatus(data.post.status);
+        setScheduledAt(data.post.scheduledAt);
+        const serverMeta: PostDetailsValues = {
+          excerpt: data.post.excerpt ?? "",
+          instagramUrl: data.post.instagramUrl ?? "",
+          youtubeUrl: data.post.youtubeUrl ?? "",
+          tags: data.post.tags ?? [],
+        };
+        serverMetaRef.current = serverMeta;
+        setExcerpt(serverMeta.excerpt);
+        setInstagramUrl(serverMeta.instagramUrl);
+        setYoutubeUrl(serverMeta.youtubeUrl);
+        setTags(serverMeta.tags);
         if (editable && data.doc && editor) {
           editor.commands.setContent(data.doc as any);
           serverDocHashRef.current = JSON.stringify(data.doc);
@@ -942,6 +1038,12 @@ export default function MobilePostEditor({
     if (!restorePrompt) return;
     setTitle(restorePrompt.title);
     setFeaturedPath(restorePrompt.featuredPath);
+    if (restorePrompt.excerpt !== undefined) setExcerpt(restorePrompt.excerpt);
+    if (restorePrompt.instagramUrl !== undefined)
+      setInstagramUrl(restorePrompt.instagramUrl);
+    if (restorePrompt.youtubeUrl !== undefined)
+      setYoutubeUrl(restorePrompt.youtubeUrl);
+    if (restorePrompt.tags !== undefined) setTags(restorePrompt.tags);
     if (editable && restorePrompt.doc && editor) {
       editor.commands.setContent(restorePrompt.doc as any);
     }
@@ -996,6 +1098,7 @@ export default function MobilePostEditor({
       if (ok && data?.revision) {
         revisionRef.current = data.revision;
         setStatus("published");
+        setScheduledAt(null);
         setSaveState("saved");
         return;
       }
@@ -1038,6 +1141,94 @@ export default function MobilePostEditor({
         return;
       }
       setError(data?.error?.message ?? "That post could not be unpublished.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  function openSchedule() {
+    // Default: tomorrow at 9:00 Toronto time; an existing schedule
+    // opens at its current value.
+    const fallback = `${isoToZonedInputValue(
+      new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+    ).slice(0, 10)}T09:00`;
+    setScheduleValue(
+      scheduledAt ? isoToZonedInputValue(scheduledAt) : fallback
+    );
+    setScheduleOpen(true);
+  }
+
+  async function schedule() {
+    const iso = zonedInputValueToIso(scheduleValue);
+    if (!iso) {
+      setError("Pick a date and time first.");
+      return;
+    }
+    setScheduleOpen(false);
+    setBusyAction(true);
+    setError(null);
+    try {
+      // Flush pending edits first so the schedule acts on the
+      // latest text (same as Publish).
+      if (statusRef.current !== "published") {
+        const saved = await doSave();
+        if (!saved && conflictRef.current) return;
+      }
+      const { ok, status: code, data } = await postAction(
+        `/api/m/posts/${postId}/schedule`,
+        { expectedRevision: revisionRef.current, scheduledAt: iso }
+      );
+      if (ok && data?.revision) {
+        revisionRef.current = data.revision;
+        setStatus("scheduled");
+        setScheduledAt(
+          typeof data.scheduledAt === "string" ? data.scheduledAt : iso
+        );
+        setSaveState("saved");
+        return;
+      }
+      if (code === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+        return;
+      }
+      setError(data?.error?.message ?? "That post could not be scheduled.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function unschedule() {
+    setBusyAction(true);
+    setError(null);
+    try {
+      const { ok, status: code, data } = await postAction(
+        `/api/m/posts/${postId}/unschedule`,
+        { expectedRevision: revisionRef.current }
+      );
+      if (ok && data?.revision) {
+        revisionRef.current = data.revision;
+        setStatus("draft");
+        setScheduledAt(null);
+        setSaveState("saved");
+        return;
+      }
+      if (code === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+        return;
+      }
+      setError(data?.error?.message ?? "That schedule could not be cancelled.");
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
     } finally {
@@ -1869,9 +2060,32 @@ export default function MobilePostEditor({
       )}
 
       {isScheduled && (
-        <p className="inline-block mb-3 text-ui-caption font-medium bg-amber-100 text-amber-800 rounded-full px-3 py-1">
-          Scheduled for {fmtDate(initial.post.scheduledAt)} — manage on desktop
-        </p>
+        <div className="mb-3 rounded-ui border border-amber-200 bg-amber-50 px-3 py-2">
+          <p className="font-sans text-ui-secondary font-medium text-amber-900">
+            Scheduled for {fmtZonedDateTime(scheduledAt)}
+          </p>
+          <p className="font-sans text-ui-caption text-amber-800 mt-1">
+            It goes live on its own at that time. You can still edit it.
+          </p>
+          <div className="flex gap-2 mt-2">
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={openSchedule}
+              className="min-h-11 rounded-ui border border-amber-300 bg-white px-3 py-2 font-sans text-ui-secondary font-medium text-amber-900 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+            >
+              Change time
+            </button>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void unschedule()}
+              className="min-h-11 rounded-ui border border-amber-300 bg-white px-3 py-2 font-sans text-ui-secondary font-medium text-amber-900 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+            >
+              Cancel schedule
+            </button>
+          </div>
+        </div>
       )}
 
       <input
@@ -1902,6 +2116,32 @@ export default function MobilePostEditor({
           label="Cover photo"
         />
       </div>
+
+      {/* Post details (parity slice B): summary, links, tags. */}
+      <button
+        type="button"
+        onClick={() => setDetailsOpen(true)}
+        className="mb-3 w-full text-left bg-surface border border-ui-border rounded-ui shadow-card px-3 py-2 min-h-11 font-sans text-ui-secondary text-ui-muted flex items-center gap-3 transition duration-press active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+      >
+        <Icon icon={ListChecks} size={18} className="text-ui-subtle shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="font-medium text-ui-text">Post details</span>
+          <span className="block text-ui-caption text-ui-subtle truncate">
+            {(() => {
+              const parts: string[] = [];
+              if (excerpt.trim()) parts.push("Summary set");
+              if (instagramUrl.trim()) parts.push("Instagram linked");
+              if (youtubeUrl.trim()) parts.push("YouTube linked");
+              if (tags.length > 0)
+                parts.push(`${tags.length} tag${tags.length === 1 ? "" : "s"}`);
+              return parts.length > 0
+                ? parts.join(" · ")
+                : "Add a summary, links or tags";
+            })()}
+          </span>
+        </span>
+        <Icon icon={ChevronRight} size={16} className="text-ui-subtle shrink-0" />
+      </button>
 
       {editable ? (
         <>
@@ -2071,14 +2311,25 @@ export default function MobilePostEditor({
             Save changes
           </button>
         )}
-        {!isPublished && !isScheduled && (
+        {!isPublished && (
           <button
             type="button"
             disabled={busyAction}
             onClick={() => setPublishOpen(true)}
             className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
-            Publish
+            {isScheduled ? "Publish now" : "Publish"}
+          </button>
+        )}
+        {!isPublished && !isScheduled && (
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={openSchedule}
+            className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text disabled:opacity-50 font-sans min-h-11 flex items-center justify-center gap-2 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          >
+            <Icon icon={Clock} size={18} />
+            Schedule for later
           </button>
         )}
         {isPublished && (
@@ -2429,6 +2680,64 @@ export default function MobilePostEditor({
               aria-label="Template name"
               className={`${INPUT_CLASSES} mb-4`}
             />
+        </Sheet>
+      )}
+
+      {/* Post details sheet (parity slice B) */}
+      {detailsOpen && (
+        <PostDetailsSheet
+          initial={{ excerpt, instagramUrl, youtubeUrl, tags }}
+          onDone={(values) => {
+            setExcerpt(values.excerpt);
+            setInstagramUrl(values.instagramUrl);
+            setYoutubeUrl(values.youtubeUrl);
+            setTags(values.tags);
+            setDetailsOpen(false);
+            markDirty();
+          }}
+          onClose={() => setDetailsOpen(false)}
+        />
+      )}
+
+      {/* Schedule sheet (parity slice B) */}
+      {scheduleOpen && (
+        <Sheet
+          title={isScheduled ? "Change schedule" : "Schedule this post"}
+          ariaLabel={isScheduled ? "Change schedule" : "Schedule this post"}
+          zClass="z-[60]"
+          onClose={() => setScheduleOpen(false)}
+          footer={
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busyAction || !scheduleValue}
+                onClick={() => void schedule()}
+                className={`${CTA_PRIMARY} flex-1`}
+              >
+                {isScheduled ? "Save new time" : "Schedule"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScheduleOpen(false)}
+                className={`${CTA_SECONDARY} flex-1`}
+              >
+                Cancel
+              </button>
+            </div>
+          }
+        >
+          <p className="text-ui-secondary text-ui-muted mb-4">
+            It goes live on its own at this time (Toronto time). Until
+            then it stays a draft you can keep editing.
+          </p>
+          <input
+            type="datetime-local"
+            value={scheduleValue}
+            min={isoToZonedInputValue(new Date().toISOString())}
+            onChange={(e) => setScheduleValue(e.target.value)}
+            aria-label="Publish date and time"
+            className={INPUT_CLASSES}
+          />
         </Sheet>
       )}
 

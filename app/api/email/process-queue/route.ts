@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { processEmailQueue } from "@/lib/email";
 import {
   cleanupExpiredMagicLinks,
   cleanupExpiredPortalSessions,
   cleanupProcessedEmails,
+  publishScheduledPosts,
 } from "@/lib/jobs";
 
 export async function POST(req: NextRequest) {
@@ -27,7 +29,25 @@ export async function POST(req: NextRequest) {
       console.error("Cron cleanup failed:", cleanupError);
     }
 
-    return NextResponse.json(result);
+    // Scheduled posts go live here (parity slice B): the publish
+    // job existed but had no caller, so nothing ever fired. Runs
+    // on the same per-minute cron; best-effort like the cleanups.
+    let scheduledPublished = 0;
+    try {
+      const published = await publishScheduledPosts();
+      scheduledPublished = published.total;
+      if (published.total > 0) {
+        revalidatePath("/");
+        revalidatePath("/blog");
+        for (const slug of published.postSlugs) {
+          revalidatePath(`/blog/${slug}`);
+        }
+      }
+    } catch (publishError) {
+      console.error("Scheduled publish failed:", publishError);
+    }
+
+    return NextResponse.json({ ...result, scheduledPublished });
   } catch (error) {
     console.error("Queue processing failed:", error);
     return NextResponse.json(

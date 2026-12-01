@@ -15,12 +15,13 @@
 //    title+content are snapshotted to post_versions (≤1 per 10 min,
 //    last 10 kept).
 
-import { and, desc, eq, isNull, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { posts, postVersions } from "@/drizzle/schema";
+import { posts, postTags, postVersions, tags } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
-import { generateSlug } from "@/lib/content";
+import { generateSlug, normaliseTagName } from "@/lib/content";
+import { cleanSocialUrl } from "@/lib/social";
 import { isBlockEmpty } from "@/lib/blocks/validate";
 import { buildPublicUrl } from "@/lib/media/url";
 import {
@@ -169,6 +170,7 @@ export interface MobilePostListItem {
   updatedAt: string | null;
   publishedAt: string | null;
   scheduledAt: string | null;
+  deletedAt: string | null;
   revision: number;
 }
 
@@ -184,6 +186,7 @@ function listItem(row: PostRow): MobilePostListItem {
     updatedAt: row.updatedAt,
     publishedAt: row.publishedAt,
     scheduledAt: row.scheduledAt,
+    deletedAt: row.deletedAt,
     revision: row.revision,
   };
 }
@@ -224,6 +227,8 @@ export interface MobilePostDetail {
     createdAt: string | null;
     instagramUrl: string | null;
     youtubeUrl: string | null;
+    /** Post tag names (parity slice B — desktop parity). */
+    tags: string[];
   };
   editable: boolean;
   guardReason: string | null;
@@ -285,6 +290,8 @@ function detailPayload(row: PostRow): MobilePostDetail {
       createdAt: row.createdAt,
       instagramUrl: row.instagramUrl,
       youtubeUrl: row.youtubeUrl,
+      // Filled by getPostForMobile (needs a join); create returns [].
+      tags: [],
     },
     editable,
     guardReason: !shape.editable
@@ -337,10 +344,15 @@ export async function listPostsForMobile(opts: {
 }): Promise<{
   items: MobilePostListItem[];
   nextCursor: string | null;
-  counts: { draft: number; published: number };
+  counts: { draft: number; published: number; deleted: number };
 }> {
   const limit = Math.min(Math.max(1, opts.limit ?? 30), 60);
-  const tab = opts.status === "published" ? "published" : "draft";
+  const tab =
+    opts.status === "published"
+      ? "published"
+      : opts.status === "deleted"
+        ? "deleted"
+        : "draft";
 
   const countRows = await db
     .select({ status: posts.status, n: sql<number>`count(*)` })
@@ -355,11 +367,18 @@ export async function listPostsForMobile(opts: {
       draftCount += Number(r.n);
     }
   }
+  const deletedCountRows = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(posts)
+    .where(isNotNull(posts.deletedAt));
+  const deletedCount = Number(deletedCountRows[0]?.n ?? 0);
 
-  const conditions = [isNull(posts.deletedAt)];
+  const conditions = [
+    tab === "deleted" ? isNotNull(posts.deletedAt) : isNull(posts.deletedAt),
+  ];
   if (tab === "published") {
     conditions.push(eq(posts.status, "published"));
-  } else {
+  } else if (tab === "draft") {
     conditions.push(
       or(eq(posts.status, "draft"), eq(posts.status, "scheduled"))!
     );
@@ -369,7 +388,12 @@ export async function listPostsForMobile(opts: {
     conditions.push(like(posts.title, `%${escapeLike(q)}%`));
   }
 
-  const sortCol = tab === "published" ? posts.publishedAt : posts.updatedAt;
+  const sortCol =
+    tab === "published"
+      ? posts.publishedAt
+      : tab === "deleted"
+        ? posts.deletedAt
+        : posts.updatedAt;
   const cursor = decodeCursor(opts.cursor);
   if (cursor) {
     conditions.push(
@@ -392,7 +416,12 @@ export async function listPostsForMobile(opts: {
   const nextCursor =
     rows.length === limit && last
       ? encodeCursor({
-          k: (tab === "published" ? last.publishedAt : last.updatedAt) ?? "",
+          k:
+            (tab === "published"
+              ? last.publishedAt
+              : tab === "deleted"
+                ? last.deletedAt
+                : last.updatedAt) ?? "",
           i: last.id,
         })
       : null;
@@ -400,7 +429,7 @@ export async function listPostsForMobile(opts: {
   return {
     items,
     nextCursor,
-    counts: { draft: draftCount, published: publishedCount },
+    counts: { draft: draftCount, published: publishedCount, deleted: deletedCount },
   };
 }
 
@@ -428,6 +457,12 @@ export async function getPostForMobile(id: number): Promise<MobilePostDetail> {
     throw new MobileApiError(404, "not_found", "That post is gone.");
   }
   const detail = detailPayload(row[0]);
+  const tagRows = await db
+    .select({ name: tags.name })
+    .from(postTags)
+    .innerJoin(tags, eq(postTags.tagId, tags.id))
+    .where(eq(postTags.postId, id));
+  detail.post.tags = tagRows.map((r) => r.name);
   detail.template = await resolveTemplateForContent(row[0].content);
   return detail;
 }
@@ -525,6 +560,14 @@ export const patchPostSchema = z.object({
   title: z.string().trim().min(1, "The title can't be empty.").max(200).optional(),
   doc: z.unknown().optional(),
   featuredImage: PhotoPathSchema,
+  // Post meta (parity slice B): same fields the desktop editor
+  // carries. Excerpt caps at 500 like the desktop schema; social
+  // links are validated with cleanSocialUrl in the composite;
+  // tagNames replaces the post's tags wholesale (desktop parity).
+  excerpt: z.string().max(500, "That summary is too long.").nullable().optional(),
+  instagramUrl: z.string().max(500).nullable().optional(),
+  youtubeUrl: z.string().max(500).nullable().optional(),
+  tagNames: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   resolveConflict: z.boolean().optional(),
   removeBlockIds: z.array(z.string().min(1)).max(50).optional(),
   restoreBlocks: z
@@ -591,6 +634,36 @@ export function patchPostComposite(
 
   const patch: Partial<PostRow> = {};
   if (input.title !== undefined) patch.title = input.title;
+
+  // Post meta (parity slice B). Validated up front so a bad link
+  // writes nothing. Meta lands on every post shape — including
+  // desktop-layout posts the phone can't otherwise edit — the
+  // same way title edits already do.
+  if (input.excerpt !== undefined) {
+    patch.excerpt = input.excerpt?.trim() ? input.excerpt : null;
+  }
+  if (input.instagramUrl !== undefined) {
+    try {
+      patch.instagramUrl = cleanSocialUrl(input.instagramUrl, "instagram");
+    } catch (e) {
+      throw new MobileApiError(
+        422,
+        "validation_failed",
+        e instanceof Error ? e.message : GENERIC
+      );
+    }
+  }
+  if (input.youtubeUrl !== undefined) {
+    try {
+      patch.youtubeUrl = cleanSocialUrl(input.youtubeUrl, "youtube");
+    } catch (e) {
+      throw new MobileApiError(
+        422,
+        "validation_failed",
+        e instanceof Error ? e.message : GENERIC
+      );
+    }
+  }
 
   const nextFeaturedUrl: string | null =
     input.featuredImage !== undefined
@@ -834,6 +907,15 @@ export function patchPostComposite(
   }
 
   const updated = applyUpdate(tx, row, input.expectedRevision, patch);
+  const storedTags =
+    input.tagNames !== undefined
+      ? applyPostTagsTx(tx, id, input.tagNames)
+      : undefined;
+  const metaSent =
+    input.excerpt !== undefined ||
+    input.instagramUrl !== undefined ||
+    input.youtubeUrl !== undefined ||
+    storedTags !== undefined;
   return {
     status: 200,
     payload: {
@@ -841,6 +923,14 @@ export function patchPostComposite(
       updatedAt: updated.updatedAt,
       slug: updated.slug,
       status: updated.status,
+      ...(metaSent
+        ? {
+            excerpt: updated.excerpt,
+            instagramUrl: updated.instagramUrl,
+            youtubeUrl: updated.youtubeUrl,
+            ...(storedTags !== undefined ? { tags: storedTags } : {}),
+          }
+        : {}),
       ...(input.resolveConflict ? { conflictResolved: true } : {}),
       ...(wantsRemoval || wantsBlockPatches || wantsAdd || wantsMove
         ? {
@@ -865,6 +955,41 @@ export function patchPostComposite(
         : {}),
     },
   };
+}
+
+/**
+ * Replace a post's tags inside the write transaction — the tx
+ * mirror of lib/content updatePostTags (same normalisation, same
+ * get-or-create, same lastUsedAt touch). Returns the stored tag
+ * names so the phone can adopt the canonical spellings.
+ */
+function applyPostTagsTx(tx: Tx, postId: number, tagNames: string[]): string[] {
+  const resolved: { id: number; name: string }[] = [];
+  const seen = new Set<string>();
+  for (const raw of tagNames) {
+    const slug = normaliseTagName(raw);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    let tag = tx.select().from(tags).where(eq(tags.slug, slug)).limit(1).get();
+    if (!tag) {
+      tag = tx
+        .insert(tags)
+        .values({ name: raw.trim(), slug })
+        .returning()
+        .get();
+    }
+    resolved.push({ id: tag.id, name: tag.name });
+  }
+  const now = nowIso();
+  tx.delete(postTags).where(eq(postTags.postId, postId)).run();
+  for (const t of resolved) {
+    tx.insert(postTags)
+      .values({ postId, tagId: t.id })
+      .onConflictDoNothing()
+      .run();
+    tx.update(tags).set({ lastUsedAt: now }).where(eq(tags.id, t.id)).run();
+  }
+  return resolved.map((t) => t.name);
 }
 
 // ---------------------------------------------------------------------
@@ -925,13 +1050,6 @@ export function publishPostComposite(
       payload: { revision: row.revision, updatedAt: row.updatedAt, status: row.status },
     };
   }
-  if (row.status === "scheduled") {
-    throw new MobileApiError(
-      409,
-      "scheduled",
-      "This post is scheduled. Manage it on the computer."
-    );
-  }
   if (!row.title.trim()) {
     throw new MobileApiError(
       422,
@@ -955,11 +1073,14 @@ export function publishPostComposite(
         ? autoExcerpt(parsed.doc)
         : row.excerpt;
 
+  // Publishing a scheduled post = publish now: the schedule is
+  // cleared so the job can't fire on it later (parity slice B).
   const updated = applyUpdate(tx, row, input.expectedRevision, {
     status: "published",
     publishedAt: row.publishedAt ?? nowIso(),
     isVisible: true,
     excerpt,
+    scheduledAt: null,
   });
   return {
     status: 200,
@@ -1037,4 +1158,142 @@ export function restorePostComposite(
     throw new MobileApiError(500, "server_error", GENERIC);
   }
   return { status: 200, payload: { revision: row.revision + 1, restored: true } };
+}
+
+// ---------------------------------------------------------------------
+// Scheduling (parity slice B)
+// ---------------------------------------------------------------------
+
+export const schedulePostSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  scheduledAt: z.string().min(1, "Pick a date and time."),
+});
+export type SchedulePostInput = z.infer<typeof schedulePostSchema>;
+
+export function parseSchedulePost(body: unknown): SchedulePostInput {
+  const parsed = schedulePostSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      parsed.error.issues[0]?.message ?? GENERIC
+    );
+  }
+  return parsed.data;
+}
+
+/**
+ * Schedule a draft (or re-schedule a scheduled post) to publish
+ * itself at a future time. The publish job flips it live when
+ * the time arrives. Same readiness checks as Publish — a post
+ * that couldn't publish now can't be scheduled either — and the
+ * excerpt is filled the same way Publish fills it, so the
+ * job-published post doesn't land with a blank summary.
+ */
+export function schedulePostComposite(
+  tx: Tx,
+  id: number,
+  input: SchedulePostInput
+): { status: number; payload: unknown } {
+  const row = loadPost(tx, id);
+  checkRevision(row, input.expectedRevision);
+
+  if (row.status === "published") {
+    throw new MobileApiError(
+      409,
+      "already_published",
+      "This post is already live."
+    );
+  }
+  if (row.status !== "draft" && row.status !== "scheduled") {
+    throw new MobileApiError(
+      409,
+      "not_schedulable",
+      "This post can't be scheduled."
+    );
+  }
+  const when = new Date(input.scheduledAt);
+  if (Number.isNaN(when.getTime())) {
+    throw new MobileApiError(422, "validation_failed", "Pick a date and time.");
+  }
+  if (when.getTime() <= Date.now()) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      "Pick a time in the future."
+    );
+  }
+  if (!row.title.trim()) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      "Give the post a title first."
+    );
+  }
+  if (!contentHasWords(row)) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      "Write something first, then schedule it."
+    );
+  }
+
+  const parsed = parseMobilePostContent(row.content);
+  const excerpt =
+    row.excerpt && row.excerpt.trim()
+      ? row.excerpt
+      : parsed.kind !== "unsupported"
+        ? autoExcerpt(parsed.doc)
+        : row.excerpt;
+
+  const updated = applyUpdate(tx, row, input.expectedRevision, {
+    status: "scheduled",
+    scheduledAt: when.toISOString(),
+    excerpt,
+  });
+  return {
+    status: 200,
+    payload: {
+      revision: updated.revision,
+      updatedAt: updated.updatedAt,
+      status: updated.status,
+      scheduledAt: updated.scheduledAt,
+      slug: updated.slug,
+    },
+  };
+}
+
+/** Cancel a schedule: scheduled → draft, time cleared. */
+export function unschedulePostComposite(
+  tx: Tx,
+  id: number,
+  input: RevisionInput
+): { status: number; payload: unknown } {
+  const row = loadPost(tx, id);
+  checkRevision(row, input.expectedRevision);
+  if (row.status !== "scheduled") {
+    return {
+      status: 200,
+      payload: {
+        revision: row.revision,
+        updatedAt: row.updatedAt,
+        status: row.status,
+        scheduledAt: row.scheduledAt,
+      },
+    };
+  }
+  const updated = applyUpdate(tx, row, input.expectedRevision, {
+    status: "draft",
+    scheduledAt: null,
+  });
+  return {
+    status: 200,
+    payload: {
+      revision: updated.revision,
+      updatedAt: updated.updatedAt,
+      status: updated.status,
+      scheduledAt: null,
+      slug: updated.slug,
+    },
+  };
 }

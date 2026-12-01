@@ -50,6 +50,21 @@ export async function createPostAction(formData: FormData) {
     return { error: validation.error.errors[0]?.message || "Invalid input" };
   }
 
+  // Scheduling (parity slice B): a scheduled post needs a real
+  // future time; anything else stores no schedule.
+  let scheduledAt: string | null = null;
+  if (data.status === "scheduled") {
+    const raw = String(formData.get("scheduledAt") || "");
+    const when = raw ? new Date(raw) : null;
+    if (!when || Number.isNaN(when.getTime())) {
+      return { error: "Pick a date and time for the scheduled post." };
+    }
+    if (when.getTime() <= Date.now()) {
+      return { error: "Pick a future time for the scheduled post." };
+    }
+    scheduledAt = when.toISOString();
+  }
+
   const post = await createPost({
     title: data.title,
     slug: baseSlug,
@@ -59,6 +74,7 @@ export async function createPostAction(formData: FormData) {
     mode: (data.mode || "story") as "story" | "design",
     instagramUrl,
     youtubeUrl,
+    scheduledAt,
   });
 
   if (!post) {
@@ -90,6 +106,7 @@ export async function updatePostAction(
     tagNames?: string[];
     instagramUrl?: string;
     youtubeUrl?: string;
+    scheduledAt?: string | null;
     expectedRevision?: number;
   }
 ) {
@@ -122,8 +139,27 @@ export async function updatePostAction(
     return { error: validation.error.errors[0]?.message || "Invalid input" };
   }
 
+  // Scheduling (parity slice B): scheduled needs a real future
+  // time; every other status clears the schedule so the publish
+  // job can never fire on a post that left the scheduled state.
+  let scheduledAt: string | null | undefined;
+  if (data.status !== undefined) {
+    if (data.status === "scheduled") {
+      const when = data.scheduledAt ? new Date(data.scheduledAt) : null;
+      if (!when || Number.isNaN(when.getTime())) {
+        return { error: "Pick a date and time for the scheduled post." };
+      }
+      if (when.getTime() <= Date.now()) {
+        return { error: "Pick a future time for the scheduled post." };
+      }
+      scheduledAt = when.toISOString();
+    } else {
+      scheduledAt = null;
+    }
+  }
+
   // Publish validation: all required blocks must be present and non-empty
-  if (data.status === "published") {
+  if (data.status === "published" || data.status === "scheduled") {
     try {
       const parsed = JSON.parse(data.content);
       const blocks = Array.isArray(parsed?.blocks) ? parsed.blocks : [];
@@ -152,6 +188,7 @@ export async function updatePostAction(
         status: data.status,
         instagramUrl,
         youtubeUrl,
+        ...(scheduledAt !== undefined ? { scheduledAt } : {}),
         publishedAt: data.status === "published" ? new Date().toISOString() : undefined,
       },
       { expectedRevision: data.expectedRevision }

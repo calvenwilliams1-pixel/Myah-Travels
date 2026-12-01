@@ -11,12 +11,17 @@
 // sections seed whole and wait for the computer. Only pathological
 // shapes refuse (no body, multiple titles/heroes).
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { posts, templates } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
-import { getEditorTemplates, type StoredTemplateMetadata } from "@/lib/blocks/template-store";
+import {
+  getEditorTemplates,
+  loadDbTemplateSlugs,
+  countPostsUsingTemplate,
+  type StoredTemplateMetadata,
+} from "@/lib/blocks/template-store";
 import { STARTER_TEMPLATES } from "@/lib/blocks/templates";
 import { getBlockDefinition } from "@/lib/blocks/registry";
 import { isValidLayout, sectionsFromLayout } from "@/lib/blocks/layout";
@@ -56,6 +61,15 @@ export interface MobileTemplate {
   id: string;
   name: string;
   description: string;
+  /** Built-in starter (can be reset, never deleted). */
+  isStarter: boolean;
+  /** A starter the owner saved her own version of (resettable). */
+  hasOverride: boolean;
+  /** Posts currently using this template (delete guard). */
+  postCount: number;
+  themeVariant: string;
+  /** The arrangement: ordered block types a new post opens with. */
+  layout: BlockType[];
   /**
    * Legacy alias of `startable`, kept for already-cached clients.
    * (It used to mean "fully editable shape"; rich templates are
@@ -108,19 +122,270 @@ export function getTemplatePhoneInfo(seedTypes: BlockType[]): TemplatePhoneInfo 
 
 export async function listTemplatesForMobile(): Promise<{ templates: MobileTemplate[] }> {
   const all = await getEditorTemplates();
-  return {
-    templates: all.map((t) => {
-      const info = getTemplatePhoneInfo(templateSeedTypes(t));
-      return {
-        id: t.id,
-        name: t.name,
-        description: t.description ?? "",
-        phoneEditable: info.startable,
-        startable: info.startable,
-        extraSections: info.extraSections,
-      };
-    }),
+  const dbSlugs = await loadDbTemplateSlugs();
+  const starterIds = new Set(STARTER_TEMPLATES.map((s) => s.id));
+  const templates: MobileTemplate[] = [];
+  for (const t of all) {
+    const info = getTemplatePhoneInfo(templateSeedTypes(t));
+    templates.push({
+      id: t.id,
+      name: t.name,
+      description: t.description ?? "",
+      isStarter: starterIds.has(t.id),
+      hasOverride: starterIds.has(t.id) && dbSlugs.includes(t.id),
+      postCount: await countPostsUsingTemplate(t.id),
+      themeVariant: t.themeVariant ?? "minimal",
+      // Same arrangement rule as the desktop Template Manager:
+      // the saved layout when there is one, else section types.
+      layout:
+        t.layout && t.layout.length > 0
+          ? t.layout
+          : (t.sections || []).map((s) => s.type),
+      phoneEditable: info.startable,
+      startable: info.startable,
+      extraSections: info.extraSections,
+    });
+  }
+  return { templates };
+}
+
+// ---------------------------------------------------------------------
+// Template Manager writes (parity slice B) — tx mirrors of the
+// desktop saveTemplateAction / deleteTemplateAction semantics:
+// same slug rules, same name/description/theme/layout validation,
+// same in-use delete guard, starter delete = reset to original.
+// ---------------------------------------------------------------------
+
+const VALID_THEMES = ["minimal", "travel", "review"] as const;
+
+export const templateWriteSchema = z.object({
+  name: z.string().trim().min(1, "Give the template a name first.").max(100),
+  description: z.string().max(500).optional(),
+  themeVariant: z.enum(VALID_THEMES).optional(),
+  layout: z.array(z.string().max(32)).max(60).optional(),
+});
+export type TemplateWriteInput = z.infer<typeof templateWriteSchema>;
+
+export function parseTemplateWrite(body: unknown): TemplateWriteInput {
+  const parsed = templateWriteSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      parsed.error.issues[0]?.message ?? GENERIC
+    );
+  }
+  return parsed.data;
+}
+
+function checkedLayout(input: TemplateWriteInput): BlockType[] {
+  if (!isValidLayout(input.layout)) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      "Add at least one section."
+    );
+  }
+  return input.layout;
+}
+
+function upsertTemplateTx(
+  tx: Tx,
+  slug: string,
+  name: string,
+  metadata: StoredTemplateMetadata
+): void {
+  const existing = tx
+    .select()
+    .from(templates)
+    .where(and(eq(templates.slug, slug), eq(templates.contentType, "post")))
+    .get();
+  if (existing) {
+    tx.update(templates)
+      .set({
+        name,
+        layoutData: JSON.stringify(metadata),
+        updatedAt: nowIso(),
+      })
+      .where(eq(templates.id, existing.id))
+      .run();
+    return;
+  }
+  tx.insert(templates)
+    .values({
+      name,
+      slug,
+      contentType: "post",
+      layoutData: JSON.stringify(metadata),
+      version: 1,
+      isBuiltIn: false,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    })
+    .run();
+}
+
+export function createTemplateComposite(
+  tx: Tx,
+  input: TemplateWriteInput
+): { status: number; payload: unknown } {
+  const layout = checkedLayout(input);
+  const slug = slugify(input.name);
+  if (!SLUG_REGEX.test(slug)) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      "That name can't be used. Try another."
+    );
+  }
+  const isStarter = STARTER_TEMPLATES.some((s) => s.id === slug);
+  const existing = tx
+    .select()
+    .from(templates)
+    .where(eq(templates.slug, slug))
+    .get();
+  if (isStarter || existing) {
+    throw new MobileApiError(
+      409,
+      "template_exists",
+      `A template named "${input.name}" already exists.`
+    );
+  }
+  const metadata: StoredTemplateMetadata = {
+    version: 1,
+    name: input.name,
+    description: input.description ?? "",
+    themeVariant: input.themeVariant ?? "minimal",
+    sections: sectionsFromLayout(layout),
+    layout,
   };
+  upsertTemplateTx(tx, slug, input.name, metadata);
+  return {
+    status: 201,
+    payload: { template: { id: slug, name: input.name } },
+  };
+}
+
+interface CurrentTemplate {
+  name: string;
+  description: string;
+  themeVariant: "minimal" | "travel" | "review";
+  sections: Template["sections"];
+  layout?: BlockType[];
+}
+
+function loadCurrentTemplateTx(tx: Tx, slug: string): CurrentTemplate {
+  const anyRow = tx
+    .select()
+    .from(templates)
+    .where(eq(templates.slug, slug))
+    .get();
+  if (anyRow && anyRow.contentType !== "post") {
+    throw new MobileApiError(404, "template_not_found", "That template is gone.");
+  }
+  if (anyRow) {
+    try {
+      const meta = JSON.parse(anyRow.layoutData) as StoredTemplateMetadata;
+      if (!Array.isArray(meta.sections)) throw new Error("not a block template");
+      return {
+        name: anyRow.name,
+        description: meta.description || anyRow.name,
+        themeVariant:
+          meta.themeVariant === "travel" || meta.themeVariant === "review"
+            ? meta.themeVariant
+            : "minimal",
+        sections: meta.sections,
+        ...(isValidLayout(meta.layout) ? { layout: meta.layout } : {}),
+      };
+    } catch {
+      throw new MobileApiError(404, "template_not_found", "That template is gone.");
+    }
+  }
+  const starter = STARTER_TEMPLATES.find((s) => s.id === slug);
+  if (!starter) {
+    throw new MobileApiError(404, "template_not_found", "That template is gone.");
+  }
+  return {
+    name: starter.name,
+    description: starter.description ?? "",
+    themeVariant: starter.themeVariant ?? "minimal",
+    sections: starter.sections,
+    ...(starter.layout ? { layout: starter.layout } : {}),
+  };
+}
+
+export function updateTemplateComposite(
+  tx: Tx,
+  slug: string,
+  input: TemplateWriteInput
+): { status: number; payload: unknown } {
+  if (!SLUG_REGEX.test(slug)) {
+    throw new MobileApiError(422, "validation_failed", "That template is gone.");
+  }
+  const current = loadCurrentTemplateTx(tx, slug);
+  const layout =
+    input.layout !== undefined ? checkedLayout(input) : current.layout;
+  const metadata: StoredTemplateMetadata = {
+    version: 1,
+    name: input.name,
+    description: input.description ?? current.description,
+    themeVariant: input.themeVariant ?? current.themeVariant,
+    // A new arrangement re-derives the rules layer (desktop
+    // builder parity); without one, sections stay as they were.
+    sections:
+      input.layout !== undefined && layout
+        ? sectionsFromLayout(layout)
+        : current.sections,
+    ...(layout && layout.length > 0 ? { layout } : {}),
+  };
+  upsertTemplateTx(tx, slug, input.name, metadata);
+  return {
+    status: 200,
+    payload: { template: { id: slug, name: input.name } },
+  };
+}
+
+function countPostsUsingTemplateTx(tx: Tx, slug: string): number {
+  const pattern = '%"templateId":"' + slug + '"%';
+  const result = tx
+    .select({ n: sql<number>`COUNT(*)` })
+    .from(posts)
+    .where(and(sql`${posts.content} LIKE ${pattern}`, isNull(posts.deletedAt)))
+    .get();
+  return Number(result?.n ?? 0);
+}
+
+export function deleteTemplateComposite(
+  tx: Tx,
+  slug: string
+): { status: number; payload: unknown } {
+  if (!SLUG_REGEX.test(slug)) {
+    throw new MobileApiError(422, "validation_failed", "That template is gone.");
+  }
+  const isStarter = STARTER_TEMPLATES.some((s) => s.id === slug);
+  // Custom templates in use by posts cannot be deleted (guard,
+  // desktop parity). Starter resets are always allowed — deleting
+  // the override row reverts to the built-in definition.
+  if (!isStarter) {
+    const usage = countPostsUsingTemplateTx(tx, slug);
+    if (usage > 0) {
+      throw new MobileApiError(
+        409,
+        "template_in_use",
+        `This template is used by ${usage} post${usage === 1 ? "" : "s"}. Reassign or delete those posts first.`
+      );
+    }
+  }
+  tx.delete(templates)
+    .where(
+      and(
+        eq(templates.slug, slug),
+        eq(templates.contentType, "post"),
+        eq(templates.isBuiltIn, false)
+      )
+    )
+    .run();
+  return { status: 200, payload: { ok: true, reset: isStarter } };
 }
 
 // ---------------------------------------------------------------------

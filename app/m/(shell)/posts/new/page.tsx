@@ -110,7 +110,15 @@ export default function NewPostPage() {
 
       {templates && templates.length > 0 && (
         <div className="mt-8">
-          <h2 className="font-sans text-ui-row font-semibold text-ui-text mb-1">Or start from a template</h2>
+          <div className="flex items-baseline justify-between gap-3 mb-1">
+            <h2 className="font-sans text-ui-row font-semibold text-ui-text">Or start from a template</h2>
+            <a
+              href="/m/templates"
+              className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] hover:underline shrink-0"
+            >
+              Manage templates
+            </a>
+          </div>
           <p className="text-ui-secondary text-ui-muted mb-3">
             The post starts with the template&apos;s layout already in place.
           </p>

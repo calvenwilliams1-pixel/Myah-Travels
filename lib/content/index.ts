@@ -383,6 +383,7 @@ export async function createPost(data: {
   seoDescription?: string;
   instagramUrl?: string | null;
   youtubeUrl?: string | null;
+  scheduledAt?: string | null;
 }) {
   const baseSlug = data.slug || generateSlug(data.title);
   const postSlug = await generateUniqueSlug(baseSlug, "post");
@@ -399,6 +400,7 @@ export async function createPost(data: {
     seoDescription: data.seoDescription ?? null,
     instagramUrl: data.instagramUrl ?? null,
     youtubeUrl: data.youtubeUrl ?? null,
+    scheduledAt: data.scheduledAt ?? null,
   }).returning();
   
   return result[0];
@@ -418,6 +420,7 @@ export async function updatePost(
     instagramUrl: string | null;
     youtubeUrl: string | null;
     publishedAt: string;
+    scheduledAt: string | null;
   }>,
   options?: { skipRevision?: boolean; expectedRevision?: number }
 ) {

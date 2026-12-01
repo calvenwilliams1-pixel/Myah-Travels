@@ -54,13 +54,26 @@ export default async function PostsPage({ searchParams }: { searchParams: { filt
             {
               header: "Status",
               accessor: (post: any) => (
-                <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                  post.status === "published" ? "bg-success/10 text-success" :
-                  post.status === "draft" ? "bg-gray-100 text-gray-600" :
-                  post.status === "scheduled" ? "bg-blue-100 text-blue-800" :
-                  "bg-amber-100 text-amber-800"
-                }`}>
-                  {post.status}
+                <span>
+                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                    post.status === "published" ? "bg-success/10 text-success" :
+                    post.status === "draft" ? "bg-gray-100 text-gray-600" :
+                    post.status === "scheduled" ? "bg-blue-100 text-blue-800" :
+                    "bg-amber-100 text-amber-800"
+                  }`}>
+                    {post.status}
+                  </span>
+                  {post.status === "scheduled" && post.scheduledAt && (
+                    <span className="block text-xs text-gray-500 mt-1">
+                      for {new Date(post.scheduledAt).toLocaleString("en-CA", {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                        timeZone: "America/Toronto",
+                      })}
+                    </span>
+                  )}
                 </span>
               ),
             },

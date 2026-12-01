@@ -141,36 +141,56 @@ export async function runWeeklyCleanup() {
 export async function publishScheduledPosts() {
   const now = new Date().toISOString();
 
-  return db.transaction(async (tx) => {
-    const postResult = await tx.update(posts)
+  // Synchronous transaction (parity slice B): better-sqlite3
+  // rejects async transaction callbacks ("Transaction function
+  // cannot return a promise"), so the previous async form could
+  // never have run — the job was broken as well as uncalled.
+  return db.transaction((tx) => {
+    // Slugs of the posts about to go live, so the caller can
+    // revalidate their public pages (parity slice B).
+    const due = tx
+      .select({ slug: posts.slug })
+      .from(posts)
+      .where(and(
+        eq(posts.status, "scheduled"),
+        isNull(posts.deletedAt),
+        isNotNull(posts.scheduledAt),
+        lte(posts.scheduledAt, now)
+      ))
+      .all();
+
+    const postResult = tx.update(posts)
       .set({ status: "published", publishedAt: now, revision: sql`${posts.revision} + 1` })
       .where(and(
         eq(posts.status, "scheduled"),
         isNull(posts.deletedAt),
         isNotNull(posts.scheduledAt),
         lte(posts.scheduledAt, now)
-      ));
+      ))
+      .run();
 
-    const guideResult = await tx.update(guides)
+    const guideResult = tx.update(guides)
       .set({ status: "published", publishedAt: now })
       .where(and(
         eq(guides.status, "scheduled"),
         isNull(guides.deletedAt),
         isNotNull(guides.scheduledAt),
         lte(guides.scheduledAt, now)
-      ));
+      ))
+      .run();
 
-    const reviewResult = await tx.update(reviews)
+    const reviewResult = tx.update(reviews)
       .set({ status: "published", publishedAt: now })
       .where(and(
         eq(reviews.status, "scheduled"),
         isNull(reviews.deletedAt),
         isNotNull(reviews.scheduledAt),
         lte(reviews.scheduledAt, now)
-      ));
+      ))
+      .run();
 
     const total = (postResult.changes ?? 0) + (guideResult.changes ?? 0) + (reviewResult.changes ?? 0);
     console.log(`Scheduled posts published: ${total}`);
-    return total;
+    return { total, postSlugs: due.map((d) => d.slug) };
   });
 }

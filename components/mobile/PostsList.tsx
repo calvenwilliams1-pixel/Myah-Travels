@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { PenLine, Plus } from "lucide-react";
+import { LayoutTemplate, PenLine, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { INPUT_CLASSES } from "@/components/ui/Field";
 import { SkeletonList } from "@/components/ui/Skeleton";
@@ -31,13 +31,14 @@ interface PostItem {
   updatedAt: string | null;
   publishedAt: string | null;
   scheduledAt: string | null;
+  deletedAt: string | null;
   revision: number;
 }
 
 interface ListResponse {
   items: PostItem[];
   nextCursor: string | null;
-  counts: { draft: number; published: number };
+  counts: { draft: number; published: number; deleted: number };
 }
 
 function fmtAgo(iso: string | null): string {
@@ -65,13 +66,26 @@ function fmtDate(iso: string | null): string {
   });
 }
 
+function fmtDateTime(iso: string | null): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("en-CA", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/Toronto",
+  });
+}
+
 const PRIMARY_LINK_CLASSES =
   "flex min-h-11 items-center justify-center gap-2 rounded-ui bg-primary px-4 py-3 font-sans text-ui-row font-medium text-[var(--color-on-primary)] transition duration-press hover:bg-primary-dark active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
 
 export default function PostsList() {
-  const [tab, setTab] = useState<"draft" | "published">("draft");
+  const [tab, setTab] = useState<"draft" | "published" | "deleted">("draft");
   const [items, setItems] = useState<PostItem[]>([]);
-  const [counts, setCounts] = useState({ draft: 0, published: 0 });
+  const [counts, setCounts] = useState({ draft: 0, published: 0, deleted: 0 });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
@@ -121,16 +135,62 @@ export default function PostsList() {
     searchTimer.current = setTimeout(() => void load(), 300);
   }
 
+  const showDeletedTab = counts.deleted > 0 || tab === "deleted";
+
+  async function restorePost(post: PostItem) {
+    if (restoringId !== null) return;
+    setRestoringId(post.id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/m/posts/${post.id}/restore`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: "{}",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        restored?: boolean;
+        error?: { message?: string };
+      } | null;
+      if (res.ok && data?.restored) {
+        setItems((prev) => prev.filter((p) => p.id !== post.id));
+        setCounts((prev) => ({
+          ...prev,
+          deleted: Math.max(0, prev.deleted - 1),
+          draft: prev.draft + (post.status === "published" ? 0 : 1),
+          published: prev.published + (post.status === "published" ? 1 : 0),
+        }));
+        setNotice(`"${post.title || "Untitled post"}" is back.`);
+        return;
+      }
+      setError(data?.error?.message ?? "That post could not be restored.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
   const total = counts.draft + counts.published;
 
   return (
     <div>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mb-4">Posts</h1>
-      <Link href="/m/posts/new" className={`${PRIMARY_LINK_CLASSES} w-full mb-4`}>
-        <Icon icon={Plus} size={18} /> New post
-      </Link>
+      <div className="flex gap-2 mb-4">
+        <Link href="/m/posts/new" className={`${PRIMARY_LINK_CLASSES} flex-1`}>
+          <Icon icon={Plus} size={18} /> New post
+        </Link>
+        <Link
+          href="/m/templates"
+          className="flex min-h-11 items-center justify-center gap-2 rounded-ui border border-ui-border-strong bg-surface px-4 py-3 font-sans text-ui-row font-medium text-ui-text transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        >
+          <Icon icon={LayoutTemplate} size={18} /> Templates
+        </Link>
+      </div>
 
-      <div className="grid grid-cols-2 bg-black/[0.05] rounded-ui p-1 mb-4" role="tablist" aria-label="Post status">
+      <div className={`grid ${showDeletedTab ? "grid-cols-3" : "grid-cols-2"} bg-black/[0.05] rounded-ui p-1 mb-4`} role="tablist" aria-label="Post status">
         <button
           type="button"
           role="tab"
@@ -149,7 +209,24 @@ export default function PostsList() {
         >
           Published{counts.published > 0 ? ` (${counts.published})` : ""}
         </button>
+        {showDeletedTab && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "deleted"}
+            onClick={() => setTab("deleted")}
+            className={`min-h-11 py-2 rounded-ui-sm font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === "deleted" ? "bg-surface shadow-card text-ui-text" : "text-ui-muted"}`}
+          >
+            Deleted{counts.deleted > 0 ? ` (${counts.deleted})` : ""}
+          </button>
+        )}
       </div>
+
+      {notice && (
+        <p className="text-ui-secondary text-ui-success mb-3" role="status">
+          {notice}
+        </p>
+      )}
 
       {total > 8 && (
         <input
@@ -176,11 +253,13 @@ export default function PostsList() {
         ) : null
       ) : items.length === 0 && !error ? (
         <EmptyState
-          icon={PenLine}
+          icon={tab === "deleted" ? Trash2 : PenLine}
           title={
             tab === "draft"
               ? "No drafts yet. Start with a title — the words can come later."
-              : "Nothing published yet. Your finished stories will live here."
+              : tab === "deleted"
+                ? "Nothing deleted. Deleted posts wait here for 90 days, in case you change your mind."
+                : "Nothing published yet. Your finished stories will live here."
           }
           action={
             tab === "draft" ? (
@@ -192,7 +271,38 @@ export default function PostsList() {
         />
       ) : (
         <ListGroup className="md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:overflow-visible md:border-0 md:bg-transparent md:shadow-none">
-          {items.map((post) => (
+          {items.map((post) =>
+            tab === "deleted" ? (
+              <ListRow
+                key={post.id}
+                className="md:rounded-ui-lg md:border md:border-ui-border md:bg-surface md:shadow-card"
+                leading={
+                  post.thumb320 ? (
+                    <PhotoTile src={post.thumb320} className="h-14 w-14 shrink-0" />
+                  ) : (
+                    <span
+                      className="h-14 w-14 rounded-ui bg-black/[0.04] border border-ui-border shrink-0 flex items-center justify-center text-ui-subtle"
+                      aria-hidden="true"
+                    >
+                      <Icon icon={PenLine} size={20} />
+                    </span>
+                  )
+                }
+                title={post.title || "Untitled post"}
+                subtitle={`Deleted ${fmtAgo(post.deletedAt)}`}
+                trailing={
+                  <button
+                    type="button"
+                    disabled={restoringId !== null}
+                    onClick={() => void restorePost(post)}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-ui border border-ui-border-strong bg-surface px-3 py-2 font-sans text-ui-secondary font-medium text-ui-text transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                  >
+                    <Icon icon={RotateCcw} size={15} />
+                    {restoringId === post.id ? "Restoring…" : "Restore"}
+                  </button>
+                }
+              />
+            ) : (
             <ListRow
               key={post.id}
               href={`/m/posts/${post.id}`}
@@ -216,24 +326,22 @@ export default function PostsList() {
                   {post.status === "published"
                     ? `Published ${fmtDate(post.publishedAt)}`
                     : post.status === "scheduled"
-                      ? `Scheduled for ${fmtDate(post.scheduledAt)}`
+                      ? `Scheduled for ${fmtDateTime(post.scheduledAt)}`
                       : `Edited ${fmtAgo(post.updatedAt)}`}
-                  {post.status === "scheduled" && (
-                    <span className="mt-2 block">
-                      <Chip tone="warning">Scheduled — manage on desktop</Chip>
-                    </span>
-                  )}
                 </>
               }
               trailing={
                 post.status === "published" ? (
                   <Chip tone="success">Published</Chip>
-                ) : post.status === "scheduled" ? undefined : (
+                ) : post.status === "scheduled" ? (
+                  <Chip tone="info">Scheduled</Chip>
+                ) : (
                   <Chip tone="neutral">Draft</Chip>
                 )
               }
             />
-          ))}
+            )
+          )}
         </ListGroup>
       )}
 

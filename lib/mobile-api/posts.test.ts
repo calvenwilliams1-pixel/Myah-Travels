@@ -3,9 +3,9 @@
 // suites; fixture cleanup deletes children first (no FK cascades).
 
 import { describe, it, expect, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { db, sqlite } from "@/lib/db";
-import { posts, postVersions, postTags } from "@/drizzle/schema";
+import { posts, postVersions, postTags, tags } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import {
   createPostComposite,
@@ -19,6 +19,9 @@ import {
   publishPostComposite,
   restorePostComposite,
   unpublishPostComposite,
+  parseSchedulePost,
+  schedulePostComposite,
+  unschedulePostComposite,
 } from "./posts";
 import {
   buildMobilePostContent,
@@ -339,7 +342,7 @@ describe("publish / unpublish", () => {
     }
   });
 
-  it("refuses to publish a scheduled post", async () => {
+  it("publishes a scheduled post immediately and clears the schedule", async () => {
     const post = makePost();
     tx((t) =>
       patchPostComposite(
@@ -352,14 +355,13 @@ describe("publish / unpublish", () => {
       .update(posts)
       .set({ status: "scheduled", scheduledAt: "2099-01-01T00:00:00.000Z" })
       .where(eq(posts.id, post.id));
-    try {
-      tx((t) =>
-        publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 2 }))
-      );
-      expect.unreachable("should have thrown");
-    } catch (err) {
-      expect((err as MobileApiError).code).toBe("scheduled");
-    }
+    const res = tx((t) =>
+      publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 2 }))
+    );
+    expect((res.payload as any).status).toBe("published");
+    const [row] = await db.select().from(posts).where(eq(posts.id, post.id));
+    expect(row.status).toBe("published");
+    expect(row.scheduledAt).toBeNull();
   });
 });
 
@@ -1003,5 +1005,279 @@ describe("patchPostComposite moveBlock", () => {
     );
     const after = await db.select().from(postVersions).where(eq(postVersions.postId, post.id));
     expect(after.length).toBe(before.length + 1);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Parity slice B (2026-12-01): post meta, deleted list, scheduling.
+// ---------------------------------------------------------------------
+
+describe("post meta (excerpt / social links / tags)", () => {
+  afterAll(async () => {
+    await db.delete(tags).where(like(tags.slug, "sliceb-%"));
+  });
+
+  it("round-trips excerpt, links and tags; tags dedupe by slug", async () => {
+    const post = makePost();
+    const marker = `SliceB ${uniq()}`;
+    const res = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          excerpt: "A short summary",
+          instagramUrl: "https://www.instagram.com/p/ABC123/",
+          youtubeUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          tagNames: [marker, `#${marker}`, "SliceB Food Tour"],
+        })
+      )
+    );
+    expect((res.payload as any).excerpt).toBe("A short summary");
+    expect((res.payload as any).tags).toEqual([marker, "SliceB Food Tour"]);
+
+    const detail = await getPostForMobile(post.id);
+    expect(detail.post.excerpt).toBe("A short summary");
+    expect(detail.post.instagramUrl).toBe("https://www.instagram.com/p/ABC123/");
+    expect(detail.post.youtubeUrl).toBe(
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    );
+    expect(detail.post.tags).toEqual([marker, "SliceB Food Tour"]);
+  });
+
+  it("rejects a non-Instagram link and writes nothing", async () => {
+    const post = makePost();
+    expect(() =>
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: 1,
+            instagramUrl: "https://example.com/not-instagram",
+          })
+        )
+      )
+    ).toThrow(MobileApiError);
+    const detail = await getPostForMobile(post.id);
+    expect(detail.post.revision).toBe(1);
+    expect(detail.post.instagramUrl).toBeNull();
+  });
+
+  it("clears excerpt and links with empty values", async () => {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          excerpt: "set",
+          instagramUrl: "https://www.instagram.com/p/XYZ/",
+        })
+      )
+    );
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 2, excerpt: "", instagramUrl: null })
+      )
+    );
+    const detail = await getPostForMobile(post.id);
+    expect(detail.post.excerpt).toBeNull();
+    expect(detail.post.instagramUrl).toBeNull();
+  });
+
+  it("meta lands on refused (desktop-layout) posts too", async () => {
+    const post = makePost();
+    const noBody = JSON.stringify({
+      blocks: [
+        { id: "a", type: "title", data: { text: "T", level: 1 } },
+        { id: "b", type: "gallery", data: { images: [] } },
+      ],
+      templateId: "story",
+    });
+    await db.update(posts).set({ content: noBody }).where(eq(posts.id, post.id));
+    const res = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          excerpt: "Meta on a locked post",
+          tagNames: [`SliceB Locked ${uniq()}`],
+        })
+      )
+    );
+    expect((res.payload as any).revision).toBe(2);
+    const detail = await getPostForMobile(post.id);
+    expect(detail.editable).toBe(false);
+    expect(detail.post.excerpt).toBe("Meta on a locked post");
+    expect(detail.post.tags.length).toBe(1);
+    expect(detail.post.content).toBe(noBody);
+  });
+});
+
+describe("deleted list (parity slice B)", () => {
+  it("deleted posts leave the draft tab and appear under deleted; restore brings them back", async () => {
+    const marker = `Delmark ${uniq()}`;
+    const post = makePost(marker);
+    tx((t) =>
+      deletePostComposite(t, post.id, parseRevisionInput({ expectedRevision: 1 }))
+    );
+
+    const drafts = await listPostsForMobile({ status: "draft", q: marker });
+    expect(drafts.items.map((i) => i.id)).not.toContain(post.id);
+
+    const deleted = await listPostsForMobile({ status: "deleted", q: marker });
+    expect(deleted.items.map((i) => i.id)).toContain(post.id);
+    expect(deleted.items.find((i) => i.id === post.id)?.deletedAt).toBeTruthy();
+    expect(deleted.counts.deleted).toBeGreaterThanOrEqual(1);
+
+    tx((t) => restorePostComposite(t, post.id));
+    const after = await listPostsForMobile({ status: "deleted", q: marker });
+    expect(after.items.map((i) => i.id)).not.toContain(post.id);
+    const draftsAfter = await listPostsForMobile({ status: "draft", q: marker });
+    expect(draftsAfter.items.map((i) => i.id)).toContain(post.id);
+  });
+});
+
+describe("scheduling (parity slice B)", () => {
+  const futureIso = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+  function makeWritablePost() {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 1, doc: docWithText("words") })
+      )
+    );
+    return { ...post, revision: 2 };
+  }
+
+  it("schedules a draft; it stays in the draft tab as scheduled", async () => {
+    const post = makeWritablePost();
+    const when = futureIso();
+    const res = tx((t) =>
+      schedulePostComposite(
+        t,
+        post.id,
+        parseSchedulePost({ expectedRevision: post.revision, scheduledAt: when })
+      )
+    );
+    expect((res.payload as any).status).toBe("scheduled");
+    expect((res.payload as any).scheduledAt).toBe(when);
+
+    const detail = await getPostForMobile(post.id);
+    expect(detail.post.status).toBe("scheduled");
+    expect(detail.post.scheduledAt).toBe(when);
+    // Excerpt filled at schedule time like Publish does.
+    expect(detail.post.excerpt).toBeTruthy();
+
+    const drafts = await listPostsForMobile({ status: "draft" });
+    const item = drafts.items.find((i) => i.id === post.id);
+    expect(item?.status).toBe("scheduled");
+    expect(item?.scheduledAt).toBe(when);
+  });
+
+  it("rejects past and invalid times", () => {
+    const post = makeWritablePost();
+    expect(() =>
+      tx((t) =>
+        schedulePostComposite(
+          t,
+          post.id,
+          parseSchedulePost({
+            expectedRevision: post.revision,
+            scheduledAt: "2020-01-01T00:00:00.000Z",
+          })
+        )
+      )
+    ).toThrow(MobileApiError);
+    expect(() =>
+      tx((t) =>
+        schedulePostComposite(
+          t,
+          post.id,
+          parseSchedulePost({
+            expectedRevision: post.revision,
+            scheduledAt: "not-a-time",
+          })
+        )
+      )
+    ).toThrow(MobileApiError);
+  });
+
+  it("refuses to schedule a published or empty post", async () => {
+    const published = makeWritablePost();
+    tx((t) =>
+      publishPostComposite(
+        t,
+        published.id,
+        parseRevisionInput({ expectedRevision: published.revision })
+      )
+    );
+    expect(() =>
+      tx((t) =>
+        schedulePostComposite(
+          t,
+          published.id,
+          parseSchedulePost({
+            expectedRevision: published.revision + 1,
+            scheduledAt: futureIso(),
+          })
+        )
+      )
+    ).toThrow(MobileApiError);
+
+    const empty = makePost();
+    expect(() =>
+      tx((t) =>
+        schedulePostComposite(
+          t,
+          empty.id,
+          parseSchedulePost({ expectedRevision: 1, scheduledAt: futureIso() })
+        )
+      )
+    ).toThrow(MobileApiError);
+  });
+
+  it("unschedule returns to draft; re-schedule works", async () => {
+    const post = makeWritablePost();
+    tx((t) =>
+      schedulePostComposite(
+        t,
+        post.id,
+        parseSchedulePost({
+          expectedRevision: post.revision,
+          scheduledAt: futureIso(),
+        })
+      )
+    );
+    const res = tx((t) =>
+      unschedulePostComposite(
+        t,
+        post.id,
+        parseRevisionInput({ expectedRevision: post.revision + 1 })
+      )
+    );
+    expect((res.payload as any).status).toBe("draft");
+    expect((res.payload as any).scheduledAt).toBeNull();
+
+    const again = futureIso();
+    const res2 = tx((t) =>
+      schedulePostComposite(
+        t,
+        post.id,
+        parseSchedulePost({
+          expectedRevision: post.revision + 2,
+          scheduledAt: again,
+        })
+      )
+    );
+    expect((res2.payload as any).scheduledAt).toBe(again);
   });
 });

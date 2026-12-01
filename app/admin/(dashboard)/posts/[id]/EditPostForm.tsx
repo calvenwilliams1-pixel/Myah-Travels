@@ -11,8 +11,12 @@ import TagInput from "@/components/editor/TagInput";
 import type { Template, BlockData } from "@/types/blocks";
 import { validateRequiredBlocks } from "@/lib/blocks/validate";
 import { writeDraft, readDraft, clearDraft } from "@/lib/drafts";
+import {
+  isoToZonedInputValue,
+  zonedInputValueToIso,
+} from "@/lib/client/datetime-local";
 
-type PostStatus = "draft" | "published" | "hidden";
+type PostStatus = "draft" | "published" | "hidden" | "scheduled";
 
 type SaveTemplateFn = (
   template: Template,
@@ -38,6 +42,8 @@ interface PostSnapshot {
   tags: string[];
   instagramUrl: string;
   youtubeUrl: string;
+  /** datetime-local value (Toronto wall time) when scheduled. */
+  scheduledAt?: string;
 }
 
 function parseContent(raw: string): BlockContentShape {
@@ -69,6 +75,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
   const [instagramUrl, setInstagramUrl] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [status, setStatus] = useState<PostStatus>("draft");
+  const [scheduledInput, setScheduledInput] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +103,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
     tags,
     instagramUrl,
     youtubeUrl,
+    scheduledAt: scheduledInput,
   });
 
   useEffect(() => {
@@ -118,11 +126,16 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
           if (
             post.status === "draft" ||
             post.status === "published" ||
-            post.status === "hidden"
+            post.status === "hidden" ||
+            post.status === "scheduled"
           ) {
             loadedStatus = post.status;
             setStatus(post.status);
           }
+          const loadedScheduledInput = post.scheduledAt
+            ? isoToZonedInputValue(post.scheduledAt)
+            : "";
+          setScheduledInput(loadedScheduledInput);
           const loadedSnapshot: PostSnapshot = {
             title: post.title,
             content: post.content,
@@ -131,6 +144,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
             tags: postTags,
             instagramUrl: post.instagramUrl || "",
             youtubeUrl: post.youtubeUrl || "",
+            scheduledAt: loadedScheduledInput,
           };
           snapshotRef.current = JSON.stringify(loadedSnapshot);
           loadedRef.current = true;
@@ -158,7 +172,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
     }
 
     // Publish validation: all required blocks must be present and non-empty
-    if (status === "published") {
+    if (status === "published" || status === "scheduled") {
       const currentTemplate = templates.find((t) => t.id === templateId) ?? null;
       const missing = validateRequiredBlocks(blocks, currentTemplate);
       if (missing.length > 0) {
@@ -170,6 +184,21 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
           setError(
             `Cannot publish — required blocks are empty: ${missing.join(", ")}`
           );
+        }
+        return false;
+      }
+    }
+
+    // Scheduling (parity slice B): the input holds Toronto wall
+    // time; the server stores the ISO instant.
+    let scheduledIso: string | null = null;
+    if (status === "scheduled") {
+      scheduledIso = zonedInputValueToIso(scheduledInput);
+      if (!scheduledIso) {
+        if (automatic) {
+          setSaveNote("Autosave paused — pick a date and time for the scheduled post.");
+        } else {
+          setError("Pick a date and time for the scheduled post.");
         }
         return false;
       }
@@ -187,6 +216,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
         tagNames: tags,
         instagramUrl,
         youtubeUrl,
+        scheduledAt: scheduledIso,
         expectedRevision: revisionRef.current,
       });
 
@@ -255,7 +285,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
     }, 2000);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, content, excerpt, status, tags, instagramUrl, youtubeUrl, isLoading]);
+  }, [title, content, excerpt, status, tags, instagramUrl, youtubeUrl, scheduledInput, isLoading]);
 
   // Warn before leaving with unsaved changes.
   useEffect(() => {
@@ -279,6 +309,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
     setTags(pendingDraft.tags);
     setInstagramUrl(pendingDraft.instagramUrl || "");
     setYoutubeUrl(pendingDraft.youtubeUrl || "");
+    setScheduledInput(pendingDraft.scheduledAt || "");
     setPendingDraft(null);
     // The change effect marks it dirty, rewrites the draft, and autosaves.
   }
@@ -409,7 +440,12 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
           value={status}
           onChange={(e) => {
             const value = e.target.value;
-            if (value === "draft" || value === "published" || value === "hidden") {
+            if (
+              value === "draft" ||
+              value === "published" ||
+              value === "hidden" ||
+              value === "scheduled"
+            ) {
               setStatus(value);
             }
           }}
@@ -418,7 +454,26 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
           <option value="draft">Draft</option>
           <option value="published">Published</option>
           <option value="hidden">Hidden</option>
+          <option value="scheduled">Scheduled</option>
         </select>
+        {status === "scheduled" && (
+          <div className="mt-4">
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Publish at
+            </label>
+            <input
+              type="datetime-local"
+              value={scheduledInput}
+              min={isoToZonedInputValue(new Date().toISOString())}
+              onChange={(e) => setScheduledInput(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+            />
+            <p className="text-sm text-gray-600 mt-2">
+              The post goes live on its own at this time (Toronto time).
+              Until then it stays a draft you can keep editing.
+            </p>
+          </div>
+        )}
       </Card>
     </div>
   );

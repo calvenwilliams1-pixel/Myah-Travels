@@ -2,7 +2,7 @@
 // Runs against the clone's real site.db like the other mobile-api
 // suites; fixture cleanup deletes children first (no FK cascades).
 
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { posts, templates } from "@/drizzle/schema";
@@ -12,8 +12,12 @@ import {
   getTemplatePhoneInfo,
   listTemplatesForMobile,
   parseSaveAsTemplate,
+  parseTemplateWrite,
   prepareTemplatePostContent,
   saveAsTemplateComposite,
+  createTemplateComposite,
+  updateTemplateComposite,
+  deleteTemplateComposite,
   templateSeedTypes,
 } from "./templates";
 import { parseMobilePostContent } from "@/lib/posts/mobile-content";
@@ -255,5 +259,172 @@ describe("save as template", () => {
       404,
       "not_found"
     );
+  });
+});
+
+// ---------------------------------------------------------------------
+// Parity slice B (2026-12-01): Template Manager writes.
+// ---------------------------------------------------------------------
+
+describe("template manager writes", () => {
+  // Snapshot any pre-existing "story" override row so the reset
+  // test can put the work-clone DB back exactly as it found it.
+  let storyRowBefore: typeof templates.$inferSelect | undefined;
+
+  beforeAll(async () => {
+    storyRowBefore = (
+      await db.select().from(templates).where(eq(templates.slug, "story"))
+    )[0];
+  });
+
+  afterAll(async () => {
+    await db.delete(templates).where(eq(templates.slug, "story"));
+    if (storyRowBefore) {
+      await db.insert(templates).values(storyRowBefore);
+    }
+  });
+
+  it("list carries manager fields (starter flag, layout, counts)", async () => {
+    const { templates: list } = await listTemplatesForMobile();
+    const story = list.find((t) => t.id === "story");
+    expect(story?.isStarter).toBe(true);
+    expect(typeof story?.hasOverride).toBe("boolean");
+    expect(typeof story?.postCount).toBe("number");
+    // Layout = desktop arrangementOf semantics: every section type.
+    expect(story?.layout).toEqual(
+      STARTER_TEMPLATES.find((t) => t.id === "story")!.sections.map((s) => s.type)
+    );
+    expect(story?.themeVariant).toBeTruthy();
+  });
+
+  it("create → list → update → delete round-trip", async () => {
+    const name = `SliceB Template ${uniq()}`;
+    const res = tx((t) =>
+      createTemplateComposite(
+        t,
+        parseTemplateWrite({
+          name,
+          description: "Made by the slice B tests",
+          themeVariant: "travel",
+          layout: ["title", "hero", "body", "quote"],
+        })
+      )
+    );
+    expect(res.status).toBe(201);
+    const slug = (res.payload as any).template.id as string;
+    templateSlugs.push(slug);
+
+    let { templates: list } = await listTemplatesForMobile();
+    let found = list.find((t) => t.id === slug);
+    expect(found?.name).toBe(name);
+    expect(found?.isStarter).toBe(false);
+    expect(found?.layout).toEqual(["title", "hero", "body", "quote"]);
+    expect(found?.themeVariant).toBe("travel");
+    expect(found?.postCount).toBe(0);
+
+    // Duplicate name refused.
+    expectMobileError(
+      () =>
+        tx((t) =>
+          createTemplateComposite(
+            t,
+            parseTemplateWrite({ name, layout: ["title", "body"] })
+          )
+        ),
+      409,
+      "template_exists"
+    );
+
+    // Update: rename + new arrangement.
+    const renamed = `${name} Renamed`;
+    const upd = tx((t) =>
+      updateTemplateComposite(
+        t,
+        slug,
+        parseTemplateWrite({
+          name: renamed,
+          description: "Updated",
+          themeVariant: "review",
+          layout: ["title", "body", "verdict"],
+        })
+      )
+    );
+    expect(upd.status).toBe(200);
+    ({ templates: list } = await listTemplatesForMobile());
+    found = list.find((t) => t.id === slug);
+    expect(found?.name).toBe(renamed);
+    expect(found?.layout).toEqual(["title", "body", "verdict"]);
+    expect(found?.themeVariant).toBe("review");
+
+    // Delete while unused.
+    const del = tx((t) => deleteTemplateComposite(t, slug));
+    expect((del.payload as any).ok).toBe(true);
+    ({ templates: list } = await listTemplatesForMobile());
+    expect(list.find((t) => t.id === slug)).toBeUndefined();
+  });
+
+  it("refuses to delete a template posts are using", async () => {
+    const name = `SliceB InUse ${uniq()}`;
+    const res = tx((t) =>
+      createTemplateComposite(
+        t,
+        parseTemplateWrite({ name, layout: ["title", "body"] })
+      )
+    );
+    const slug = (res.payload as any).template.id as string;
+    templateSlugs.push(slug);
+
+    const content = await prepareTemplatePostContent(slug, "Uses the template");
+    makePost(`SliceB uses ${uniq()}`, content);
+
+    expectMobileError(() => tx((t) => deleteTemplateComposite(t, slug)), 409);
+  });
+
+  it("starter update saves an override; delete resets to the original", async () => {
+    const starter = STARTER_TEMPLATES.find((t) => t.id === "story")!;
+    const upd = tx((t) =>
+      updateTemplateComposite(
+        t,
+        "story",
+        parseTemplateWrite({
+          name: "Story SliceB Override",
+          description: starter.description ?? "",
+          themeVariant: starter.themeVariant ?? "minimal",
+          layout: ["title", "body"],
+        })
+      )
+    );
+    expect(upd.status).toBe(200);
+
+    let { templates: list } = await listTemplatesForMobile();
+    let story = list.find((t) => t.id === "story");
+    expect(story?.name).toBe("Story SliceB Override");
+    expect(story?.hasOverride).toBe(true);
+
+    const del = tx((t) => deleteTemplateComposite(t, "story"));
+    expect((del.payload as any).reset).toBe(true);
+
+    ({ templates: list } = await listTemplatesForMobile());
+    story = list.find((t) => t.id === "story");
+    expect(story?.name).toBe(starter.name);
+    expect(story?.hasOverride).toBe(false);
+  });
+
+  it("unknown template update/delete handling", () => {
+    expectMobileError(
+      () =>
+        tx((t) =>
+          updateTemplateComposite(
+            t,
+            "sliceb-does-not-exist",
+            parseTemplateWrite({ name: "Nope", layout: ["title", "body"] })
+          )
+        ),
+      404
+    );
+    // Deleting a missing custom template is a no-op success
+    // (desktop deleteTemplateFromDb behaves the same).
+    const del = tx((t) => deleteTemplateComposite(t, "sliceb-does-not-exist"));
+    expect((del.payload as any).ok).toBe(true);
   });
 });
