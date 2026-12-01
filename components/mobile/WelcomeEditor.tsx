@@ -581,7 +581,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
       </div>
 
       {/* Sticky save bar */}
-      <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
+      <div className="fixed bottom-24 inset-x-4 z-50 max-w-[640px] mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface p-3 shadow-raise">
           <span className="min-w-0 flex-1 font-sans text-ui-secondary text-ui-muted" aria-live="polite">
             {saveError ? (

@@ -10,6 +10,9 @@ import NewLookNote from "@/components/mobile/NewLookNote";
  *
  * UI polish pass (2026-11-30): tinted canvas + white header on the
  * --ui-* tokens. Layout, copy and structure unchanged.
+ *
+ * UI round 2 Drop 3 (2026-12-01): hub cap 960px, tablet gutter
+ * 24px. Forms/editors cap themselves at 640px inside this.
  */
 export default function MobileShellLayout({
   children,
@@ -19,12 +22,12 @@ export default function MobileShellLayout({
   return (
     <div className="min-h-screen bg-canvas flex flex-col">
       <header className="sticky top-0 z-40 bg-surface border-b border-ui-border">
-        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
+        <div className="max-w-[960px] mx-auto px-4 md:px-6 h-14 flex items-center justify-between">
           <span className="font-sans font-semibold text-ui-text">MyCalTravels</span>
           <InstallButton />
         </div>
       </header>
-      <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-4 pb-28">
+      <main className="flex-1 w-full max-w-[960px] mx-auto px-4 md:px-6 py-4 pb-28">
         <NewLookNote />
         {children}
       </main>

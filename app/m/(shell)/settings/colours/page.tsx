@@ -12,7 +12,7 @@ export default function MobileSettingsColoursPage() {
   const siteName = String(identity.values.site_name ?? "") || "MyCalTravels";
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[640px]">
       <BackLink href="/m/settings">Site settings</BackLink>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-1">
         Colours

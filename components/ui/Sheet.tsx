@@ -10,8 +10,8 @@ import { SheetHeader } from "./SheetHeader";
  * sheet: 36×4 grabber, 56px header, 24px horizontal padding, 20px
  * top radius, sticky footer (52px CTA + safe area), max 90dvh,
  * backdrop rgba(0,0,0,0.36), 220ms open. Bottom-anchored on
- * phone; `tabletCentered` renders a centered max-560 modal at
- * ≥640px (Drop 3 makes it the default).
+ * phone; centered max-560 modal at ≥640px (Drop 3 made
+ * `tabletCentered` the default — pass false to opt out).
  *
  * Sheets mount/unmount with their open state (house pattern), so
  * the open animation plays on mount; there is no exit animation —
@@ -65,7 +65,7 @@ export function Sheet({
   onClose,
   closeLabel = "Close",
   ariaLabel,
-  tabletCentered = false,
+  tabletCentered = true,
   tall = false,
   zClass = "z-50",
   bodyClassName = "",

@@ -74,7 +74,14 @@ function fmtTripDates(start: string | null, end: string | null): string {
 
 type DisplayNote = PersonNoteItem & { queued?: boolean; clientId?: string };
 
-export default function PersonDetailScreen({ detail }: { detail: PersonDetail }) {
+export default function PersonDetailScreen({
+  detail,
+  hideBack = false,
+}: {
+  detail: PersonDetail;
+  /** Two-pane tablet mode embeds this beside the list — no back link. */
+  hideBack?: boolean;
+}) {
   const { person, trips } = detail;
   const [globalNotes, setGlobalNotes] = useState<DisplayNote[]>(detail.notes.global);
   const [byTrip, setByTrip] = useState(detail.notes.byTrip);
@@ -340,7 +347,7 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
   return (
     <div className="space-y-4">
       <div>
-        <BackLink href="/m/people?tab=clients">Clients</BackLink>
+        {!hideBack && <BackLink href="/m/people?tab=clients">Clients</BackLink>}
         <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-1">{person.name}</h1>
         <a
           href={`mailto:${person.email}`}

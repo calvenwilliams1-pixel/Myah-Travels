@@ -18,7 +18,7 @@ export default async function MobilePortalEditPage({
   const portal = await getPortalForMobile(portalRow.id);
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[640px]">
       <BackLink href={`/m/portals/${portal.id}`}>{portal.name}</BackLink>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-4">Trip Details &amp; Cover</h1>
       <PortalEditForm portal={portal} />

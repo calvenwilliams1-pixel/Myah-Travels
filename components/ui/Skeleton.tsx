@@ -37,9 +37,15 @@ export function SkeletonList({ rows = 4 }: { rows?: number }) {
 }
 
 /** Square tiles shaped like the photo grid. */
-export function SkeletonGrid({ tiles = 9 }: { tiles?: number }) {
+export function SkeletonGrid({
+  tiles = 9,
+  className = "grid-cols-3 md:grid-cols-4 lg:grid-cols-5",
+}: {
+  tiles?: number;
+  className?: string;
+}) {
   return (
-    <div role="status" aria-label="Loading" className="grid grid-cols-3 gap-2">
+    <div role="status" aria-label="Loading" className={`grid gap-2 ${className}`}>
       {Array.from({ length: tiles }, (_, i) => (
         <Skeleton key={i} className="aspect-square w-full" />
       ))}

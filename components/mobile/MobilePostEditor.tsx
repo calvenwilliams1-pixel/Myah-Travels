@@ -2034,7 +2034,7 @@ export default function MobilePostEditor({
           className="fixed inset-x-0 z-50 bg-surface border-t border-ui-border"
           style={{ bottom: toolbarBottom }}
         >
-          <div className="max-w-2xl mx-auto flex items-center gap-1 px-2 py-1 overflow-x-auto">
+          <div className="max-w-[640px] mx-auto flex items-center gap-1 px-2 py-1 overflow-x-auto">
             {toolBtn("H2", editor.isActive("heading", { level: 2 }), () =>
               editor.chain().focus().toggleHeading({ level: 2 }).run(), "Heading 2")}
             {toolBtn("H3", editor.isActive("heading", { level: 3 }), () =>

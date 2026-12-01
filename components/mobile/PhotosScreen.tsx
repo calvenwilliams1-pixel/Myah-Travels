@@ -20,6 +20,8 @@ import { CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
 import { SkeletonGrid } from "@/components/ui/Skeleton";
 import { PhotoTile } from "@/components/ui/PhotoTile";
 import { useDelayedLoading } from "@/lib/client/use-delayed-loading";
+import { useTwoPane } from "@/lib/client/use-two-pane";
+import { IconButton } from "@/components/ui/IconButton";
 
 /**
  * Photos (phone): every saved trip/post photo in one grid.
@@ -110,6 +112,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const showSkeleton = useDelayedLoading(loading);
+  const twoPane = useTwoPane();
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
@@ -171,13 +174,14 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   }, []);
 
   // Back button closes the sheet first (house sheet pattern).
+  // Two-pane has no modal, so nothing is pushed there.
   useEffect(() => {
-    if (!sheet) return;
+    if (!sheet || twoPane) return;
     const onPop = () => setSheet(null);
     window.history.pushState({ photoSheet: true }, "");
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [sheet]);
+  }, [sheet, twoPane]);
 
   function closeSheet() {
     if (window.history.state?.photoSheet) window.history.back();
@@ -430,10 +434,122 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
     }
   }
 
+  // UI round 2 Drop 3: the photo detail renders in a Sheet on
+  // phone and inline in the right pane in two-pane tablet mode.
+  function renderDetailFooter() {
+    if (!sheet) return null;
+    return (
+      sheet.detail.hidden ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void setHidden(false)}
+          className={CTA_PRIMARY}
+        >
+          <Eye size={18} aria-hidden="true" />
+          Put back
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void setHidden(true)}
+          className={CTA_SECONDARY}
+        >
+          <EyeOff size={18} aria-hidden="true" />
+          Hide photo
+        </button>
+      )
+    );
+  }
+
+  function renderDetailBody() {
+    if (!sheet) return null;
+    return (
+      <>
+        {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized photo variant */}
+        <img
+          src={photoUrl(sheet.detail.previewPath)}
+        alt={sheet.detail.alt ?? ""}
+        className="w-full max-h-[40vh] object-contain rounded-ui border border-ui-border bg-ui-sunken mb-4"
+      />
+
+      <Field label="Label" htmlFor="photo-label">
+      <input
+        id="photo-label"
+        type="text"
+        value={sheet.labelDraft}
+        disabled={busy}
+        onChange={(e) =>
+          setSheet((prev) =>
+            prev ? { ...prev, labelDraft: e.target.value, labelError: null } : prev
+          )
+        }
+        onBlur={() => void saveLabel()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        }}
+        placeholder="e.g. Hotel Niwa Tokyo"
+        className={INPUT}
+      />
+      </Field>
+      {sheet.labelError ? (
+        <p className="text-ui-danger text-ui-secondary mt-1">{sheet.labelError}</p>
+      ) : (
+        <p className="text-ui-caption text-ui-muted mt-1 mb-4">
+          Helps you find this photo later.
+        </p>
+      )}
+
+      <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Group</p>
+      <div className="flex flex-wrap gap-2 mb-6" role="group" aria-label="Group">
+        {PHOTO_CATEGORIES.map((c) => {
+          const selected =
+            !sheet.freshUpload && sheet.detail.category === c.slug;
+          return (
+            <button
+              key={c.slug}
+              type="button"
+              disabled={busy}
+              aria-pressed={selected}
+              onClick={() => void saveCategory(c.slug)}
+              className={`rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
+                selected
+                  ? "bg-primary text-[var(--color-on-primary)]"
+                  : "border border-ui-border-strong bg-surface text-ui-text"
+              }`}
+            >
+              {c.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {sheet.usageCount !== null && (
+        <p className="text-ui-secondary text-ui-muted mb-3">
+          {sheet.usageCount === 0
+            ? "Not used yet."
+            : `Used in ${sheet.usageCount} ${
+                sheet.usageCount === 1 ? "place" : "places"
+              }${sheet.detail.hidden ? "." : " — hiding only removes it from pickers."}`}
+        </p>
+      )}
+
+      {!sheet.detail.hidden && (
+        <p className="text-ui-caption text-ui-muted text-center">
+          Hiding takes it out of photo pickers. Trips and posts already
+          using it keep showing it.
+        </p>
+      )}
+      </>
+    );
+  }
+
   const isHiddenView = view === "hidden";
 
   return (
-    <div>
+    <div className={twoPane ? "flex items-start gap-4" : ""}>
+      <div className={twoPane ? "w-[340px] shrink-0" : ""}>
       {isHiddenView ? (
         <div className="mb-3">
           <button
@@ -539,7 +655,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
 
       {loading ? (
         showSkeleton ? (
-          <SkeletonGrid />
+          <SkeletonGrid className={twoPane ? "grid-cols-3" : undefined} />
         ) : null
       ) : items.length === 0 ? (
         isHiddenView ? (
@@ -559,7 +675,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         )
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2">
+          <div className={`grid gap-2 ${twoPane ? "grid-cols-3" : "grid-cols-3 md:grid-cols-4 lg:grid-cols-5"}`}>
             {items.map((item) => (
               <button
                 key={item.id}
@@ -595,110 +711,35 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         </>
       )}
 
-      {sheet && (
+      </div>
+
+      {twoPane && (
+        <div className="min-w-0 flex-1">
+          {sheet ? (
+            <div className="rounded-ui-lg border border-ui-border bg-surface shadow-card">
+              <div className="flex items-center justify-between px-4 pt-3">
+                <p className="font-sans text-ui-row font-semibold text-ui-text">Photo</p>
+                <IconButton icon={X} label="Close photo details" onClick={closeSheet} />
+              </div>
+              <div className="px-4 py-3">{renderDetailBody()}</div>
+              <div className="border-t border-ui-border px-4 py-3">{renderDetailFooter()}</div>
+            </div>
+          ) : (
+            <p className="text-ui-secondary text-ui-muted">
+              Tap a photo to see its details.
+            </p>
+          )}
+        </div>
+      )}
+
+      {sheet && !twoPane && (
         <Sheet
           title="Photo"
           ariaLabel="Photo details"
           onClose={closeSheet}
-          footer={
-            sheet.detail.hidden ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void setHidden(false)}
-                className={CTA_PRIMARY}
-              >
-                <Eye size={18} aria-hidden="true" />
-                Put back
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void setHidden(true)}
-                className={CTA_SECONDARY}
-              >
-                <EyeOff size={18} aria-hidden="true" />
-                Hide photo
-              </button>
-            )
-          }
+          footer={renderDetailFooter()}
         >
-
-            {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized photo variant */}
-            <img
-              src={photoUrl(sheet.detail.previewPath)}
-              alt={sheet.detail.alt ?? ""}
-              className="w-full max-h-[40vh] object-contain rounded-ui border border-ui-border bg-ui-sunken mb-4"
-            />
-
-            <Field label="Label" htmlFor="photo-label">
-            <input
-              id="photo-label"
-              type="text"
-              value={sheet.labelDraft}
-              disabled={busy}
-              onChange={(e) =>
-                setSheet((prev) =>
-                  prev ? { ...prev, labelDraft: e.target.value, labelError: null } : prev
-                )
-              }
-              onBlur={() => void saveLabel()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              }}
-              placeholder="e.g. Hotel Niwa Tokyo"
-              className={INPUT}
-            />
-            </Field>
-            {sheet.labelError ? (
-              <p className="text-ui-danger text-ui-secondary mt-1">{sheet.labelError}</p>
-            ) : (
-              <p className="text-ui-caption text-ui-muted mt-1 mb-4">
-                Helps you find this photo later.
-              </p>
-            )}
-
-            <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Group</p>
-            <div className="flex flex-wrap gap-2 mb-6" role="group" aria-label="Group">
-              {PHOTO_CATEGORIES.map((c) => {
-                const selected =
-                  !sheet.freshUpload && sheet.detail.category === c.slug;
-                return (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={selected}
-                    onClick={() => void saveCategory(c.slug)}
-                    className={`rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
-                      selected
-                        ? "bg-primary text-[var(--color-on-primary)]"
-                        : "border border-ui-border-strong bg-surface text-ui-text"
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {sheet.usageCount !== null && (
-              <p className="text-ui-secondary text-ui-muted mb-3">
-                {sheet.usageCount === 0
-                  ? "Not used yet."
-                  : `Used in ${sheet.usageCount} ${
-                      sheet.usageCount === 1 ? "place" : "places"
-                    }${sheet.detail.hidden ? "." : " — hiding only removes it from pickers."}`}
-              </p>
-            )}
-
-            {!sheet.detail.hidden && (
-              <p className="text-ui-caption text-ui-muted text-center">
-                Hiding takes it out of photo pickers. Trips and posts already
-                using it keep showing it.
-              </p>
-            )}
+          {renderDetailBody()}
         </Sheet>
       )}
     </div>

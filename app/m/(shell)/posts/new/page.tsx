@@ -73,7 +73,7 @@ export default function NewPostPage() {
   }
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[640px]">
       <BackLink href="/m/posts">Posts</BackLink>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-3 mb-1">New post</h1>
       <p className="text-ui-secondary text-ui-muted mb-4">

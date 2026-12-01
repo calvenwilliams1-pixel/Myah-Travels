@@ -109,7 +109,7 @@ export default async function MobileTripPage({
   const firstDate = payload.days[0]?.date ?? new Date().toISOString().slice(0, 10);
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[640px]">
       {portalId !== null && <RememberPortal portalId={portalId} />}
       <BackLink href="/m/trips">Trips</BackLink>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-3">{payload.itinerary.title}</h1>

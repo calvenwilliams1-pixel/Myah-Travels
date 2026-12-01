@@ -26,7 +26,7 @@ export default function TabBar() {
       className="fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-ui-border"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <div className="max-w-2xl mx-auto grid grid-cols-4">
+      <div className="max-w-[960px] mx-auto grid grid-cols-4">
         {TABS.map((tab) => {
           const active = tab.exact
             ? pathname === tab.href

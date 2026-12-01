@@ -8,6 +8,9 @@ import { useDelayedLoading } from "@/lib/client/use-delayed-loading";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { useTwoPane } from "@/lib/client/use-two-pane";
+import PersonDetailScreen from "./PersonDetail";
+import type { PersonDetail } from "@/lib/mobile-api/clients";
 
 /**
  * Clients list (People hub, Clients segment) — the client book:
@@ -36,6 +39,33 @@ export default function ClientsList() {
   const [error, setError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSeq = useRef(0);
+  // UI round 2 Drop 3: two-pane tablet mode selects instead of
+  // navigating; the detail renders beside the list.
+  const twoPane = useTwoPane();
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [detail, setDetail] = useState<PersonDetail | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const detailSeq = useRef(0);
+
+  async function selectPerson(id: number) {
+    const seq = ++detailSeq.current;
+    setSelectedId(id);
+    setDetailError(null);
+    try {
+      const res = await fetch(`/api/m/people/${id}`);
+      const data = (await res.json().catch(() => null)) as PersonDetail | null;
+      if (seq !== detailSeq.current) return;
+      if (!res.ok || !data) {
+        setDetailError("Couldn't load that client. Try again.");
+        return;
+      }
+      setDetail(data);
+    } catch {
+      if (seq === detailSeq.current) {
+        setDetailError("Couldn't reach the server. Check your connection and try again.");
+      }
+    }
+  }
 
   const load = useCallback(
     async (opts: { append?: boolean; cursor?: string | null } = {}) => {
@@ -77,7 +107,8 @@ export default function ClientsList() {
   }
 
   return (
-    <div>
+    <div className={twoPane ? "flex items-start gap-4" : ""}>
+      <div className={twoPane ? "w-[340px] shrink-0" : ""}>
       <input
         type="search"
         value={q}
@@ -110,8 +141,11 @@ export default function ClientsList() {
             {items.map((person) => (
               <ListRow
                 key={person.id}
-                href={`/m/people/${person.id}`}
+                {...(twoPane
+                  ? { onPress: () => void selectPerson(person.id) }
+                  : { href: `/m/people/${person.id}` })}
                 chevron
+                className={twoPane && person.id === selectedId ? "bg-primary/5" : ""}
                 leading={
                   <span
                     className="h-11 w-11 rounded-full bg-primary/10 text-[var(--color-primary-text)] shrink-0 flex items-center justify-center font-sans text-ui-secondary font-semibold"
@@ -145,6 +179,21 @@ export default function ClientsList() {
             </button>
           )}
         </>
+      )}
+      </div>
+
+      {twoPane && (
+        <div className="min-w-0 flex-1">
+          {detailError ? (
+            <p className="font-sans text-ui-secondary text-ui-danger">{detailError}</p>
+          ) : detail ? (
+            <PersonDetailScreen key={detail.person.id} detail={detail} hideBack />
+          ) : (
+            <p className="text-ui-secondary text-ui-muted">
+              Tap a client to see their details.
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

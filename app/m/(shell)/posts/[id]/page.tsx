@@ -33,5 +33,9 @@ export default async function MobilePostEditPage({
     );
   }
 
-  return <MobilePostEditor initial={detail} readOnlyContent={readOnlyContent} />;
+  return (
+    <div className="mx-auto w-full max-w-[640px]">
+      <MobilePostEditor initial={detail} readOnlyContent={readOnlyContent} />
+    </div>
+  );
 }

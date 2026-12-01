@@ -60,11 +60,12 @@ export default async function MobilePortalsPage() {
         <EmptyState icon={Luggage} title="No portals yet. Create your first one above." />
       )}
 
+      <div className="md:grid md:grid-cols-2 md:gap-3">
       {portals.map((portal) => (
         <Link
           key={portal.id}
           href={`/m/portals/${portal.id}`}
-          className="block rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="block rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 md:mb-0 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="font-sans font-medium text-ui-text">{portal.name}</p>
@@ -88,6 +89,7 @@ export default async function MobilePortalsPage() {
           </p>
         </Link>
       ))}
+      </div>
     </div>
   );
 }

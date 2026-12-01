@@ -10,7 +10,7 @@ export default function MobileSettingsNamePage() {
   const initial = getSettingsGroupForMobile("identity");
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[640px]">
       <BackLink href="/m/settings">Site settings</BackLink>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-1">
         Name and tagline

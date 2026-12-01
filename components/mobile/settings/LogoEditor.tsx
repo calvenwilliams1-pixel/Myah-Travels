@@ -228,7 +228,7 @@ export function LogoEditor({
       )}
       <FieldError message={fields?.mediaId} />
 
-      <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
+      <div className="fixed bottom-24 inset-x-4 z-50 max-w-[640px] mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface shadow-card px-4 py-3">
           <Button onClick={onSave} disabled={!dirty || saving} saved={justSaved} className="min-h-11 flex-1">
             {saving ? "Saving…" : selected === null ? "Use my name" : "Use this logo"}

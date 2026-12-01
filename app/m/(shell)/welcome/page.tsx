@@ -10,7 +10,7 @@ export default function MobileWelcomePage() {
   const initial = getWelcomeForMobile();
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[640px]">
       <BackLink href="/m/site">Your site</BackLink>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-1">
         Welcome
