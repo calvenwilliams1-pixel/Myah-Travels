@@ -201,16 +201,24 @@ export function hashLibraryUpload(
     .digest("hex");
 }
 
+/** Office files ride as type "pdf" (download cards), like desktop.
+ * "cfb" is the legacy Office container file-type reports when it
+ * can't further classify a .doc/.xls. */
+const OFFICE_EXTS = ["doc", "docx", "xls", "xlsx", "cfb"];
+
 async function detectLibraryFileType(
   bytes: Buffer
 ): Promise<"pdf" | "image"> {
   const detected = await fileTypeFromBuffer(bytes);
   if (detected && IMAGE_EXTS.includes(detected.ext)) return "image";
   if (detected?.ext === "pdf") return "pdf";
+  // Word/Excel parity (parity pass, 2026-12-01): the desktop
+  // library accepts them as download cards; the phone now does too.
+  if (detected && OFFICE_EXTS.includes(detected.ext)) return "pdf";
   throw new MobileApiError(
     422,
     "upload_failed",
-    "That file type isn't supported. PDFs and photos work."
+    "That file type isn't supported. PDFs, Word and Excel files, and photos work."
   );
 }
 
@@ -227,7 +235,7 @@ async function saveLibraryFile(file: File, type: "pdf" | "image"): Promise<strin
         ? type === "image"
           ? "That photo is too big. Try a smaller one."
           : "That file is too big."
-        : "That file type isn't supported. PDFs and photos work."
+        : "That file type isn't supported. PDFs, Word and Excel files, and photos work."
     );
   }
   return saved.filePath;

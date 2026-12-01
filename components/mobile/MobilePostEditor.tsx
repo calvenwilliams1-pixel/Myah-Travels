@@ -718,6 +718,17 @@ export default function MobilePostEditor({
     if (window.location.hash === "#preview" && pendingSnapshotRef.current) {
       setPreviewSnapshot(pendingSnapshotRef.current);
     } else {
+      // A snapshot-less #preview (forward button after close, a
+      // pasted URL into this tab) is meaningless — strip it so the
+      // Preview button's double-open guard can't go dead (parity
+      // pass, 2026-12-01).
+      if (window.location.hash === "#preview") {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search
+        );
+      }
       setPreviewSnapshot(null);
       pendingSnapshotRef.current = null;
       previewPushedRef.current = false;
@@ -844,7 +855,16 @@ export default function MobilePostEditor({
   }
 
   function openPreview() {
-    if (window.location.hash === "#preview") return; // double-open guard
+    if (previewSnapshot) return; // double-open guard
+    // A stale snapshot-less sentinel would block the push below —
+    // clear it first (parity pass, 2026-12-01).
+    if (window.location.hash === "#preview") {
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
+    }
     pendingSnapshotRef.current = buildPreviewSnapshot();
     window.history.pushState(null, "", "#preview");
     previewPushedRef.current = true;

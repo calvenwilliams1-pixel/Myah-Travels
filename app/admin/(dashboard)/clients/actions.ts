@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { requireAuth } from "@/lib/auth";
 import { updateClient, softDeleteClient, anonymizeClient, mergeClients } from "@/lib/clients";
+import { StartTripError, startTripFromInquiry } from "@/lib/clients/start-trip";
 import { logActivity } from "@/lib/logging";
 
 export async function updateClientAction(formData: FormData) {
@@ -79,4 +80,27 @@ export async function mergeClientsAction(primaryId: number, mergedId: number) {
   });
 
   redirect(`/admin/clients/${primaryId}`);
+}
+
+/**
+ * Start a trip from this inquiry (parity pass, 2026-12-01): the
+ * shared conversion — portal + member + booked status — then
+ * straight into the new trip.
+ */
+export async function startTripAction(formData: FormData) {
+  const user = await requireAuth();
+  const id = Number(formData.get("id"));
+  if (!id) redirect("/admin/clients");
+
+  let portalId: number;
+  try {
+    const trip = await startTripFromInquiry(id, Number(user.id));
+    portalId = trip.portalId;
+  } catch (err) {
+    if (err instanceof StartTripError) {
+      redirect(`/admin/clients/${id}?error=${encodeURIComponent(err.message)}`);
+    }
+    throw err;
+  }
+  redirect(`/admin/portals/${portalId}/edit`);
 }

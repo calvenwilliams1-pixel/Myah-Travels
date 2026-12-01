@@ -86,7 +86,9 @@ export async function saveFile(
     // The claimed filename extension is ignored — browsers, Google, and phones
     // routinely save WebP or PNG files with .jpg names.
     const ALLOWED_IMAGE_EXTS = ["jpg", "jpeg", "png", "webp"];
-    const ALLOWED_DOC_EXTS = ["pdf", "doc", "docx", "xls", "xlsx", "txt"];
+    // "cfb" = legacy Office container (.doc/.xls) when file-type
+    // can't further classify it (parity pass, 2026-12-01).
+    const ALLOWED_DOC_EXTS = ["pdf", "doc", "docx", "xls", "xlsx", "txt", "cfb"];
 
     const isImage = ALLOWED_IMAGE_EXTS.includes(detectedType.ext);
     const isDoc = ALLOWED_DOC_EXTS.includes(detectedType.ext);

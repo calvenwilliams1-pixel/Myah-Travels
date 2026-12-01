@@ -4,14 +4,16 @@ import { getClientById, getClientAttachments } from "@/lib/clients";
 import { requireAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { updateClientAction, deleteClientAction, anonymizeClientAction } from "../actions";
+import { updateClientAction, deleteClientAction, anonymizeClientAction, startTripAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function ClientDetailPage({
   params,
+  searchParams,
 }: {
   params: { id: string };
+  searchParams: { error?: string };
 }) {
   await requireAuth();
 
@@ -35,6 +37,26 @@ export default async function ClientDetailPage({
           <Button variant="ghost">Back</Button>
         </Link>
       </div>
+
+      {searchParams?.error && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {searchParams.error}
+        </p>
+      )}
+
+      {client.status !== "booked" && client.status !== "archived" && (
+        <Card>
+          <h3 className="font-semibold mb-2">Start their trip</h3>
+          <p className="mb-3 text-sm text-gray-600">
+            Creates the trip portal, adds {client.fullName} as a traveller, and marks this
+            inquiry booked. Dates stay blank for you to set on the trip.
+          </p>
+          <form action={startTripAction}>
+            <input type="hidden" name="id" value={client.id} />
+            <Button type="submit">Start a trip from this inquiry</Button>
+          </form>
+        </Card>
+      )}
 
       <Card>
         <h3 className="font-semibold mb-4">Contact Information</h3>

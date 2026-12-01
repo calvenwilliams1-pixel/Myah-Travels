@@ -739,7 +739,7 @@ export default function LibraryScreen({
                 <input
                   ref={createFileRef}
                   type="file"
-                  accept="application/pdf,image/*"
+                  accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -918,7 +918,7 @@ export default function LibraryScreen({
                 <input
                   ref={replaceFileRef}
                   type="file"
-                  accept={edit.detail.type === "pdf" ? "application/pdf" : "image/*"}
+                  accept={edit.detail.type === "pdf" ? "application/pdf,.doc,.docx,.xls,.xlsx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "image/*"}
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];

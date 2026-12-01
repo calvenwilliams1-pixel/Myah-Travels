@@ -65,6 +65,8 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
   const [notesSaved, setNotesSaved] = useState(false);
   const [showReturnChip, setShowReturnChip] = useState(false);
   const contactedViaRef = useRef(false);
+  const startTripKeyRef = useRef<string | null>(null);
+  const [startingTrip, setStartingTrip] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // After tapping call/email on a new inquiry, coming back to the
@@ -174,6 +176,33 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
   }
 
   const notesDirty = notesDraft !== (inquiry.notes ?? "");
+
+  async function startTrip() {
+    if (startingTrip) return;
+    setStartingTrip(true);
+    setError(null);
+    if (!startTripKeyRef.current) startTripKeyRef.current = crypto.randomUUID();
+    try {
+      const res = await fetch(`/api/m/inquiries/${inquiry.id}/start-trip`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": startTripKeyRef.current,
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.portalId) {
+        router.push(`/m/portals/${data.portalId}`);
+        return;
+      }
+      setError(data?.error?.message ?? "Couldn't start that trip. Try again.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setStartingTrip(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -289,6 +318,17 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
           </p>
         </div>
       </div>
+
+      {status !== "booked" && status !== "archived" && (
+        <button
+          type="button"
+          disabled={startingTrip}
+          onClick={() => void startTrip()}
+          className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-sans text-ui-secondary font-medium px-3 min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+        >
+          {startingTrip ? "Starting…" : "Start a trip from this inquiry"}
+        </button>
+      )}
 
       <div className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card">
         <SectionHeader className="mb-2">Trip details</SectionHeader>

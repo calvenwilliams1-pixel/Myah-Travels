@@ -306,11 +306,17 @@ describe("file create + replace", () => {
     expect(item.type).toBe("image");
   });
 
-  it("rejects Word files on the phone", async () => {
+  it("accepts Word files as download cards (parity pass, 2026-12-01)", async () => {
     const file = asFile(DOC_BYTES, "guide.doc", "application/msword");
-    await expect(
-      createLibraryFileItem({ file, bytes: DOC_BYTES, title: "Word guide" })
-    ).rejects.toBeInstanceOf(MobileApiError);
+    const res = await createLibraryFileItem({
+      file,
+      bytes: DOC_BYTES,
+      title: "Word guide",
+    });
+    const item = (res.payload as { item: MobileLibraryItemDetail }).item;
+    itemIds.push(item.id);
+    expect(res.status).toBe(201);
+    expect(item.type).toBe("pdf");
   });
 
   it("replaces a PDF with a PDF but not with a photo", async () => {
