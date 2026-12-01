@@ -137,7 +137,16 @@ export function buildSnippet(text: string, query: string, maxLen = 160): string 
   }
   const start = Math.max(0, idx - 60);
   const end = Math.min(text.length, start + maxLen);
-  const slice = text.slice(start, end).trim();
+  let slice = text.slice(start, end).trim();
+  // Don't start/end mid-word when the window cut into one.
+  if (start > 0) {
+    const sp = slice.indexOf(" ");
+    if (sp > 0) slice = slice.slice(sp + 1);
+  }
+  if (end < text.length) {
+    const sp = slice.lastIndexOf(" ");
+    if (sp > 0) slice = slice.slice(0, sp);
+  }
   return (start > 0 ? "…" : "") + slice + (end < text.length ? "…" : "");
 }
 
