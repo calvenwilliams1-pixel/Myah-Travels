@@ -239,3 +239,63 @@ describe("SW sources", () => {
     expect(PORTAL_SW_KILLSWITCH_SOURCE).toContain("mct-portal-");
   });
 });
+
+describe("SW sources (shipped string)", () => {
+  it("main source parses as JS", () => {
+    expect(() => new Function(PORTAL_SW_SOURCE)).not.toThrow();
+  });
+
+  it("kill switch source parses as JS", () => {
+    expect(() => new Function(PORTAL_SW_KILLSWITCH_SOURCE)).not.toThrow();
+  });
+
+  it("kill switch defines sw before use", () => {
+    expect(PORTAL_SW_KILLSWITCH_SOURCE).toContain("const sw = self");
+    expect(PORTAL_SW_KILLSWITCH_SOURCE.indexOf("const sw = self")).toBeLessThan(
+      PORTAL_SW_KILLSWITCH_SOURCE.indexOf("sw.skipWaiting")
+    );
+  });
+
+  it("string helpers behave like the TS helpers", () => {
+    const stubSelf = {
+      addEventListener: () => {},
+      skipWaiting: async () => {},
+      clients: { claim: async () => {}, matchAll: async () => [] },
+    };
+    const factory = new Function(
+      "self",
+      PORTAL_SW_SOURCE +
+        "\n;return { stripQueryKey, stateAction, withinCaps, parsePortalSlug };"
+    );
+    const fns = factory(stubSelf) as {
+      stripQueryKey: typeof stripQueryKey;
+      stateAction: typeof stateAction;
+      withinCaps: typeof withinCaps;
+      parsePortalSlug: typeof parsePortalSlug;
+    };
+
+    expect(fns.stripQueryKey("https://example.com/portal/trip?a=1#top")).toBe(
+      "https://example.com/portal/trip"
+    );
+    expect(fns.stripQueryKey("https://example.com/portal/trip/itinerary/7")).toBe(
+      "https://example.com/portal/trip/itinerary/7"
+    );
+
+    expect(fns.stateAction("ok", "1")).toBe("update");
+    expect(fns.stateAction("ok", "0")).toBe("passthrough");
+    expect(fns.stateAction("ok", null)).toBe("passthrough");
+    expect(fns.stateAction("banned", "1")).toBe("purge");
+    expect(fns.stateAction("expired", "1")).toBe("keep-ribbon");
+    expect(fns.stateAction(null, "1")).toBe("passthrough");
+
+    const caps = { perFile: 5242880, perPortal: 26214400 };
+    expect(fns.withinCaps(5242880, caps, 0)).toBe(true);
+    expect(fns.withinCaps(5242881, caps, 0)).toBe(false);
+    expect(fns.withinCaps(1000, caps, 26214400 - 1000)).toBe(true);
+    expect(fns.withinCaps(1001, caps, 26214400 - 1000)).toBe(false);
+    expect(fns.withinCaps(null, caps, 0)).toBe(true);
+
+    expect(fns.parsePortalSlug("/portal/japan-2026/itinerary/12")).toBe("japan-2026");
+    expect(fns.parsePortalSlug("/portal/sw.js")).toBeNull();
+  });
+});

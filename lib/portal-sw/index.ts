@@ -1,12 +1,21 @@
 /**
  * Portal offline service worker source.
  *
- * The worker itself ships as a plain-JS string (PORTAL_SW_SOURCE)
- * served by the /portal/sw.js route handler. It is assembled from
- * self-contained function declarations via .toString() so unit
- * tests can import the exact pure helpers the worker runs. Helpers
- * must never close over module state or use imports — service
- * worker globals only.
+ * The worker ships as a plain-JS string (PORTAL_SW_SOURCE) served by
+ * the /portal/sw.js route handler. That string is a VERBATIM template
+ * literal — never assemble it from live functions via .toString().
+ * Production minification strips/mangles function names, so a
+ * .toString()-built worker can come out with anonymous function
+ * statements (`function(){...}`), which is a SyntaxError in every
+ * browser and the worker never registers. String literal contents
+ * survive minification untouched, so what is written here is exactly
+ * what ships.
+ *
+ * The pure helpers below are exported as normal TS functions for unit
+ * tests; the same logic is written out again as plain JS inside
+ * PORTAL_SW_SOURCE. Tests evaluate the string and pin the two copies
+ * to identical behaviour. Helpers must never close over module state
+ * or use imports — service worker globals only.
  *
  * Cache discipline: this worker only ever touches caches named
  * mct-portal-*. The /m worker owns mct-m-*.
@@ -151,59 +160,145 @@ export function extractPrecacheJson(html: string): PortalPrecacheJson | null {
 }
 
 /**
- * The worker body. Everything lives inside main() so .toString()
- * carries the whole implementation; the pure helpers above are
- * emitted ahead of it in the source string.
+ * The complete portal service worker as verbatim plain JS: the pure
+ * helpers above written out again, then main() with the
+ * install/activate/fetch/message handlers, registry, precache fill,
+ * and quota eviction. Behaviour must match the TS helpers exactly;
+ * the test suite evaluates this string and asserts that.
+ *
+ * This is a PLAIN template literal with every backslash doubled, so
+ * its value is byte-identical to the worker code as written. Do not
+ * switch to String.raw: the SWC production minifier cooks String.raw
+ * templates (interpreting escapes), which corrupts regex literals
+ * in the shipped worker. Do not replace this with .toString()
+ * assembly either (see header comment).
  */
-function main(): void {
-  type SwScope = {
-    addEventListener(type: string, listener: (event: never) => void): void;
-    skipWaiting(): Promise<void>;
-    clients: {
-      claim(): Promise<void>;
-      matchAll(options?: { includeUncontrolled?: boolean }): Promise<{ postMessage(msg: unknown): void }[]>;
-    };
+export const PORTAL_SW_SOURCE: string = `// MyCalTravels portal offline service worker (per-portal PWA).
+
+function stripQueryKey(url) {
+  try {
+    const parsed = new URL(url, "https://mct.invalid");
+    return parsed.origin + parsed.pathname;
+  } catch {
+    return url.split("?")[0].split("#")[0];
+  }
+}
+
+function parsePortalSlug(pathname) {
+  const reserved = ["access", "consume", "logout", "sw.js", "ended", "offline"];
+  const match = /^\\/portal\\/([^/]+)(?:\\/.*)?$/.exec(pathname);
+  if (!match) return null;
+  const slug = match[1];
+  if (reserved.indexOf(slug) !== -1) return null;
+  return slug;
+}
+
+function isPortalPageUrl(url) {
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    pathname = url.split("?")[0].split("#")[0];
+  }
+  const wall = /^\\/portal\\/([^/]+)\\/?$/.exec(pathname);
+  const itinerary = /^\\/portal\\/([^/]+)\\/itinerary\\/\\d+\\/?$/.exec(pathname);
+  const slug = wall ? wall[1] : itinerary ? itinerary[1] : null;
+  if (!slug) return false;
+  const reserved = ["access", "consume", "logout", "sw.js", "ended", "offline"];
+  return reserved.indexOf(slug) === -1;
+}
+
+function withinCaps(size, caps, currentTotal) {
+  if (size == null) return true;
+  if (size > caps.perFile) return false;
+  return currentTotal + size <= caps.perPortal;
+}
+
+function stateAction(state, pwa) {
+  if (state === "ok") {
+    if (pwa === undefined) return "update";
+    return pwa === "1" ? "update" : "passthrough";
+  }
+  if (state === "expired" || state === "paused") return "keep-ribbon";
+  if (state === "banned") return "purge";
+  return "passthrough";
+}
+
+function extractMeta(html, name) {
+  const escaped = name.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
+  const nameFirst = new RegExp(
+    "<meta[^>]*\\\\bname\\\\s*=\\\\s*[\\"']" + escaped + "[\\"'][^>]*\\\\bcontent\\\\s*=\\\\s*[\\"']([^\\"']*)[\\"']",
+    "i"
+  );
+  const contentFirst = new RegExp(
+    "<meta[^>]*\\\\bcontent\\\\s*=\\\\s*[\\"']([^\\"']*)[\\"'][^>]*\\\\bname\\\\s*=\\\\s*[\\"']" + escaped + "[\\"']",
+    "i"
+  );
+  const match = nameFirst.exec(html) || contentFirst.exec(html);
+  return match ? match[1] : null;
+}
+
+function extractAssetUrls(html) {
+  const prefixes = ["/_next/static/", "/api/uploads/", "/images/", "/icons/portal/"];
+  const found = [];
+  const seen = {};
+  const push = (candidate) => {
+    const url = candidate.trim();
+    if (!url || seen[url]) return;
+    for (const prefix of prefixes) {
+      if (url.indexOf(prefix) === 0) {
+        seen[url] = true;
+        found.push(url);
+        return;
+      }
+    }
   };
-  type SwExtendableEvent = { waitUntil(promise: Promise<unknown>): void };
-  type SwFetchEvent = SwExtendableEvent & {
-    request: Request;
-    respondWith(response: Promise<Response>): void;
-  };
-  type SwMessageEvent = SwExtendableEvent & {
-    data: unknown;
-    source: { postMessage(msg: unknown): void } | null;
-  };
-  const sw = self as unknown as SwScope;
+  const attrRe = /\\b(?:src|href)\\s*=\\s*["']([^"']+)["']/gi;
+  let match;
+  while ((match = attrRe.exec(html)) !== null) push(match[1]);
+  const srcsetRe = /\\bsrcset\\s*=\\s*["']([^"']+)["']/gi;
+  while ((match = srcsetRe.exec(html)) !== null) {
+    for (const part of match[1].split(",")) {
+      push(part.trim().split(/\\s+/)[0] ?? "");
+    }
+  }
+  return found;
+}
+
+function extractPrecacheJson(html) {
+  const match =
+    /<script[^>]*\\bid\\s*=\\s*["']mct-portal-precache["'][^>]*>([\\s\\S]*?)<\\/script>/i.exec(html);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+function main() {
+  const sw = self;
   const REGISTRY_CACHE = "mct-portal-registry";
   const SHARED_CACHE = "mct-portal-shared";
   const NETWORK_TIMEOUT_MS = 3000;
   const SW_VERSION = 1;
   void SW_VERSION;
-  const contentCacheName = (id: number | string): string => "mct-portal-" + id + "-content";
+  const contentCacheName = (id) => "mct-portal-" + id + "-content";
 
-  interface RegistryEntry {
-    portalId: number | null;
-    purgeAfter: string | null;
-    state: string | null;
-    updatedAt: string | null;
-    revision: number | null;
-    ready?: boolean;
-  }
+  const registryKey = (slug) => "/__registry__/" + slug;
 
-  const registryKey = (slug: string): string => "/__registry__/" + slug;
-
-  async function getRegistry(slug: string): Promise<RegistryEntry | null> {
+  async function getRegistry(slug) {
     try {
       const cache = await caches.open(REGISTRY_CACHE);
       const hit = await cache.match(registryKey(slug));
       if (!hit) return null;
-      return (await hit.json()) as RegistryEntry;
+      return await hit.json();
     } catch {
       return null;
     }
   }
 
-  async function setRegistry(slug: string, entry: RegistryEntry): Promise<void> {
+  async function setRegistry(slug, entry) {
     const cache = await caches.open(REGISTRY_CACHE);
     await cache.put(
       registryKey(slug),
@@ -213,24 +308,24 @@ function main(): void {
     );
   }
 
-  async function deleteRegistry(slug: string): Promise<void> {
+  async function deleteRegistry(slug) {
     const cache = await caches.open(REGISTRY_CACHE);
     await cache.delete(registryKey(slug));
   }
 
-  async function listRegistry(): Promise<{ slug: string; entry: RegistryEntry }[]> {
-    const out: { slug: string; entry: RegistryEntry }[] = [];
+  async function listRegistry() {
+    const out = [];
     try {
       const cache = await caches.open(REGISTRY_CACHE);
       const keys = await cache.keys();
       for (const key of keys) {
         const pathname = new URL(key.url).pathname;
-        const match = /^\/__registry__\/(.+)$/.exec(pathname);
+        const match = /^\\/__registry__\\/(.+)$/.exec(pathname);
         if (!match) continue;
         const hit = await cache.match(key);
         if (!hit) continue;
         try {
-          out.push({ slug: decodeURIComponent(match[1]), entry: (await hit.json()) as RegistryEntry });
+          out.push({ slug: decodeURIComponent(match[1]), entry: await hit.json() });
         } catch {
           // Corrupt entry: skip it; orphan sweep will clean its cache.
         }
@@ -241,7 +336,7 @@ function main(): void {
     return out;
   }
 
-  async function fetchWithTimeout(url: string): Promise<Response> {
+  async function fetchWithTimeout(url) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), NETWORK_TIMEOUT_MS);
     try {
@@ -251,30 +346,26 @@ function main(): void {
     }
   }
 
-  function injectStateScript(html: string, state: string): string {
+  function injectStateScript(html, state) {
     const script = '<script>window.__MCT_PORTAL_STATE="' + state + '"</script>';
     if (html.indexOf("</head>") !== -1) return html.replace("</head>", script + "</head>");
     return script + html;
   }
 
-  function htmlResponse(html: string): Response {
+  function htmlResponse(html) {
     return new Response(html, {
       status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
   }
 
-  async function notifyClients(message: Record<string, unknown>): Promise<void> {
+  async function notifyClients(message) {
     const clients = await sw.clients.matchAll({ includeUncontrolled: true });
     for (const client of clients) client.postMessage(message);
   }
 
   /** Fetch + store any missing snapshot assets, then the HTML last. */
-  async function snapshotPage(
-    cache: Cache,
-    url: string,
-    html: string
-  ): Promise<void> {
+  async function snapshotPage(cache, url, html) {
     const assets = extractAssetUrls(html);
     for (const asset of assets) {
       try {
@@ -290,7 +381,7 @@ function main(): void {
     await cache.put(stripQueryKey(url), htmlResponse(html));
   }
 
-  async function cacheTotalBytes(cache: Cache): Promise<number> {
+  async function cacheTotalBytes(cache) {
     let total = 0;
     const keys = await cache.keys();
     for (const key of keys) {
@@ -306,7 +397,7 @@ function main(): void {
   }
 
   /** Evict the oldest-ended other portal to make room. Returns true if one went. */
-  async function evictOldestEnded(excludePortalId: number): Promise<boolean> {
+  async function evictOldestEnded(excludePortalId) {
     const entries = await listRegistry();
     const candidates = entries
       .filter(
@@ -323,17 +414,12 @@ function main(): void {
     return true;
   }
 
-  async function putWithQuotaRetry(
-    cache: Cache,
-    key: string,
-    response: Response,
-    portalId: number
-  ): Promise<boolean> {
+  async function putWithQuotaRetry(cache, key, response, portalId) {
     try {
       await cache.put(key, response);
       return true;
     } catch (err) {
-      if ((err as Error)?.name !== "QuotaExceededError") return false;
+      if (err?.name !== "QuotaExceededError") return false;
       const evicted = await evictOldestEnded(portalId);
       if (!evicted) return false;
       try {
@@ -345,7 +431,7 @@ function main(): void {
     }
   }
 
-  async function precacheFill(precache: PortalPrecacheJson): Promise<void> {
+  async function precacheFill(precache) {
     const portalId = precache.portalId;
     const slug = precache.slug;
     const caps = precache.caps || { perFile: 5242880, perPortal: 26214400 };
@@ -418,13 +504,9 @@ function main(): void {
     }
   }
 
-  async function handleNavigation(
-    request: Request,
-    slug: string,
-    event: SwFetchEvent
-  ): Promise<Response> {
+  async function handleNavigation(request, slug, event) {
     const url = request.url;
-    let networkResponse: Response | null = null;
+    let networkResponse = null;
     try {
       networkResponse = await fetchWithTimeout(url);
     } catch {
@@ -539,7 +621,7 @@ function main(): void {
     return offline || Response.error();
   }
 
-  async function handleSharedAsset(request: Request): Promise<Response> {
+  async function handleSharedAsset(request) {
     const anyHit = await caches.match(request.url);
     if (anyHit) return anyHit;
     const res = await fetch(request);
@@ -550,17 +632,17 @@ function main(): void {
     return res;
   }
 
-  async function handleUpload(request: Request): Promise<Response> {
+  async function handleUpload(request) {
     const keys = await caches.keys();
     for (const key of keys) {
-      if (!/^mct-portal-\d+-content$/.test(key)) continue;
+      if (!/^mct-portal-\\d+-content$/.test(key)) continue;
       const cache = await caches.open(key);
       const hit = await cache.match(request.url);
       if (hit) return hit;
     }
     const res = await fetch(request);
     if (res.status !== 200) return res;
-    let target: Cache | null = null;
+    let target = null;
     try {
       const referrerSlug = request.referrer
         ? parsePortalSlug(new URL(request.referrer).pathname)
@@ -579,7 +661,7 @@ function main(): void {
     return res;
   }
 
-  sw.addEventListener("install", (event: SwExtendableEvent) => {
+  sw.addEventListener("install", (event) => {
     event.waitUntil(
       (async () => {
         const shared = await caches.open(SHARED_CACHE);
@@ -595,7 +677,7 @@ function main(): void {
     );
   });
 
-  sw.addEventListener("activate", (event: SwExtendableEvent) => {
+  sw.addEventListener("activate", (event) => {
     event.waitUntil(
       (async () => {
         await sw.clients.claim();
@@ -603,13 +685,13 @@ function main(): void {
         // a passed purgeAfter. Only ever touch mct-portal-* caches.
         const today = new Date().toISOString().slice(0, 10);
         const entries = await listRegistry();
-        const byPortalId = new Map<number, { slug: string; entry: RegistryEntry }>();
+        const byPortalId = new Map();
         for (const e of entries) {
           if (e.entry.portalId != null) byPortalId.set(e.entry.portalId, e);
         }
         const keys = await caches.keys();
         for (const key of keys) {
-          const match = /^mct-portal-(\d+)-content$/.exec(key);
+          const match = /^mct-portal-(\\d+)-content$/.exec(key);
           if (!match) continue;
           const portalId = Number(match[1]);
           const known = byPortalId.get(portalId);
@@ -624,7 +706,7 @@ function main(): void {
     );
   });
 
-  sw.addEventListener("fetch", (event: SwFetchEvent) => {
+  sw.addEventListener("fetch", (event) => {
     const { request } = event;
     if (request.method !== "GET") return;
     const url = new URL(request.url);
@@ -650,8 +732,8 @@ function main(): void {
     // Everything else: passthrough.
   });
 
-  sw.addEventListener("message", (event: SwMessageEvent) => {
-    const data = event.data as { type?: string; slug?: string } | null;
+  sw.addEventListener("message", (event) => {
+    const data = event.data;
     if (!data || typeof data.type !== "string") return;
     const slug = typeof data.slug === "string" ? data.slug : null;
 
@@ -707,42 +789,26 @@ function main(): void {
   });
 }
 
-const SW_HELPERS = [
-  stripQueryKey,
-  parsePortalSlug,
-  isPortalPageUrl,
-  withinCaps,
-  stateAction,
-  extractMeta,
-  extractAssetUrls,
-  extractPrecacheJson,
-];
-
-export const PORTAL_SW_SOURCE: string =
-  "// MyCalTravels portal offline service worker (per-portal PWA).\n" +
-  SW_HELPERS.map((fn) => fn.toString()).join("\n\n") +
-  "\n\n" +
-  main.toString() +
-  "\n\nmain();\n";
+main();
+`;
 
 /**
  * Kill switch: serve this instead of PORTAL_SW_SOURCE to retire the
  * portal worker — clears every mct-portal-* cache, unregisters, and
  * reloads open clients onto the plain network site.
  */
-export const PORTAL_SW_KILLSWITCH_SOURCE: string = [
-  "// MyCalTravels portal service worker KILL SWITCH.",
-  'self.addEventListener("install", function (event) {',
-  "  event.waitUntil(sw.skipWaiting());",
-  "});",
-  'self.addEventListener("activate", function (event) {',
-  "  event.waitUntil((async function () {",
-  "    const keys = await caches.keys();",
-  "    await Promise.all(keys.filter(function (k) { return /^mct-portal-/.test(k); }).map(function (k) { return caches.delete(k); }));",
-  "    await self.registration.unregister();",
-  "    const clients = await sw.clients.matchAll({ includeUncontrolled: true });",
-  "    for (const client of clients) { if (client.navigate) client.navigate(client.url); }",
-  "  })());",
-  "});",
-  "",
-].join("\n");
+export const PORTAL_SW_KILLSWITCH_SOURCE: string = `// MyCalTravels portal service worker KILL SWITCH.
+const sw = self;
+self.addEventListener("install", function (event) {
+  event.waitUntil(sw.skipWaiting());
+});
+self.addEventListener("activate", function (event) {
+  event.waitUntil((async function () {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(function (k) { return /^mct-portal-/.test(k); }).map(function (k) { return caches.delete(k); }));
+    await self.registration.unregister();
+    const clients = await sw.clients.matchAll({ includeUncontrolled: true });
+    for (const client of clients) { if (client.navigate) client.navigate(client.url); }
+  })());
+});
+`;
