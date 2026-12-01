@@ -15,6 +15,7 @@ import {
   applyPhonePatch,
   assertPreserved,
   assertTemplatePreserved,
+  validateBlockMove,
   type TipTapDoc,
 } from "@/lib/posts/mobile-content";
 import { serializeBodyContent } from "@/lib/editor/body-content";
@@ -368,6 +369,167 @@ describe("Slice 1 add (applyPhonePatch + assertPreserved)", () => {
           addedPlacement: applied.addedPlacement,
           movedId: applied.movedId,
         }
+      )
+    ).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------
+// Slice 2: move
+// ---------------------------------------------------------------------
+
+describe("Slice 2 move (validateBlockMove + applyPhonePatch)", () => {
+  // richBlocks: t1(title) h1(hero) qf1 b1(body) g1 b2(body) v1
+  // prefixEnd = 1 (hero). firstBody = b1 @3.
+
+  it("accepts moving a section within the region, incl. above the first body", () => {
+    const blocks = richBlocks();
+    expect(validateBlockMove(blocks, { id: "v1", afterId: "h1" })).toBeNull();
+    expect(validateBlockMove(blocks, { id: "g1", afterId: "qf1" })).toBeNull();
+    expect(validateBlockMove(blocks, { id: "b2", afterId: "g1" })).toBeNull();
+  });
+
+  it("rejects title, hero, first body, and unknown-type subjects", () => {
+    const blocks = richBlocks();
+    expect(validateBlockMove(blocks, { id: "t1", afterId: "b1" })).toMatch(/title/);
+    expect(validateBlockMove(blocks, { id: "h1", afterId: "b1" })).toMatch(/cover/);
+    expect(validateBlockMove(blocks, { id: "b1", afterId: "g1" })).toMatch(/writing/);
+    const withUnknown: BlockData[] = [
+      ...blocks,
+      { id: "u1", type: "futureWidget", data: { anything: true } } as unknown as BlockData,
+    ];
+    expect(validateBlockMove(withUnknown, { id: "u1", afterId: "v1" })).toMatch(/computer/);
+    expect(validateBlockMove(blocks, { id: "nope", afterId: "v1" })).toMatch(/isn't in this post/);
+  });
+
+  it("rejects anchors inside the prefix, self-anchors, and bodies landing above the first body", () => {
+    const blocks = richBlocks();
+    expect(validateBlockMove(blocks, { id: "v1", afterId: "t1" })).toMatch(/couldn't be moved/);
+    expect(validateBlockMove(blocks, { id: "v1", afterId: "v1" })).toMatch(/couldn't be moved/);
+    expect(validateBlockMove(blocks, { id: "b2", afterId: "qf1" })).toMatch(/couldn't be moved/);
+    // Section above the first body is fine (anchor = hero, region top).
+    expect(validateBlockMove(blocks, { id: "qf1", afterId: "h1" })).toBeNull();
+  });
+
+  it("moves a section above the first body; editable body stays pinned by id", () => {
+    const applied = applyPhonePatch(richContent(), {
+      moveBlock: { id: "v1", afterId: "h1" },
+      bodyDoc: docWithText("Still the first body"),
+    });
+    expect(applied.movedId).toBe("v1");
+    expect(applied.after.map((b) => b.id)).toEqual([
+      "t1", "h1", "v1", "qf1", "b1", "g1", "b2",
+    ]);
+    // The doc landed in b1 (original first body), not b2.
+    const b1 = applied.after.find((b) => b.id === "b1")!;
+    const b2 = applied.after.find((b) => b.id === "b2")!;
+    expect(JSON.stringify(b1.data)).toContain("Still the first body");
+    expect(JSON.stringify(b2.data)).toContain("Second body");
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        applied.after,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        { movedId: applied.movedId }
+      )
+    ).not.toThrow();
+  });
+
+  it("hopping over an unknown block preserves its raw JSON", () => {
+    const blocks: BlockData[] = [
+      ...richBlocks(),
+      { id: "u1", type: "futureWidget", data: { anything: true, nested: [1, 2] } } as unknown as BlockData,
+      { id: "c1", type: "callout", data: { variant: "tip", text: "hi" } },
+    ];
+    const content = JSON.stringify({ blocks, templateId: "review" });
+    const applied = applyPhonePatch(content, {
+      moveBlock: { id: "c1", afterId: "v1" },
+    });
+    expect(applied.after.map((b) => b.id)).toEqual([
+      "t1", "h1", "qf1", "b1", "g1", "b2", "v1", "c1", "u1",
+    ]);
+    const u1 = applied.after.find((b) => b.id === "u1")!;
+    expect(JSON.stringify(u1)).toBe(JSON.stringify(blocks[7]));
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        applied.after,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        { movedId: applied.movedId }
+      )
+    ).not.toThrow();
+  });
+
+  it("assertPreserved rejects an unmoved-survivor swap during a move", () => {
+    const applied = applyPhonePatch(richContent(), {
+      moveBlock: { id: "v1", afterId: "h1" },
+    });
+    // Tamper: also swap g1 and b2 (unmoved survivors).
+    const tampered = [...applied.after];
+    const gi = tampered.findIndex((b) => b.id === "g1");
+    const bi = tampered.findIndex((b) => b.id === "b2");
+    [tampered[gi], tampered[bi]] = [tampered[bi], tampered[gi]];
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        tampered,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        { movedId: applied.movedId }
+      )
+    ).toThrow(/changed order|body blocks/);
+  });
+
+  it("assertPreserved rejects a move that disturbs the title+hero prefix", () => {
+    const before = richBlocks();
+    const tampered = [...before];
+    const [hero] = tampered.splice(1, 1);
+    tampered.splice(3, 0, hero); // hero below qf1+b1
+    expect(() =>
+      assertPreserved(before, tampered, [], null, [], [], { movedId: "qf1" })
+    ).toThrow(/prefix|changed order/);
+  });
+
+  it("assertPreserved rejects bodies changing relative order", () => {
+    // Adjacent bodies: swapping them leaves order-minus-moved
+    // identical, so the bodies check is what must fire.
+    const before: BlockData[] = [
+      { id: "t1", type: "title", data: { text: "T", level: 1 } },
+      bodyBlock("b1", "one"),
+      bodyBlock("b2", "two"),
+      { id: "v1", type: "verdict", data: { text: "Great", rating: 5 } },
+    ];
+    const tampered = [...before];
+    [tampered[1], tampered[2]] = [tampered[2], tampered[1]];
+    expect(() =>
+      assertPreserved(before, tampered, [], null, [], [], { movedId: "b2" })
+    ).toThrow(/body blocks/);
+  });
+
+  it("a no-op move (already after anchor) is accepted and changes nothing", () => {
+    const applied = applyPhonePatch(richContent(), {
+      moveBlock: { id: "g1", afterId: "b1" },
+    });
+    expect(applied.after.map((b) => b.id)).toEqual(
+      richBlocks().map((b) => b.id)
+    );
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        applied.after,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        { movedId: applied.movedId }
       )
     ).not.toThrow();
   });

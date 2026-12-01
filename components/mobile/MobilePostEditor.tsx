@@ -43,6 +43,7 @@ import {
   Camera,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Heading2,
   Image as ImageIcon,
   Link2,
@@ -116,6 +117,62 @@ function fmtDate(iso: string | null): string {
   });
 }
 
+// ------------------------------------------------------------------
+// Reorder helpers (add-section plan, Slice 2). Pure functions of
+// the local blocks array; the server re-validates every move
+// (validateBlockMove) — these only decide what the chevrons offer.
+// Movable region = after the title+hero prefix. The first body is
+// never a subject and no body may land above it. Unknown types
+// are never subjects. A chevron disables when its anchor block
+// has no real id (synthetic-id blocks can't be addressed).
+// ------------------------------------------------------------------
+
+function computeMove(
+  list: BlockData[],
+  id: string,
+  direction: "up" | "down"
+): { afterId: string; inverseAfterId: string | null } | null {
+  const idx = list.findIndex((b) => b.id === id);
+  if (idx < 0) return null;
+  const titleIndex = list.findIndex((b) => b.type === "title");
+  const heroIndex = list.findIndex((b) => b.type === "hero");
+  const prefixEnd = Math.max(titleIndex, heroIndex);
+  const firstBodyIndex = list.findIndex((b) => b.type === "body");
+  const subject = list[idx];
+  if (idx <= prefixEnd || idx === firstBodyIndex) return null;
+  if (subject.type !== "body" && !isEditablePhoneBlockType(subject.type)) {
+    return null;
+  }
+  const idOf = (b: BlockData | undefined): string | null =>
+    b && typeof b.id === "string" && b.id ? b.id : null;
+  const inverseAfterId = idx > 0 ? idOf(list[idx - 1]) : null;
+  if (direction === "up") {
+    if (idx - 1 <= prefixEnd) return null; // already at region top
+    const afterId = idOf(list[idx - 2]);
+    if (!afterId) return null;
+    if (subject.type === "body" && idx - 2 < firstBodyIndex) return null;
+    return { afterId, inverseAfterId };
+  }
+  const afterId = idOf(list[idx + 1]);
+  if (!afterId) return null;
+  return { afterId, inverseAfterId };
+}
+
+function applyLocalMove(
+  list: BlockData[],
+  id: string,
+  afterId: string
+): BlockData[] {
+  const from = list.findIndex((b) => b.id === id);
+  if (from < 0) return list;
+  const next = [...list];
+  const [subject] = next.splice(from, 1);
+  const at = next.findIndex((b) => b.id === afterId);
+  if (at < 0) return list;
+  next.splice(at + 1, 0, subject);
+  return next;
+}
+
 export default function MobilePostEditor({
   initial,
   readOnlyContent,
@@ -181,6 +238,17 @@ export default function MobilePostEditor({
   const [sheetBlockId, setSheetBlockId] = useState<string | null>(null);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
+  // Reorder queue (Slice 2): chevron taps apply optimistically and
+  // serialize; the snapshot is the pre-burst order for rollback.
+  const moveQueueRef = useRef<{ id: string; afterId: string }[]>([]);
+  const moveInFlightRef = useRef(false);
+  const moveSnapshotRef = useRef<BlockData[] | null>(null);
+  const [moveToast, setMoveToast] = useState<{
+    label: string;
+    id: string;
+    afterId: string;
+  } | null>(null);
+  const moveToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [removedThisSession, setRemovedThisSession] = useState<
     { block: BlockData; index: number; label: string }[]
   >([]);
@@ -1121,6 +1189,9 @@ export default function MobilePostEditor({
       const data = await res.json().catch(() => null);
       if (res.ok && data?.revision) {
         revisionRef.current = data.revision;
+        // A new structural op replaces the move-undo slot.
+        setMoveToast(null);
+        if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
         if (Array.isArray(data.lockedSections)) {
           setLockedSections(data.lockedSections);
         }
@@ -1258,6 +1329,9 @@ export default function MobilePostEditor({
       const data = await res.json().catch(() => null);
       if (res.ok && data?.revision) {
         revisionRef.current = data.revision;
+        // A new structural op replaces the move-undo slot.
+        setMoveToast(null);
+        if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
         if (Array.isArray(data.lockedSections)) {
           setLockedSections(data.lockedSections);
         }
@@ -1291,6 +1365,147 @@ export default function MobilePostEditor({
     } finally {
       setAddingType(null);
     }
+  }
+
+  // ------------------------------------------------------------------
+  // Reorder (add-section plan, Slice 2)
+  //
+  // Chevron taps apply optimistically to the local blocks and
+  // serialize through one queue. Each request adopts the returned
+  // revision, so the phone never 409s itself. On 409 the queue
+  // drops, the section list reloads from the server, and the
+  // conflict banner shows — move recovery refreshes the list +
+  // revision ONLY and never touches the TipTap draft.
+  // ------------------------------------------------------------------
+
+  async function waitForSaveIdle(): Promise<void> {
+    for (let i = 0; i < 30 && inFlightRef.current; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  function rollbackMoves() {
+    if (moveSnapshotRef.current) {
+      setBlocks(moveSnapshotRef.current);
+      moveSnapshotRef.current = null;
+    }
+    setMoveToast(null);
+    if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
+  }
+
+  async function reloadBlocksFromServer() {
+    try {
+      const res = await fetch(`/api/m/posts/${postId}`);
+      const data = (await res.json().catch(() => null)) as MobilePostDetail | null;
+      if (res.ok && data) {
+        adoptServerBlocks(data.post.content);
+        if (Array.isArray(data.lockedSections)) {
+          setLockedSections(data.lockedSections);
+        }
+      } else {
+        rollbackMoves();
+      }
+    } catch {
+      rollbackMoves();
+    }
+    moveSnapshotRef.current = null;
+    setMoveToast(null);
+    if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
+  }
+
+  async function processMoveQueue() {
+    if (moveInFlightRef.current) return;
+    moveInFlightRef.current = true;
+    try {
+      await waitForSaveIdle();
+      await doSave();
+      if (conflictRef.current) {
+        moveQueueRef.current = [];
+        rollbackMoves();
+        return;
+      }
+      while (moveQueueRef.current.length > 0) {
+        const move = moveQueueRef.current[0];
+        const res = await fetch(`/api/m/posts/${postId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            expectedRevision: revisionRef.current,
+            moveBlock: move,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.revision) {
+          revisionRef.current = data.revision;
+          if (Array.isArray(data.lockedSections)) {
+            setLockedSections(data.lockedSections);
+          }
+          moveQueueRef.current.shift();
+          continue;
+        }
+        moveQueueRef.current = [];
+        if (res.status === 409 && data?.error?.code === "stale_edit") {
+          conflictRef.current = true;
+          setConflict({
+            currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+          });
+          setSaveState("review");
+          await reloadBlocksFromServer();
+        } else {
+          rollbackMoves();
+          setError(data?.error?.message ?? "Couldn't move that section. Try again.");
+        }
+        return;
+      }
+      moveSnapshotRef.current = null;
+    } catch {
+      moveQueueRef.current = [];
+      rollbackMoves();
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      moveInFlightRef.current = false;
+    }
+  }
+
+  function enqueueMove(id: string, direction: "up" | "down", label: string) {
+    if (conflictRef.current || busyAction) return;
+    const list = blocksRef.current;
+    if (!list) return;
+    const move = computeMove(list, id, direction);
+    if (!move) return;
+    if (moveQueueRef.current.length === 0 && !moveInFlightRef.current) {
+      moveSnapshotRef.current = list;
+    }
+    setBlocks(applyLocalMove(list, id, move.afterId));
+    // Single undo slot: the inverse of the latest move.
+    if (move.inverseAfterId) {
+      if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
+      setMoveToast({ label, id, afterId: move.inverseAfterId });
+      moveToastTimer.current = setTimeout(() => setMoveToast(null), 6000);
+    } else {
+      setMoveToast(null);
+      if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
+    }
+    moveQueueRef.current.push({ id, afterId: move.afterId });
+    void processMoveQueue();
+  }
+
+  function undoMove() {
+    if (!moveToast) return;
+    const { id, afterId } = moveToast;
+    setMoveToast(null);
+    if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
+    const list = blocksRef.current;
+    if (!list || conflictRef.current) return;
+    if (moveQueueRef.current.length === 0 && !moveInFlightRef.current) {
+      moveSnapshotRef.current = list;
+    }
+    setBlocks(applyLocalMove(list, id, afterId));
+    moveQueueRef.current.push({ id, afterId });
+    void processMoveQueue();
   }
 
   // Sheet Done: commit locally, mark the block dirty, and let the
@@ -1615,13 +1830,24 @@ export default function MobilePostEditor({
               </button>
               {lockedOpen && (
                 <ul className="px-3 pb-2.5 space-y-1">
-                  {sections.map((s) => (
+                  {sections.map((s) => {
+                    const canUp =
+                      blocks !== null && s.block && s.id
+                        ? computeMove(blocks, s.id, "up") !== null
+                        : false;
+                    const canDown =
+                      blocks !== null && s.block && s.id
+                        ? computeMove(blocks, s.id, "down") !== null
+                        : false;
+                    const showChevrons = canUp || canDown;
+                    return (
                     <li key={s.id || s.label}>
                       {s.block && s.removable ? (
+                        <div className="flex items-center">
                         <button
                           type="button"
                           onClick={() => setSheetBlockId(s.id)}
-                          className="w-full text-left font-sans text-sm text-ui-muted flex items-center gap-2.5 py-2 min-h-[44px] rounded-ui-sm transition duration-100 active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                          className="flex-1 min-w-0 text-left font-sans text-sm text-ui-muted flex items-center gap-2.5 py-2 min-h-[44px] rounded-ui-sm transition duration-100 active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                         >
                           <Icon
                             icon={BLOCK_ICONS[s.type] ?? AlignLeft}
@@ -1643,12 +1869,37 @@ export default function MobilePostEditor({
                               </span>
                             )}
                           </span>
-                          <Icon
-                            icon={ChevronRight}
-                            size={16}
-                            className="text-ui-subtle shrink-0"
-                          />
+                          {!showChevrons && (
+                            <Icon
+                              icon={ChevronRight}
+                              size={16}
+                              className="text-ui-subtle shrink-0"
+                            />
+                          )}
                         </button>
+                        {showChevrons && (
+                          <span className="flex items-center shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Move ${s.label} up`}
+                              disabled={!canUp}
+                              onClick={() => enqueueMove(s.id, "up", s.label)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-ui-sm text-ui-subtle disabled:opacity-30 transition duration-100 active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                            >
+                              <Icon icon={ChevronUp} size={18} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Move ${s.label} down`}
+                              disabled={!canDown}
+                              onClick={() => enqueueMove(s.id, "down", s.label)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-ui-sm text-ui-subtle disabled:opacity-30 transition duration-100 active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                            >
+                              <Icon icon={ChevronDown} size={18} />
+                            </button>
+                          </span>
+                        )}
+                        </div>
                       ) : (
                         <div className="text-sm text-ui-muted flex items-center justify-between gap-2 py-2 min-h-[44px]">
                           <span>
@@ -1663,7 +1914,8 @@ export default function MobilePostEditor({
                         </div>
                       )}
                     </li>
-                  ))}
+                    );
+                  })}
                   {removedThisSession.map((entry) => (
                     <li
                       key={`putback-${entry.block.id}`}
@@ -2106,6 +2358,20 @@ export default function MobilePostEditor({
           <button
             type="button"
             onClick={() => void undoRemoveSection()}
+            className="font-semibold text-amber-300"
+          >
+            Undo
+          </button>
+        </div>
+      </div>
+    )}
+    {moveToast && (
+      <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
+        <div className="flex items-center gap-3 rounded-full bg-ui-text text-white text-sm px-4 py-2.5 shadow-raise">
+          <span>{moveToast.label} moved</span>
+          <button
+            type="button"
+            onClick={undoMove}
             className="font-semibold text-amber-300"
           >
             Undo

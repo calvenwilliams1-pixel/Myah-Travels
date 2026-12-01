@@ -841,3 +841,165 @@ describe("patchPostComposite addBlocks", () => {
     expect((okRes.payload as { revision: number }).revision).toBe(rev + 1);
   });
 });
+
+// ---------------------------------------------------------------------
+// Reorder (add-section plan, Slice 2)
+// ---------------------------------------------------------------------
+
+describe("patchPostComposite moveBlock", () => {
+  async function richPost() {
+    const post = makePost();
+    const richContent = JSON.stringify({
+      blocks: [
+        { id: "t", type: "title", data: { text: "T", level: 1 } },
+        { id: "h", type: "hero", data: { imageUrl: "", alt: "" } },
+        { id: "qf", type: "quickFacts", data: { facts: [{ label: "A", value: "B" }] } },
+        {
+          id: "b1",
+          type: "body",
+          data: { tiptapJson: JSON.stringify({ version: 1, content: docWithText("body") }) },
+        },
+        { id: "g", type: "gallery", data: { images: [{ url: "/x.jpg", caption: "" }] } },
+        { id: "v", type: "verdict", data: { text: "Great", rating: 4 } },
+      ],
+      templateId: "story",
+    });
+    await db.update(posts).set({ content: richContent }).where(eq(posts.id, post.id));
+    return post;
+  }
+
+  it("moves a section and refreshes lockedSections order", async () => {
+    const post = await richPost();
+    const res = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          moveBlock: { id: "v", afterId: "h" },
+        })
+      )
+    );
+    const payload = res.payload as {
+      revision: number;
+      lockedSections: { id: string }[];
+    };
+    expect(payload.revision).toBe(2);
+    expect(payload.lockedSections.map((s) => s.id)).toEqual(["v", "qf", "g"]);
+    const detail = await getPostForMobile(post.id);
+    expect(JSON.parse(detail.post.content).blocks.map((b: { id: string }) => b.id)).toEqual([
+      "t", "h", "v", "qf", "b1", "g",
+    ]);
+  });
+
+  it("rejects title/hero/first-body subjects and prefix anchors with 400", async () => {
+    const post = await richPost();
+    for (const moveBlock of [
+      { id: "t", afterId: "b1" },
+      { id: "h", afterId: "b1" },
+      { id: "b1", afterId: "g" },
+      { id: "v", afterId: "t" },
+    ]) {
+      try {
+        tx((t) =>
+          patchPostComposite(t, post.id, parsePatchPost({ expectedRevision: 1, moveBlock }))
+        );
+        expect.unreachable(`should have thrown for ${JSON.stringify(moveBlock)}`);
+      } catch (err) {
+        expect((err as MobileApiError).status).toBe(400);
+        expect((err as MobileApiError).code).toBe("invalid_block_move");
+      }
+    }
+  });
+
+  it("move is exclusive of addBlocks and blockPatches", async () => {
+    const post = await richPost();
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: 1,
+            moveBlock: { id: "v", afterId: "h" },
+            addBlocks: [{ id: "x1", type: "callout" }],
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(422);
+      expect((err as MobileApiError).code).toBe("overlapping_block_ops");
+    }
+  });
+
+  it("stale revision 409s and writes nothing", async () => {
+    const post = await richPost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 1, doc: docWithText("v2") })
+      )
+    );
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: 1,
+            moveBlock: { id: "v", afterId: "h" },
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(409);
+    }
+    const detail = await getPostForMobile(post.id);
+    expect(JSON.parse(detail.post.content).blocks.map((b: { id: string }) => b.id)).toEqual([
+      "t", "h", "qf", "b1", "g", "v",
+    ]);
+  });
+
+  it("sequential moves with adopted revisions never 409 (no self-conflict)", async () => {
+    const post = await richPost();
+    let rev = 1;
+    for (const moveBlock of [
+      { id: "v", afterId: "h" },
+      { id: "v", afterId: "g" },
+      { id: "qf", afterId: "v" },
+    ]) {
+      const res = tx((t) =>
+        patchPostComposite(t, post.id, parsePatchPost({ expectedRevision: rev, moveBlock }))
+      );
+      rev = (res.payload as { revision: number }).revision;
+    }
+    const detail = await getPostForMobile(post.id);
+    expect(JSON.parse(detail.post.content).blocks.map((b: { id: string }) => b.id)).toEqual([
+      "t", "h", "b1", "g", "v", "qf",
+    ]);
+  });
+
+  it("moving on a published post snapshots the previous version", async () => {
+    const post = await richPost();
+    const pub = tx((t) =>
+      publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 1 }))
+    );
+    const rev = (pub.payload as { revision: number }).revision;
+    const before = await db.select().from(postVersions).where(eq(postVersions.postId, post.id));
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: rev,
+          moveBlock: { id: "v", afterId: "h" },
+        })
+      )
+    );
+    const after = await db.select().from(postVersions).where(eq(postVersions.postId, post.id));
+    expect(after.length).toBe(before.length + 1);
+  });
+});

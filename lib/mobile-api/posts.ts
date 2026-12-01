@@ -39,6 +39,7 @@ import {
   isRoundTripStable,
   parseMobilePostContent,
   sanitizeDoc,
+  validateBlockMove,
   validateBlockRemoval,
   type AppliedPhonePatch,
   type TipTapDoc,
@@ -554,6 +555,12 @@ export const patchPostSchema = z.object({
     )
     .max(10)
     .optional(),
+  moveBlock: z
+    .object({
+      id: z.string().min(1).max(64),
+      afterId: z.string().min(1).max(64),
+    })
+    .optional(),
 });
 export type PatchPostInput = z.infer<typeof patchPostSchema>;
 
@@ -642,15 +649,20 @@ export function patchPostComposite(
     (input.restoreBlocks?.length ?? 0) > 0;
   const wantsBlockPatches = (input.blockPatches?.length ?? 0) > 0;
   const wantsAdd = (input.addBlocks?.length ?? 0) > 0;
-  // Structural ops are exclusive (add-section plan): an add never
-  // rides along with removals/restores or content patches.
-  if (wantsAdd && (wantsRemoval || wantsBlockPatches)) {
+  const wantsMove = input.moveBlock !== undefined;
+  // Structural ops are exclusive (add-section plan): an add or a
+  // move never rides along with removals/restores or content
+  // patches, and never with each other.
+  if (
+    (wantsAdd || wantsMove) &&
+    (wantsRemoval || wantsBlockPatches || (wantsAdd && wantsMove))
+  ) {
     throw new MobileApiError(422, "overlapping_block_ops", GENERIC);
   }
   let removedBlocks: { block: BlockData; index: number }[] = [];
   let preparedPatches: PreparedBlockPatch[] = [];
   let preparedAdds: PreparedBlockAdd[] = [];
-  if (wantsRemoval || wantsBlockPatches || wantsAdd) {
+  if (wantsRemoval || wantsBlockPatches || wantsAdd || wantsMove) {
     if (!shape.editable || shape.reason !== "ok" || !shape.blocks || shape.bodyIndex === null) {
       throw new MobileApiError(
         422,
@@ -728,6 +740,12 @@ export function patchPostComposite(
       }
       preparedAdds = prep.adds;
     }
+    if (wantsMove) {
+      const moveError = validateBlockMove(shape.blocks, input.moveBlock!);
+      if (moveError) {
+        throw new MobileApiError(400, "invalid_block_move", moveError);
+      }
+    }
   }
 
   if (input.doc !== undefined) {
@@ -769,6 +787,7 @@ export function patchPostComposite(
         addBlocks: preparedAdds
           .filter((a) => !a.noop)
           .map((a) => ({ block: a.block, afterId: a.afterId })),
+        moveBlock: input.moveBlock,
       })
     );
     snapshotIfPublished(tx, row, newContent);
@@ -778,13 +797,14 @@ export function patchPostComposite(
       input.featuredImage !== undefined ||
       wantsRemoval ||
       wantsBlockPatches ||
-      wantsAdd) &&
+      wantsAdd ||
+      wantsMove) &&
     shape.editable &&
     shape.reason === "ok"
   ) {
-    // Title/cover-only change (or a block removal/patch/add) on a
-    // block post: sync those blocks without touching the body
-    // (dirty-only body send).
+    // Title/cover-only change (or a block removal/patch/add/move)
+    // on a block post: sync those blocks without touching the
+    // body (dirty-only body send).
     patch.content = applyChecked(
       applyPhonePatch(row.content, {
         title: input.title,
@@ -798,11 +818,12 @@ export function patchPostComposite(
         addBlocks: preparedAdds
           .filter((a) => !a.noop)
           .map((a) => ({ block: a.block, afterId: a.afterId })),
+        moveBlock: input.moveBlock,
       })
     );
-    // Adds never snapshot (empty sections lose nothing); removals
-    // and content patches on published posts do.
-    if (wantsRemoval || wantsBlockPatches) {
+    // Adds never snapshot (empty sections lose nothing); removals,
+    // content patches, and moves on published posts do.
+    if (wantsRemoval || wantsBlockPatches || wantsMove) {
       snapshotIfPublished(tx, row, patch.content);
     }
   }
@@ -816,7 +837,7 @@ export function patchPostComposite(
       slug: updated.slug,
       status: updated.status,
       ...(input.resolveConflict ? { conflictResolved: true } : {}),
-      ...(wantsRemoval || wantsBlockPatches || wantsAdd
+      ...(wantsRemoval || wantsBlockPatches || wantsAdd || wantsMove
         ? {
             lockedSections: detailPayload(updated).lockedSections,
             ...(wantsRemoval ? { removedBlocks } : {}),
