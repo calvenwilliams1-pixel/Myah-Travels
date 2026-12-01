@@ -50,6 +50,7 @@ const PX_ALLOWLIST = [
   "h-[52px]", // CTA / input height
   "min-h-[52px]", // CTA / tab height
   "min-w-[52px]",
+  "min-h-[140px]", // dashboard tile height (UI round 2 Drop 2 spec)
   "min-h-[72px]", // two-line row
   "min-h-[300px]", // TipTap editor floor
   "h-[300px]", // TipTap editor floor
