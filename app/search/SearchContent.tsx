@@ -11,6 +11,7 @@ interface SearchResult {
   content: string;
   contentType: string;
   contentId: number;
+  slug: string | null;
   snippet: string;
 }
 
@@ -37,8 +38,10 @@ export default function SearchContent() {
   }, [query]);
 
   function getContentUrl(result: SearchResult): string {
+    if (result.contentType === "post") {
+      return result.slug ? `/blog/${result.slug}` : "/blog";
+    }
     const typeMap: Record<string, string> = {
-      post: "blog",
       guide: "guides",
       review: "reviews",
     };

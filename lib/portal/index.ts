@@ -656,6 +656,7 @@ export async function sendMagicLinkToMember(
   const email = magicLinkEmail(member.name, portal.name, linkUrl, expiresOnLabel, identity.primaryColor, {
     copy,
     siteName: identity.siteName,
+    heroPhoto: identity.heroPhoto,
     instagramUrl: identity.instagramUrl,
     youtubeUrl: identity.youtubeUrl,
   });

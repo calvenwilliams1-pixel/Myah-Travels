@@ -1,19 +1,25 @@
 import React from "react";
 import { validateMagicLink, getPortalById } from "@/lib/portal";
 import { getWording, substituteTokens } from "@/lib/wording";
+import { getWelcomeState, resolveWelcomePhotoSrc } from "@/lib/welcome-server";
 import { Button } from "@/components/ui/Button";
 
 export default async function PortalAccessPage({ params }: { params: { token: string } }) {
   const link = await validateMagicLink(params.token);
   const portal = link ? await getPortalById(link.portalId) : null;
   const wording = await getWording();
-  const banner = portal?.heroImage || "/images/welcome-banner.jpg";
+  // Banner: the portal's own hero image, else the site's welcome
+  // photo (Settings) — whatever Myah uploaded in the welcome editor.
+  const welcomePhoto = resolveWelcomePhotoSrc(getWelcomeState().content.photo);
+  const banner = portal?.heroImage || welcomePhoto;
 
   const shell = (children: React.ReactNode) => (
     <div className="min-h-screen flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card text-center">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={banner} alt="" className="h-44 w-full object-cover" />
+        {banner && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={banner} alt="" className="h-44 w-full object-cover" />
+        )}
         <div className="p-6 sm:p-8">{children}</div>
       </div>
     </div>

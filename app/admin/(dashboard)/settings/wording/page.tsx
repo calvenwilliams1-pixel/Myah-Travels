@@ -50,6 +50,7 @@ export default async function WordingPage() {
         primaryColor={identity.primaryColor ?? ""}
         instagramUrl={identity.instagramUrl ?? ""}
         youtubeUrl={identity.youtubeUrl ?? ""}
+        heroPhoto={identity.heroPhoto ?? ""}
         sampleExpiryLabel={formatExpiryLabel(sampleDate)}
         defaultTestEmail={defaultTestEmail}
       />

@@ -6,6 +6,7 @@ export interface SearchResult {
   content: string;
   contentType: string;
   contentId: number;
+  slug: string | null;
   snippet: string;
 }
 
@@ -31,6 +32,7 @@ export async function searchContent(
         content,
         content_type AS contentType,
         content_id AS contentId,
+        (SELECT slug FROM posts WHERE posts.id = search_index.content_id AND search_index.content_type = 'post') AS slug,
         snippet(search_index, 0, '', '', '...', 20) AS snippet
       FROM search_index
       WHERE search_index MATCH ?

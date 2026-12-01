@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { settings } from "@/drizzle/schema";
 import { inArray } from "drizzle-orm";
+import { getWelcomeState, resolveWelcomePhotoSrc } from "@/lib/welcome-server";
 import {
   WORDING_REGISTRY,
   resolveAllWording,
@@ -53,6 +54,9 @@ export async function loadEmailIdentity(): Promise<{
   instagramUrl: string | null;
   youtubeUrl: string | null;
   primaryColor: string | null;
+  /** The welcome photo (Settings), resolved to its public src — the
+   *  invite email's hero. Null when no photo is set. */
+  heroPhoto: string | null;
 }> {
   const rows = await db
     .select()
@@ -64,10 +68,12 @@ export async function loadEmailIdentity(): Promise<{
   for (const row of rows) {
     if (row.value != null) map[row.key] = row.value;
   }
+  const photo = getWelcomeState().content.photo;
   return {
     siteName: map.site_name ?? null,
     instagramUrl: map.instagram_url ?? null,
     youtubeUrl: map.youtube_url ?? null,
     primaryColor: map.primary_color ?? null,
+    heroPhoto: photo ? resolveWelcomePhotoSrc(photo) : null,
   };
 }

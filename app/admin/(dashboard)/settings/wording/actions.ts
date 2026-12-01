@@ -91,6 +91,7 @@ async function renderSampleInvite(values: Record<string, string>) {
     {
       copy,
       siteName: identity.siteName,
+      heroPhoto: identity.heroPhoto,
       instagramUrl: identity.instagramUrl,
       youtubeUrl: identity.youtubeUrl,
     }

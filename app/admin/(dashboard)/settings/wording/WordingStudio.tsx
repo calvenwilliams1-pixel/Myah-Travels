@@ -28,6 +28,8 @@ interface WordingStudioProps {
   primaryColor: string;
   instagramUrl: string;
   youtubeUrl: string;
+  /** The welcome photo (Settings) shown as the email/access hero. */
+  heroPhoto: string;
   /** The sample trip expiry, formatted the way a client's email shows it. */
   sampleExpiryLabel: string;
   /** The address the test-send field starts with (the admin address on file). */
@@ -40,6 +42,7 @@ export default function WordingStudio({
   primaryColor,
   instagramUrl,
   youtubeUrl,
+  heroPhoto,
   sampleExpiryLabel,
   defaultTestEmail,
 }: WordingStudioProps) {
@@ -237,8 +240,10 @@ export default function WordingStudio({
                 >
                   {siteName}
                 </div>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/images/welcome-banner.jpg" alt="" className="w-full block" />
+                {heroPhoto && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={heroPhoto} alt="" className="w-full block" />
+                )}
                 <div className="px-6 sm:px-10 py-8">
                   <p
                     {...seg(
@@ -353,8 +358,10 @@ export default function WordingStudio({
 
           {surface === "access" && (
             <div className="w-full max-w-[420px] bg-white rounded-2xl overflow-hidden shadow">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/welcome-banner.jpg" alt="" className="w-full block" />
+              {heroPhoto && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={heroPhoto} alt="" className="w-full block" />
+              )}
               <div className="px-6 py-7 text-center">
                 <p
                   {...seg("invite_eyebrow", "text-xs font-bold uppercase tracking-[2px] mb-2")}

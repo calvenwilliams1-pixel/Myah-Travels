@@ -86,6 +86,9 @@ interface MagicLinkShellOptions {
   siteName?: string | null;
   instagramUrl?: string | null;
   youtubeUrl?: string | null;
+  /** The welcome photo (Settings), as a site-relative src. Empty
+   *  hides the hero row instead of rendering a dead image. */
+  heroPhoto?: string | null;
   /** Already rendered (escaped, tokens filled) by magicLinkEmail. */
   footerReason: string;
 }
@@ -96,7 +99,20 @@ function magicLinkShell(
   options: MagicLinkShellOptions
 ): string {
   const name = resolveSiteName(options.siteName);
-  const heroUrl = `${SITE_URL}/images/welcome-banner.jpg`;
+  const heroPhoto = (options.heroPhoto ?? "").trim();
+  const heroUrl = heroPhoto
+    ? /^https?:\/\//i.test(heroPhoto)
+      ? heroPhoto
+      : `${SITE_URL}${heroPhoto.startsWith("/") ? heroPhoto : `/${heroPhoto}`}`
+    : null;
+  const heroRow = heroUrl
+    ? `
+          <tr>
+            <td style="padding: 0; line-height: 0;">
+              <img src="${escapeHtml(heroUrl)}" width="600" alt="Travel with ${name}" style="display: block; width: 100%; max-width: 600px; height: auto;">
+            </td>
+          </tr>`
+    : "";
   // A social link renders only when its Settings URL is non-empty;
   // an empty handle hides the link instead of pointing nowhere.
   const socialLinks: string[] = [];
@@ -135,12 +151,7 @@ function magicLinkShell(
             <td style="background-color: ${brand}; padding: 18px 40px; text-align: center;">
               <span style="color: #ffffff; font-family: Georgia, 'Times New Roman', serif; font-size: 22px; letter-spacing: 0.5px;">${name}</span>
             </td>
-          </tr>
-          <tr>
-            <td style="padding: 0; line-height: 0;">
-              <img src="${heroUrl}" width="600" alt="Travel with ${name}" style="display: block; width: 100%; max-width: 600px; height: auto;">
-            </td>
-          </tr>
+          </tr>${heroRow}
           ${content}
           <tr>
             <td style="padding: 22px 40px 30px; text-align: center; border-top: 1px solid #eeeeee;">${socialParagraph}
@@ -171,6 +182,8 @@ export interface MagicLinkEmailOptions {
   /** Settings social URLs; an empty one hides its footer link. */
   instagramUrl?: string | null;
   youtubeUrl?: string | null;
+  /** The welcome photo (Settings), site-relative; empty hides the hero. */
+  heroPhoto?: string | null;
 }
 
 export function magicLinkEmail(
@@ -255,6 +268,7 @@ export function magicLinkEmail(
     subject,
     html: magicLinkShell(content, brand, {
       siteName: options?.siteName,
+      heroPhoto: options?.heroPhoto,
       instagramUrl:
         options?.instagramUrl === undefined ? DEFAULT_INSTAGRAM_URL : options.instagramUrl,
       youtubeUrl:

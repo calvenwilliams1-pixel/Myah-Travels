@@ -2,6 +2,36 @@ import { describe, it, expect } from "vitest";
 import { magicLinkEmail } from "./templates";
 import { resolveInviteCopy } from "@/lib/wording/registry";
 
+describe("magicLinkEmail hero photo (bug hunt B-1)", () => {
+  it("uses the welcome photo when one is passed", () => {
+    const { html } = magicLinkEmail(
+      "Sam",
+      "Trip",
+      "https://example.com/portal/access/abc",
+      "December 5, 2026",
+      null,
+      { heroPhoto: "/api/uploads/itinerary-photos/hero-2400.webp" }
+    );
+    expect(html).toContain("/api/uploads/itinerary-photos/hero-2400.webp");
+    expect(html).not.toContain("welcome-banner.jpg");
+  });
+
+  it("omits the hero row when no photo is set", () => {
+    for (const empty of [undefined, null, ""]) {
+      const { html } = magicLinkEmail(
+        "Sam",
+        "Trip",
+        "https://example.com/portal/access/abc",
+        "December 5, 2026",
+        null,
+        { heroPhoto: empty }
+      );
+      expect(html).not.toContain("welcome-banner.jpg");
+      expect(html).not.toContain("<img");
+    }
+  });
+});
+
 describe("magicLinkEmail expiry line", () => {
   it("names the expiry date when one is given", () => {
     const { html } = magicLinkEmail(
