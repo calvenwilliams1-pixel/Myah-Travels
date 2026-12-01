@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { Palette, Type, Type as TypeIcon } from "lucide-react";
+import { Link2, Palette, Type, Type as TypeIcon } from "lucide-react";
 import { IconBadge } from "@/components/ui/IconBadge";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
@@ -18,10 +18,13 @@ export default function MobileSettingsPage() {
   const identity = getSettingsGroupForMobile("identity");
   const colours = getSettingsGroupForMobile("colours");
   const fonts = getSettingsGroupForMobile("fonts");
+  const links = getSettingsGroupForMobile("links");
 
   const siteName = String(identity.values.site_name ?? "");
   const palette = String(colours.values.palette ?? "custom");
   const pairingName = resolveFontPairing(String(fonts.values.pairing ?? "a")).name;
+  const hasLinks =
+    String(links.values.instagram ?? "") !== "" || String(links.values.youtube ?? "") !== "";
 
   return (
     <div>
@@ -55,6 +58,13 @@ export default function MobileSettingsPage() {
           title="Fonts"
           subtitle={pairingName}
           leading={<IconBadge icon={TypeIcon} tone="brand" />}
+          chevron
+        />
+        <ListRow
+          href="/m/settings/links"
+          title="Links and footer"
+          subtitle={hasLinks ? "Instagram, YouTube" : "Not set yet"}
+          leading={<IconBadge icon={Link2} tone="brand" />}
           chevron
         />
       </ListGroup>
