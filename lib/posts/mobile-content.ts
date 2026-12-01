@@ -32,6 +32,7 @@ import {
   serializeBodyContent,
 } from "@/lib/editor/body-content";
 import type { BlockData } from "@/types/blocks";
+import { isEditablePhoneBlockType } from "@/lib/blocks/limits";
 
 export type TipTapDoc = {
   type: "doc";
@@ -425,6 +426,18 @@ export interface PhonePatch {
    * client payloads.
    */
   blockPatches?: { id: string; data: Record<string, unknown> }[];
+  /**
+   * Brand-new sections to insert (add-section plan, 2026-12-01):
+   * blocks ALREADY generated + validated by lib/blocks/schemas
+   * (prepareBlockAdds — server defaults, client ids). afterId
+   * null = end of post.
+   */
+  addBlocks?: { block: BlockData; afterId: string | null }[];
+  /**
+   * Move one section to after another (reorder, 2026-12-01).
+   * Validated by validateBlockMove before apply.
+   */
+  moveBlock?: { id: string; afterId: string };
 }
 
 export interface AppliedPhonePatch {
@@ -437,6 +450,14 @@ export interface AppliedPhonePatch {
   restoredIds: string[];
   /** Ids whose data was replaced via blockPatches. */
   patchedIds: string[];
+  /** Ids of brand-new blocks inserted via addBlocks. */
+  addedIds: string[];
+  /** The exact added blocks (assertPreserved default check). */
+  expectedAdded: BlockData[];
+  /** Placement expectations for added blocks. */
+  addedPlacement: { id: string; afterId: string | null }[];
+  /** The single moved block id, if any. */
+  movedId: string | null;
 }
 
 /**
@@ -460,6 +481,10 @@ export function applyPhonePatch(
       removedIds: [],
       restoredIds: [],
       patchedIds: [],
+      addedIds: [],
+      expectedAdded: [],
+      addedPlacement: [],
+      movedId: null,
     };
   }
   if (!shape.editable || !shape.blocks || shape.bodyIndex === null) {
@@ -491,6 +516,55 @@ export function applyPhonePatch(
     working = [...working.slice(0, at), block, ...working.slice(at)];
     restoredIds.push(block.id as string);
   }
+
+  // New sections (add-section plan): insert each after its anchor
+  // (null = end). Chained adds sharing an anchor keep request
+  // order — each lands after the previously inserted one.
+  const addedIds: string[] = [];
+  const expectedAdded: BlockData[] = [];
+  const addedPlacement: { id: string; afterId: string | null }[] = [];
+  const lastInsertedByAnchor = new Map<string, string>();
+  for (const add of patch.addBlocks ?? []) {
+    const anchorId = add.afterId
+      ? (lastInsertedByAnchor.get(add.afterId) ?? add.afterId)
+      : null;
+    if (anchorId === null) {
+      working = [...working, add.block];
+    } else {
+      const at = working.findIndex((b) => b.id === anchorId);
+      if (at < 0) {
+        throw new Error(`invalid block add: anchor ${anchorId} not found`);
+      }
+      working = [
+        ...working.slice(0, at + 1),
+        add.block,
+        ...working.slice(at + 1),
+      ];
+    }
+    if (add.afterId) {
+      lastInsertedByAnchor.set(add.afterId, add.block.id as string);
+    }
+    addedIds.push(add.block.id as string);
+    expectedAdded.push(add.block);
+    addedPlacement.push({ id: add.block.id as string, afterId: add.afterId });
+  }
+
+  // Reorder (add-section plan, Slice 2): move one section to
+  // after its anchor. Validated before apply (validateBlockMove);
+  // re-checked here so a caller bug is a loud throw, not a write.
+  let movedId: string | null = null;
+  if (patch.moveBlock) {
+    const moveError = validateBlockMove(working, patch.moveBlock);
+    if (moveError) {
+      throw new Error(`invalid block move: ${moveError}`);
+    }
+    const from = working.findIndex((b) => b.id === patch.moveBlock!.id);
+    const [subject] = working.splice(from, 1);
+    const at = working.findIndex((b) => b.id === patch.moveBlock!.afterId);
+    working.splice(at + 1, 0, subject);
+    movedId = patch.moveBlock.id;
+  }
+
   const bodyIndex = working.findIndex((b) => b.type === "body");
   if (bodyIndex < 0) {
     throw new Error("invalid block removal: no body block would remain");
@@ -545,6 +619,10 @@ export function applyPhonePatch(
     removedIds: removeIds,
     restoredIds,
     patchedIds,
+    addedIds,
+    expectedAdded,
+    addedPlacement,
+    movedId,
   };
 }
 
@@ -599,6 +677,46 @@ export function validateBlockRemoval(
       return "That section couldn't be restored.";
     }
     survivingIds.add(block.id);
+  }
+  return null;
+}
+
+/**
+ * Validate a phone block move (reorder, add-section plan Slice 2)
+ * against the stored blocks. Returns an error message, or null
+ * when valid.
+ *
+ * Anchoring (Naat's call): the movable region starts after the
+ * title+hero prefix — sections may sit above the first body, but
+ * nothing enters the prefix. The first (editable) body can never
+ * be moved and no other body may land above it, so the phone's
+ * editable body never changes identity. Unknown types are never
+ * move subjects (other blocks may hop over them).
+ */
+export function validateBlockMove(
+  blocks: BlockData[],
+  move: { id: string; afterId: string }
+): string | null {
+  const idx = blocks.findIndex((b) => b.id === move.id);
+  if (idx < 0) return "That section isn't in this post anymore.";
+  const block = blocks[idx];
+  if (block.type === "title") return "The title can't be moved.";
+  if (block.type === "hero") return "Use the cover photo control for the cover.";
+  const firstBodyIndex = blocks.findIndex((b) => b.type === "body");
+  if (idx === firstBodyIndex) return "Your writing section can't be moved.";
+  if (block.type !== "body" && !isEditablePhoneBlockType(block.type)) {
+    return "That section can only be moved on the computer.";
+  }
+  const prefixEnd = titleHeroPrefixEnd(blocks);
+  if (idx <= prefixEnd) {
+    return "That section can only be moved on the computer.";
+  }
+  if (move.afterId === move.id) return "That section couldn't be moved there.";
+  const anchorIdx = blocks.findIndex((b) => b.id === move.afterId);
+  if (anchorIdx < 0) return "That section couldn't be moved there.";
+  if (anchorIdx < prefixEnd) return "That section couldn't be moved there.";
+  if (block.type === "body" && anchorIdx < firstBodyIndex) {
+    return "That section couldn't be moved there.";
   }
   return null;
 }
@@ -850,13 +968,28 @@ export function assertPreserved(
     if (idx < 0) {
       throw new Error("preservation: added block missing for placement");
     }
+    // Between the anchor and the added block (or after an
+    // end-inserted block) only other added blocks — and a hero
+    // inserted by the same patch — may sit. Survivors may not.
+    const isTransient = (b: BlockData, i: number) =>
+      i === insertedIndex ||
+      (typeof b.id === "string" && added.has(b.id));
     if (place.afterId === null) {
-      if (idx !== after.length - 1) {
+      const followers = after
+        .slice(idx + 1)
+        .filter((b, j) => !isTransient(b, idx + 1 + j));
+      if (followers.length > 0) {
         throw new Error("preservation: added block is not last");
       }
     } else {
       const anchorIdx = after.findIndex((b) => b.id === place.afterId);
-      if (anchorIdx < 0 || idx !== anchorIdx + 1) {
+      if (anchorIdx < 0 || idx <= anchorIdx) {
+        throw new Error("preservation: added block misplaced");
+      }
+      const between = after
+        .slice(anchorIdx + 1, idx)
+        .filter((b, j) => !isTransient(b, anchorIdx + 1 + j));
+      if (between.length > 0) {
         throw new Error("preservation: added block misplaced");
       }
     }

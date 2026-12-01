@@ -28,9 +28,12 @@
 import { z } from "zod";
 import type { BlockData } from "@/types/blocks";
 import { hashBlockData } from "./block-hash";
+import { getBlockDefinition, isBlockDataEmpty } from "./registry";
 import {
   BLOCK_LIMITS,
   CALLOUT_VARIANTS,
+  MAX_PHONE_POST_BLOCKS,
+  PHONE_SINGLETON_BLOCK_TYPES,
   isEditablePhoneBlockType,
   type EditablePhoneBlockType,
 } from "./limits";
@@ -489,4 +492,134 @@ export function validateRestoredBlock(block: unknown): string | null {
     default:
       return null;
   }
+}
+
+// ---------------------------------------------------------------------
+// addBlocks preparation (add-section plan, 2026-12-01)
+//
+// The phone sends {id, type, afterId?} — never content. The
+// server generates the block from the registry default (empty by
+// construction, asserted), keeping the client's id so a retried
+// add is a safe no-op. Caps gate ADD only (grandfathering):
+// singleton types ≤1, total ≤ MAX_PHONE_POST_BLOCKS.
+// ---------------------------------------------------------------------
+
+export interface BlockAddInput {
+  id: string;
+  type: string;
+  afterId?: string;
+}
+
+export interface PreparedBlockAdd {
+  /** The block to insert (or the existing block, for a no-op). */
+  block: BlockData;
+  /** Anchor the block lands after; null = end of post. */
+  afterId: string | null;
+  /** Hash of the block's data (returned so the sheet can open). */
+  hash: string;
+  /** True when the id already existed with the same type (retry). */
+  noop: boolean;
+}
+
+export type PrepareAddResult =
+  | { ok: true; adds: PreparedBlockAdd[] }
+  | { ok: false; status: number; code: string; message: string };
+
+function addError(message: string): PrepareAddResult {
+  return { ok: false, status: 400, code: "invalid_block_add", message };
+}
+
+export function prepareBlockAdds(
+  blocks: BlockData[],
+  adds: BlockAddInput[]
+): PrepareAddResult {
+  const titleIndex = blocks.findIndex((b) => b.type === "title");
+  const heroIndex = blocks.findIndex((b) => b.type === "hero");
+  const prefixEnd = Math.max(titleIndex, heroIndex);
+
+  const byId = new Map<string, BlockData>();
+  for (const b of blocks) {
+    if (typeof b.id === "string" && b.id) byId.set(b.id, b);
+  }
+  const typeCounts = new Map<string, number>();
+  for (const b of blocks) {
+    typeCounts.set(b.type, (typeCounts.get(b.type) ?? 0) + 1);
+  }
+
+  const prepared: PreparedBlockAdd[] = [];
+  const preparedById = new Map<string, PreparedBlockAdd>();
+  let newCount = 0;
+
+  for (const add of adds) {
+    // Idempotent retry: same id + same type = success no-op;
+    // same id + different type = 422 (consensus call).
+    const existing = byId.get(add.id) ?? preparedById.get(add.id)?.block;
+    if (existing) {
+      if (existing.type !== add.type) {
+        return {
+          ok: false,
+          status: 422,
+          code: "duplicate_block_id",
+          message: GENERIC,
+        };
+      }
+      prepared.push({
+        block: existing,
+        afterId: add.afterId ?? null,
+        hash: hashBlockData(existing.data),
+        noop: true,
+      });
+      continue;
+    }
+
+    if (!isEditablePhoneBlockType(add.type)) {
+      return addError("That kind of section can't be added from the phone.");
+    }
+    const def = getBlockDefinition(add.type);
+    if (
+      (PHONE_SINGLETON_BLOCK_TYPES as readonly string[]).includes(add.type) &&
+      (typeCounts.get(add.type) ?? 0) >= 1
+    ) {
+      return addError(`This post already has a ${def.label} section.`);
+    }
+    if (blocks.length + newCount + 1 > MAX_PHONE_POST_BLOCKS) {
+      return addError("This post has as many sections as the app allows.");
+    }
+
+    let afterId: string | null = null;
+    if (add.afterId !== undefined) {
+      const anchorIdx = blocks.findIndex((b) => b.id === add.afterId);
+      const anchorIsNewAdd = preparedById.has(add.afterId);
+      if (anchorIdx < 0 && !anchorIsNewAdd) {
+        return addError("That section couldn't be added there.");
+      }
+      // New sections land in the movable region (after the
+      // title+hero prefix), never inside it.
+      if (anchorIdx >= 0 && anchorIdx < prefixEnd) {
+        return addError("That section couldn't be added there.");
+      }
+      afterId = add.afterId;
+    }
+
+    const block: BlockData = { ...def.getDefaultData(), id: add.id };
+    // A non-empty default going live on a published post is the
+    // runner-up scary failure — assert emptiness + schema here so
+    // a registry change can never slip one through.
+    if (!isBlockDataEmpty(block) || validateRestoredBlock(block) !== null) {
+      return { ok: false, status: 500, code: "server_error", message: GENERIC };
+    }
+
+    const entry: PreparedBlockAdd = {
+      block,
+      afterId,
+      hash: hashBlockData(block.data),
+      noop: false,
+    };
+    prepared.push(entry);
+    preparedById.set(add.id, entry);
+    typeCounts.set(add.type, (typeCounts.get(add.type) ?? 0) + 1);
+    newCount += 1;
+  }
+
+  return { ok: true, adds: prepared };
 }

@@ -33,7 +33,11 @@ import BlockEditSheet from "./blocks/BlockEditSheet";
 import { hashBlockData } from "@/lib/blocks/block-hash";
 import { blockPreview } from "@/lib/blocks/block-preview";
 import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
-import { isEditablePhoneBlockType } from "@/lib/blocks/limits";
+import {
+  EDITABLE_PHONE_BLOCK_TYPES,
+  isEditablePhoneBlockType,
+  PHONE_SINGLETON_BLOCK_TYPES,
+} from "@/lib/blocks/limits";
 import {
   AlignLeft,
   Camera,
@@ -175,6 +179,8 @@ export default function MobilePostEditor({
     Map<string, { data: Record<string, unknown>; baseHash: string; hash: string }>
   >(new Map());
   const [sheetBlockId, setSheetBlockId] = useState<string | null>(null);
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [addingType, setAddingType] = useState<string | null>(null);
   const [removedThisSession, setRemovedThisSession] = useState<
     { block: BlockData; index: number; label: string }[]
   >([]);
@@ -1131,7 +1137,12 @@ export default function MobilePostEditor({
             index: typeof removed.index === "number" ? removed.index : 0,
             label,
           };
-          setRemovedThisSession((prev) => [...prev, entry]);
+          // Still-empty sections never enrol in "Put back" — there
+          // is nothing to lose (add-section plan). The undo toast
+          // still shows as confirmation.
+          if (!isBlockDataEmpty(entry.block)) {
+            setRemovedThisSession((prev) => [...prev, entry]);
+          }
           if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
           setRemovedToast(entry);
           removedToastTimer.current = setTimeout(() => setRemovedToast(null), 6000);
@@ -1214,6 +1225,72 @@ export default function MobilePostEditor({
   async function undoRemoveSection() {
     if (!removedToast) return;
     await putBackSection(removedToast);
+  }
+
+  // Add a section (add-section plan, 2026-12-01). Flush pending
+  // edits first so the revision is current, then one immediate
+  // PATCH with a client-generated id (the server generates the
+  // empty block). On success the new section's sheet opens right
+  // away; backing out leaves an empty row with Remove. No undo
+  // toast — the sheet opening IS the feedback.
+  async function addSection(type: string) {
+    if (busyAction || addingType) return;
+    setAddingType(type);
+    setError(null);
+    try {
+      await doSave();
+      if (conflictRef.current) {
+        setError("This post changed somewhere else. Sort that out first, then add sections.");
+        return;
+      }
+      const id = crypto.randomUUID();
+      const res = await fetch(`/api/m/posts/${postId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          expectedRevision: revisionRef.current,
+          addBlocks: [{ id, type }],
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.revision) {
+        revisionRef.current = data.revision;
+        if (Array.isArray(data.lockedSections)) {
+          setLockedSections(data.lockedSections);
+        }
+        const added = Array.isArray(data.addedBlocks)
+          ? data.addedBlocks[0]
+          : null;
+        if (added?.block) {
+          const block = added.block as BlockData;
+          setBlocks((prev) =>
+            prev && !prev.some((b) => b.id === block.id)
+              ? [...prev, block]
+              : prev
+          );
+          if (typeof added.hash === "string") {
+            serverBlockHashesRef.current.set(block.id, added.hash);
+          }
+          setAddSheetOpen(false);
+          setSheetBlockId(block.id);
+        }
+      } else if (res.status === 409 && data?.error?.code === "stale_edit") {
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+      } else {
+        setError(data?.error?.message ?? "Couldn't add that section. Try again.");
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setAddingType(null);
+    }
   }
 
   // Sheet Done: commit locally, mark the block dirty, and let the
@@ -1521,7 +1598,7 @@ export default function MobilePostEditor({
               <div className="h-[300px] bg-canvas animate-pulse" />
             )}
           </div>
-          {lockedRowText && (
+          {blocks !== null && (
             <div className="mt-3 bg-surface border border-ui-border rounded-ui shadow-card">
               <button
                 type="button"
@@ -1529,7 +1606,7 @@ export default function MobilePostEditor({
                 aria-expanded={lockedOpen}
                 className="w-full text-left px-3 py-2.5 min-h-[44px] font-sans text-sm text-ui-muted flex items-center justify-between gap-2 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
-                <span>{lockedRowText}</span>
+                <span>{lockedRowText ?? "Add a section"}</span>
                 <Icon
                   icon={lockedOpen ? ChevronDown : ChevronRight}
                   size={16}
@@ -1603,6 +1680,17 @@ export default function MobilePostEditor({
                       </button>
                     </li>
                   ))}
+                  <li>
+                    <button
+                      type="button"
+                      disabled={busyAction || addingType !== null}
+                      onClick={() => setAddSheetOpen(true)}
+                      className="w-full text-left font-sans text-sm font-medium text-[var(--color-primary-text)] flex items-center gap-2.5 py-2 min-h-[44px] rounded-ui-sm transition duration-100 active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                    >
+                      <span className="text-base leading-none" aria-hidden="true">+</span>
+                      <span>Add a section</span>
+                    </button>
+                  </li>
                 </ul>
               )}
             </div>
@@ -1832,6 +1920,79 @@ export default function MobilePostEditor({
         listUrl="/api/m/media"
         variant="mobile"
       />
+
+      {/* Add a section picker (add-section plan) */}
+      {addSheetOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Add a section">
+          <div className="bg-surface w-full rounded-t-2xl shadow-sheet p-4 pb-8">
+            <p className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-3">Add a section</p>
+            <ul className="space-y-1 mb-3">
+              {EDITABLE_PHONE_BLOCK_TYPES.map((type) => {
+                const def = getBlockDefinition(type);
+                const capped =
+                  (PHONE_SINGLETON_BLOCK_TYPES as readonly string[]).includes(type) &&
+                  (blocks?.some((b) => b.type === type) ?? false);
+                const existing = capped
+                  ? blocks?.find((b) => b.type === type)
+                  : undefined;
+                return (
+                  <li key={type}>
+                    <button
+                      type="button"
+                      disabled={addingType !== null}
+                      onClick={() => {
+                        if (capped && existing && typeof existing.id === "string") {
+                          setAddSheetOpen(false);
+                          setSheetBlockId(existing.id);
+                        } else {
+                          void addSection(type);
+                        }
+                      }}
+                      className="w-full text-left font-sans text-sm flex items-center gap-2.5 py-2 px-1 min-h-[56px] rounded-ui-sm transition duration-100 active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                    >
+                      <Icon
+                        icon={BLOCK_ICONS[type] ?? AlignLeft}
+                        size={20}
+                        className="text-ui-subtle shrink-0"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium text-ui-text">
+                          {def?.label ?? type}
+                        </span>
+                        {capped ? (
+                          <span className="block text-xs text-ui-subtle">
+                            already in this post
+                          </span>
+                        ) : (
+                          <span className="block text-xs text-ui-subtle">
+                            {def?.description ?? ""}
+                          </span>
+                        )}
+                      </span>
+                      {capped ? (
+                        <span className="text-sm font-medium text-[var(--color-primary-text)] shrink-0">
+                          Open
+                        </span>
+                      ) : addingType === type ? (
+                        <span className="text-sm text-ui-subtle shrink-0" role="status">
+                          Adding…
+                        </span>
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setAddSheetOpen(false)}
+              className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Publish confirm */}
       {publishOpen && (

@@ -46,9 +46,12 @@ import {
 import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
 import { isEditablePhoneBlockType, BLOCK_LIMITS } from "@/lib/blocks/limits";
 import {
+  prepareBlockAdds,
   prepareBlockPatches,
   validateRestoredBlock,
+  type BlockAddInput,
   type BlockPatchInput,
+  type PreparedBlockAdd,
   type PreparedBlockPatch,
 } from "@/lib/blocks/schemas";
 import type { BlockData, Template } from "@/types/blocks";
@@ -541,6 +544,16 @@ export const patchPostSchema = z.object({
     )
     .max(12)
     .optional(),
+  addBlocks: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        type: z.string().min(1).max(32),
+        afterId: z.string().min(1).max(64).optional(),
+      })
+    )
+    .max(10)
+    .optional(),
 });
 export type PatchPostInput = z.infer<typeof patchPostSchema>;
 
@@ -590,7 +603,13 @@ export function patchPostComposite(
         applied.editedIndices,
         applied.insertedIndex,
         applied.removedIds,
-        applied.restoredIds
+        applied.restoredIds,
+        {
+          addedIds: applied.addedIds,
+          expectedAdded: applied.expectedAdded,
+          addedPlacement: applied.addedPlacement,
+          movedId: applied.movedId,
+        }
       );
       assertTemplatePreserved(row.content, applied.content);
     } catch (err) {
@@ -622,9 +641,16 @@ export function patchPostComposite(
     (input.removeBlockIds?.length ?? 0) > 0 ||
     (input.restoreBlocks?.length ?? 0) > 0;
   const wantsBlockPatches = (input.blockPatches?.length ?? 0) > 0;
+  const wantsAdd = (input.addBlocks?.length ?? 0) > 0;
+  // Structural ops are exclusive (add-section plan): an add never
+  // rides along with removals/restores or content patches.
+  if (wantsAdd && (wantsRemoval || wantsBlockPatches)) {
+    throw new MobileApiError(422, "overlapping_block_ops", GENERIC);
+  }
   let removedBlocks: { block: BlockData; index: number }[] = [];
   let preparedPatches: PreparedBlockPatch[] = [];
-  if (wantsRemoval || wantsBlockPatches) {
+  let preparedAdds: PreparedBlockAdd[] = [];
+  if (wantsRemoval || wantsBlockPatches || wantsAdd) {
     if (!shape.editable || shape.reason !== "ok" || !shape.blocks || shape.bodyIndex === null) {
       throw new MobileApiError(
         422,
@@ -690,6 +716,18 @@ export function patchPostComposite(
       }
       preparedPatches = prepared.patches;
     }
+    if (wantsAdd) {
+      // Server generates the new blocks from registry defaults;
+      // the client only ever sends {id, type, afterId?}.
+      const prep = prepareBlockAdds(
+        shape.blocks,
+        input.addBlocks as BlockAddInput[]
+      );
+      if (!prep.ok) {
+        throw new MobileApiError(prep.status, prep.code, prep.message);
+      }
+      preparedAdds = prep.adds;
+    }
   }
 
   if (input.doc !== undefined) {
@@ -728,6 +766,9 @@ export function patchPostComposite(
           | { block: BlockData; index: number }[]
           | undefined,
         blockPatches: preparedPatches.map((p) => ({ id: p.id, data: p.data })),
+        addBlocks: preparedAdds
+          .filter((a) => !a.noop)
+          .map((a) => ({ block: a.block, afterId: a.afterId })),
       })
     );
     snapshotIfPublished(tx, row, newContent);
@@ -736,11 +777,12 @@ export function patchPostComposite(
     (input.title !== undefined ||
       input.featuredImage !== undefined ||
       wantsRemoval ||
-      wantsBlockPatches) &&
+      wantsBlockPatches ||
+      wantsAdd) &&
     shape.editable &&
     shape.reason === "ok"
   ) {
-    // Title/cover-only change (or a block removal/patch) on a
+    // Title/cover-only change (or a block removal/patch/add) on a
     // block post: sync those blocks without touching the body
     // (dirty-only body send).
     patch.content = applyChecked(
@@ -753,8 +795,13 @@ export function patchPostComposite(
           | { block: BlockData; index: number }[]
           | undefined,
         blockPatches: preparedPatches.map((p) => ({ id: p.id, data: p.data })),
+        addBlocks: preparedAdds
+          .filter((a) => !a.noop)
+          .map((a) => ({ block: a.block, afterId: a.afterId })),
       })
     );
+    // Adds never snapshot (empty sections lose nothing); removals
+    // and content patches on published posts do.
     if (wantsRemoval || wantsBlockPatches) {
       snapshotIfPublished(tx, row, patch.content);
     }
@@ -769,7 +816,7 @@ export function patchPostComposite(
       slug: updated.slug,
       status: updated.status,
       ...(input.resolveConflict ? { conflictResolved: true } : {}),
-      ...(wantsRemoval || wantsBlockPatches
+      ...(wantsRemoval || wantsBlockPatches || wantsAdd
         ? {
             lockedSections: detailPayload(updated).lockedSections,
             ...(wantsRemoval ? { removedBlocks } : {}),
@@ -778,6 +825,14 @@ export function patchPostComposite(
                   blockHashes: Object.fromEntries(
                     preparedPatches.map((p) => [p.id, p.hash])
                   ),
+                }
+              : {}),
+            ...(wantsAdd
+              ? {
+                  addedBlocks: preparedAdds.map((a) => ({
+                    block: a.block,
+                    hash: a.hash,
+                  })),
                 }
               : {}),
           }

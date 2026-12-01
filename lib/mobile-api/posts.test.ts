@@ -528,3 +528,316 @@ describe("content shape helpers", () => {
     expect(parsed.kind).toBe("legacy-doc");
   });
 });
+
+// ---------------------------------------------------------------------
+// Add-section (add-section plan, Slice 1)
+// ---------------------------------------------------------------------
+
+describe("patchPostComposite addBlocks", () => {
+  const addId = () => `add-${uniq()}`;
+
+  it("adds a section at the end and returns block + hash", async () => {
+    const post = makePost();
+    const id = addId();
+    const res = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          addBlocks: [{ id, type: "callout" }],
+        })
+      )
+    );
+    const payload = res.payload as {
+      revision: number;
+      addedBlocks: { block: { id: string; type: string; data: unknown }; hash: string }[];
+      lockedSections: { id: string; type: string; empty: boolean }[];
+    };
+    expect(payload.revision).toBe(2);
+    expect(payload.addedBlocks).toHaveLength(1);
+    expect(payload.addedBlocks[0].block.id).toBe(id);
+    expect(payload.addedBlocks[0].block.type).toBe("callout");
+    expect(payload.addedBlocks[0].hash).toMatch(/^[0-9a-f]{8}$/);
+    expect(
+      payload.lockedSections.some((s) => s.id === id && s.empty)
+    ).toBe(true);
+
+    const detail = await getPostForMobile(post.id);
+    const blocks = JSON.parse(detail.post.content).blocks;
+    expect(blocks.map((b: { id: string }) => b.id)).toContain(id);
+    expect(blocks[blocks.length - 1].id).toBe(id);
+  });
+
+  it("rejects non-addable types (title/body/hero/unknown)", () => {
+    const post = makePost();
+    for (const type of ["title", "body", "hero", "mystery"]) {
+      try {
+        tx((t) =>
+          patchPostComposite(
+            t,
+            post.id,
+            parsePatchPost({
+              expectedRevision: 1,
+              addBlocks: [{ id: addId(), type }],
+            })
+          )
+        );
+        expect.unreachable(`should have thrown for ${type}`);
+      } catch (err) {
+        expect((err as MobileApiError).status).toBe(400);
+        expect((err as MobileApiError).code).toBe("invalid_block_add");
+      }
+    }
+  });
+
+  it("enforces singleton caps; grandfathered over-cap posts still add other types + remove", async () => {
+    const post = makePost();
+    // Seed one quickFacts via add.
+    const qf1 = addId();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          addBlocks: [{ id: qf1, type: "quickFacts" }],
+        })
+      )
+    );
+    // Second quickFacts via the phone → 400.
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: 2,
+            addBlocks: [{ id: addId(), type: "quickFacts" }],
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(400);
+      expect((err as MobileApiError).message).toMatch(/already has/);
+    }
+    // Desktop-style over-cap: inject a second quickFacts by SQL.
+    const detail = await getPostForMobile(post.id);
+    const parsed = JSON.parse(detail.post.content);
+    parsed.blocks.push({
+      id: "qf-desktop",
+      type: "quickFacts",
+      data: { facts: [{ label: "X", value: "Y" }] },
+    });
+    await db
+      .update(posts)
+      .set({ content: JSON.stringify(parsed) })
+      .where(eq(posts.id, post.id));
+    const rev = (await getPostForMobile(post.id)).post.revision;
+    // Add callout still works on the over-cap post…
+    const okRes = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: rev,
+          addBlocks: [{ id: addId(), type: "callout" }],
+        })
+      )
+    );
+    expect((okRes.payload as { revision: number }).revision).toBe(rev + 1);
+    // …and removal still works.
+    const rev2 = (await getPostForMobile(post.id)).post.revision;
+    const rmRes = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: rev2,
+          removeBlockIds: ["qf-desktop"],
+        })
+      )
+    );
+    expect((rmRes.payload as { revision: number }).revision).toBe(rev2 + 1);
+  });
+
+  it("duplicate id: same type is a no-op success, different type is 422", async () => {
+    const post = makePost();
+    const id = addId();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          addBlocks: [{ id, type: "quote" }],
+        })
+      )
+    );
+    const before = await getPostForMobile(post.id);
+    const countBefore = JSON.parse(before.post.content).blocks.length;
+    // Retry with a fresh key (lost response): success, no new block.
+    const retry = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: before.post.revision,
+          addBlocks: [{ id, type: "quote" }],
+        })
+      )
+    );
+    const payload = retry.payload as {
+      addedBlocks: { block: { id: string } }[];
+    };
+    expect(payload.addedBlocks[0].block.id).toBe(id);
+    const after = await getPostForMobile(post.id);
+    expect(JSON.parse(after.post.content).blocks.length).toBe(countBefore);
+    // Same id, different type → 422.
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: after.post.revision,
+            addBlocks: [{ id, type: "callout" }],
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(422);
+      expect((err as MobileApiError).code).toBe("duplicate_block_id");
+    }
+  });
+
+  it("stale revision 409s and writes nothing", async () => {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 1, doc: docWithText("v2") })
+      )
+    );
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: 1,
+            addBlocks: [{ id: addId(), type: "callout" }],
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(409);
+    }
+    const detail = await getPostForMobile(post.id);
+    expect(detail.lockedSections).toEqual([]);
+  });
+
+  it("add is exclusive of blockPatches and removals", () => {
+    const post = makePost();
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: 1,
+            addBlocks: [{ id: addId(), type: "callout" }],
+            blockPatches: [{ id: "x", baseHash: "abc", data: {} }],
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(422);
+      expect((err as MobileApiError).code).toBe("overlapping_block_ops");
+    }
+  });
+
+  it("adding to a published post takes no snapshot", async () => {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 1, doc: docWithText("Live words.") })
+      )
+    );
+    const pub = tx((t) =>
+      publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 2 }))
+    );
+    const rev = (pub.payload as { revision: number }).revision;
+    const versionsBefore = await db
+      .select()
+      .from(postVersions)
+      .where(eq(postVersions.postId, post.id));
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: rev,
+          addBlocks: [{ id: addId(), type: "verdict" }],
+        })
+      )
+    );
+    const versionsAfter = await db
+      .select()
+      .from(postVersions)
+      .where(eq(postVersions.postId, post.id));
+    expect(versionsAfter.length).toBe(versionsBefore.length);
+  });
+
+  it("rejects an afterId inside the title+hero prefix", async () => {
+    const post = makePost();
+    const detail = await getPostForMobile(post.id);
+    const blocks = JSON.parse(detail.post.content).blocks;
+    const titleId = blocks.find((b: { type: string }) => b.type === "title").id;
+    // Give the post a hero so the prefix is [title, hero].
+    const withHero = JSON.stringify({
+      blocks: [
+        blocks[0],
+        { id: "hero-x", type: "hero", data: { imageUrl: "", alt: "" } },
+        ...blocks.slice(1),
+      ],
+      templateId: "story",
+    });
+    await db.update(posts).set({ content: withHero }).where(eq(posts.id, post.id));
+    const rev = (await getPostForMobile(post.id)).post.revision;
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: rev,
+            addBlocks: [{ id: addId(), type: "callout", afterId: titleId }],
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(400);
+    }
+    // afterId = hero (last prefix block) is fine — lands at region top.
+    const okRes = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: rev,
+          addBlocks: [{ id: addId(), type: "callout", afterId: "hero-x" }],
+        })
+      )
+    );
+    expect((okRes.payload as { revision: number }).revision).toBe(rev + 1);
+  });
+});

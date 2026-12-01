@@ -52,3 +52,18 @@ export function isEditablePhoneBlockType(
 ): type is EditablePhoneBlockType {
   return (EDITABLE_PHONE_BLOCK_TYPES as readonly string[]).includes(type);
 }
+
+/**
+ * Add-section caps (add-section plan, 2026-12-01). The phone may
+ * ADD only the 7 editable types. Three are singletons (starter
+ * template maxCounts); the total mirrors MAX_LAYOUT_BLOCKS.
+ * Caps gate ADD only — over-cap posts (desktop-made) stay fully
+ * editable/removable on the phone (grandfathering).
+ */
+export const PHONE_SINGLETON_BLOCK_TYPES = [
+  "quickFacts",
+  "prosCons",
+  "verdict",
+] as const;
+
+export const MAX_PHONE_POST_BLOCKS = 60;

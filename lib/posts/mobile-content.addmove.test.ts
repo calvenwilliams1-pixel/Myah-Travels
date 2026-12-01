@@ -9,6 +9,8 @@
 // Slices 1–2 extend this file with add/move semantics.
 
 import { describe, it, expect } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   applyPhonePatch,
   assertPreserved,
@@ -16,7 +18,10 @@ import {
   type TipTapDoc,
 } from "@/lib/posts/mobile-content";
 import { serializeBodyContent } from "@/lib/editor/body-content";
-import type { BlockData } from "@/types/blocks";
+import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
+import { EDITABLE_PHONE_BLOCK_TYPES } from "@/lib/blocks/limits";
+import PostRenderer from "@/components/editor/renderers/PostRenderer";
+import type { BlockData, Template } from "@/types/blocks";
 
 function docWithText(text: string): TipTapDoc {
   return {
@@ -189,6 +194,180 @@ describe("Slice 0 guard mutations (assertPreserved restructured)", () => {
         withHero.insertedIndex,
         withHero.removedIds,
         withHero.restoredIds
+      )
+    ).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------
+// Slice 1: add
+// ---------------------------------------------------------------------
+
+const TEMPLATE: Template = {
+  id: "review",
+  name: "Review",
+  description: "",
+  sections: [],
+  themeVariant: "minimal",
+};
+
+describe("Slice 1 add (applyPhonePatch + assertPreserved)", () => {
+  function defaultBlock(type: string, id: string): BlockData {
+    const def = getBlockDefinition(type as never);
+    return { ...def.getDefaultData(), id } as BlockData;
+  }
+
+  it("every addable type's registry default is empty and renders nothing", () => {
+    const body = bodyBlock("b1", "Words.");
+    const bodyOnly = renderToStaticMarkup(
+      React.createElement(PostRenderer, { blocks: [body], template: TEMPLATE })
+    );
+    for (const type of EDITABLE_PHONE_BLOCK_TYPES) {
+      const block = defaultBlock(type, `new-${type}`);
+      expect(isBlockDataEmpty(block)).toBe(true);
+      const html = renderToStaticMarkup(
+        React.createElement(PostRenderer, {
+          blocks: [body, block],
+          template: TEMPLATE,
+        })
+      );
+      expect(html).toBe(bodyOnly);
+    }
+  });
+
+  it("inserts at the end when afterId is null", () => {
+    const block = defaultBlock("callout", "c-new");
+    const applied = applyPhonePatch(richContent(), {
+      addBlocks: [{ block, afterId: null }],
+    });
+    expect(applied.addedIds).toEqual(["c-new"]);
+    expect(applied.after.map((b) => b.id)).toEqual([
+      "t1", "h1", "qf1", "b1", "g1", "b2", "v1", "c-new",
+    ]);
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        applied.after,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        {
+          addedIds: applied.addedIds,
+          expectedAdded: applied.expectedAdded,
+          addedPlacement: applied.addedPlacement,
+          movedId: applied.movedId,
+        }
+      )
+    ).not.toThrow();
+  });
+
+  it("inserts after its anchor; chained adds keep request order", () => {
+    const c1 = defaultBlock("callout", "c1");
+    const q1 = defaultBlock("quote", "q1");
+    const applied = applyPhonePatch(richContent(), {
+      addBlocks: [
+        { block: c1, afterId: "b1" },
+        { block: q1, afterId: "b1" },
+      ],
+    });
+    expect(applied.after.map((b) => b.id)).toEqual([
+      "t1", "h1", "qf1", "b1", "c1", "q1", "g1", "b2", "v1",
+    ]);
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        applied.after,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        {
+          addedIds: applied.addedIds,
+          expectedAdded: applied.expectedAdded,
+          addedPlacement: applied.addedPlacement,
+          movedId: applied.movedId,
+        }
+      )
+    ).not.toThrow();
+  });
+
+  it("assertPreserved rejects a misplaced added block", () => {
+    const block = defaultBlock("callout", "c-new");
+    const applied = applyPhonePatch(richContent(), {
+      addBlocks: [{ block, afterId: "b1" }],
+    });
+    // Tamper: move the added block to the end.
+    const tampered = [
+      ...applied.after.filter((b) => b.id !== "c-new"),
+      applied.after.find((b) => b.id === "c-new")!,
+    ];
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        tampered,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        {
+          addedIds: applied.addedIds,
+          expectedAdded: applied.expectedAdded,
+          addedPlacement: applied.addedPlacement,
+          movedId: applied.movedId,
+        }
+      )
+    ).toThrow(/misplaced/);
+  });
+
+  it("assertPreserved rejects an added block that differs from its default", () => {
+    const block = defaultBlock("callout", "c-new");
+    const applied = applyPhonePatch(richContent(), {
+      addBlocks: [{ block, afterId: null }],
+    });
+    const tampered = applied.after.map((b) =>
+      b.id === "c-new"
+        ? ({ ...b, data: { variant: "tip", text: "sneaky" } } as BlockData)
+        : b
+    );
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        tampered,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        {
+          addedIds: applied.addedIds,
+          expectedAdded: applied.expectedAdded,
+          addedPlacement: applied.addedPlacement,
+          movedId: applied.movedId,
+        }
+      )
+    ).toThrow(/differs from its default/);
+  });
+
+  it("add combined with a body edit keeps everything else intact", () => {
+    const block = defaultBlock("verdict", "v-new");
+    const applied = applyPhonePatch(richContent(), {
+      bodyDoc: docWithText("Edited first body"),
+      addBlocks: [{ block, afterId: null }],
+    });
+    expect(() =>
+      assertPreserved(
+        applied.before,
+        applied.after,
+        applied.editedIndices,
+        applied.insertedIndex,
+        applied.removedIds,
+        applied.restoredIds,
+        {
+          addedIds: applied.addedIds,
+          expectedAdded: applied.expectedAdded,
+          addedPlacement: applied.addedPlacement,
+          movedId: applied.movedId,
+        }
       )
     ).not.toThrow();
   });
