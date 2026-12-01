@@ -620,14 +620,58 @@ function strictCanonical(value: unknown): string {
 }
 
 /**
+ * Extra expectations for the add-section / reorder ops
+ * (add-section plan, 2026-12-01). All optional; absent = the
+ * pre-existing removal/restore/patch semantics.
+ */
+export interface PreservationExtra {
+  /** Ids of brand-new blocks the server added. */
+  addedIds?: string[];
+  /** The exact blocks added — after-blocks with these ids must deep-equal them. */
+  expectedAdded?: BlockData[];
+  /** Placement expectations: added id immediately after afterId (null = last). */
+  addedPlacement?: { id: string; afterId: string | null }[];
+  /** The single block intentionally moved, if any. */
+  movedId?: string | null;
+}
+
+/** Sequence of block keys (id, or positional token for id-less blocks). */
+function keySequence(blocks: BlockData[]): string[] {
+  let anon = 0;
+  return blocks.map((b) =>
+    typeof b.id === "string" && b.id ? `id:${b.id}` : `anon:${anon++}`
+  );
+}
+
+function titleHeroPrefixEnd(blocks: BlockData[]): number {
+  const titleIndex = blocks.findIndex((b) => b.type === "title");
+  const heroIndex = blocks.findIndex((b) => b.type === "hero");
+  return Math.max(titleIndex, heroIndex);
+}
+
+/**
  * Runtime invariant (templates plan, Slice 2; extended for block
- * removal, 2026-11-30): a phone patch may only change the blocks
- * it owns. Every other block must survive deep-equal, in the same
- * relative order. Length may change only by: one inserted hero,
- * the explicitly removed blocks, and the explicitly restored
- * blocks. Removed ids must be gone; restored ids must be present;
- * nothing unrequested may appear or vanish. Throws on violation
- * — the save route turns that into a loud 500 and writes nothing.
+ * removal, 2026-11-30; restructured for add-section + reorder,
+ * 2026-12-01): a phone patch may only change the blocks it owns.
+ *
+ * Structure (Claude's precise form, add-section consensus):
+ *  - ids unique in before and after;
+ *  - result id set = (old − removed) ∪ restored ∪ added ∪
+ *    {inserted hero}, exactly — nothing unrequested appears or
+ *    vanishes;
+ *  - non-edited survivors canonical-deep-equal per id (key-order
+ *    insensitive, undefined≡missing); edited survivors keep id +
+ *    type, data may change;
+ *  - order: survivors' relative order identical once the single
+ *    moved id (if any) is removed from both sequences;
+ *  - added blocks deep-equal the server-generated defaults and
+ *    sit immediately after their anchor (or last);
+ *  - when adds/moves are in play: the title+hero prefix is
+ *    identical in ids+positions, body blocks keep their relative
+ *    order, and the first body stays the first body.
+ *
+ * Throws on violation — the save route turns that into a loud 500
+ * and writes nothing.
  */
 export function assertPreserved(
   before: BlockData[],
@@ -635,14 +679,19 @@ export function assertPreserved(
   editedIndices: number[],
   insertedIndex: number | null,
   removedIds: string[] = [],
-  restoredIds: string[] = []
+  restoredIds: string[] = [],
+  extra: PreservationExtra = {}
 ): void {
   const removed = new Set(removedIds);
   const restored = new Set(restoredIds);
+  const added = new Set(extra.addedIds ?? []);
+  const movedId = extra.movedId ?? null;
+
   const expectedLength =
     before.length -
     removed.size +
     restored.size +
+    added.size +
     (insertedIndex !== null ? 1 : 0);
   if (after.length !== expectedLength) {
     throw new Error(
@@ -652,9 +701,27 @@ export function assertPreserved(
   if (insertedIndex !== null && after[insertedIndex]?.type !== "hero") {
     throw new Error("preservation: inserted block is not a hero");
   }
-  const afterIds = new Set(
-    after.map((b) => b.id).filter((id): id is string => typeof id === "string")
-  );
+
+  // Id uniqueness (both sides — a duplicate id makes every
+  // id-addressed op ambiguous).
+  const stringIds = (blocks: BlockData[]): string[] =>
+    blocks
+      .map((b) => b.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+  const beforeIds = stringIds(before);
+  const afterIdsList = stringIds(after);
+  if (new Set(beforeIds).size !== beforeIds.length) {
+    throw new Error("preservation: duplicate block id in stored content");
+  }
+  if (new Set(afterIdsList).size !== afterIdsList.length) {
+    throw new Error("preservation: duplicate block id in result");
+  }
+  const afterIds = new Set(afterIdsList);
+  const beforeById = new Map<string, BlockData>();
+  for (const b of before) {
+    if (typeof b.id === "string" && b.id) beforeById.set(b.id, b);
+  }
+
   for (const id of removed) {
     if (afterIds.has(id)) {
       throw new Error(`preservation: removed block ${id} still present`);
@@ -665,38 +732,182 @@ export function assertPreserved(
       throw new Error(`preservation: restored block ${id} missing`);
     }
   }
-  const survivors = before.filter(
-    (b) => !(typeof b.id === "string" && removed.has(b.id))
-  );
+  for (const id of added) {
+    if (!afterIds.has(id)) {
+      throw new Error(`preservation: added block ${id} missing`);
+    }
+  }
+
+  // Set equality: (old − removed) ∪ restored ∪ added ∪ {inserted hero}.
+  const expectedIds = new Set<string>();
+  for (const id of beforeIds) {
+    if (!removed.has(id)) expectedIds.add(id);
+  }
+  for (const id of restored) expectedIds.add(id);
+  for (const id of added) expectedIds.add(id);
+  if (insertedIndex !== null) {
+    const heroId = after[insertedIndex]?.id;
+    if (typeof heroId === "string" && heroId) expectedIds.add(heroId);
+  }
+  if (
+    expectedIds.size !== afterIds.size ||
+    [...expectedIds].some((id) => !afterIds.has(id))
+  ) {
+    throw new Error("preservation: block id set changed unexpectedly");
+  }
+
+  // Per-id equality for survivors; positional pairing for id-less
+  // blocks (they can't be addressed by id ops, but title/body/hero
+  // sync can edit them by type).
   const edited = new Set(editedIndices);
-  let survivorIdx = 0;
+  const beforeAnon = before.filter(
+    (b) => !(typeof b.id === "string" && b.id)
+  );
+  let anonSeen = 0;
   for (let afterIdx = 0; afterIdx < after.length; afterIdx++) {
     if (afterIdx === insertedIndex) continue;
     const block = after[afterIdx];
-    if (typeof block.id === "string" && restored.has(block.id)) continue;
-    const expected = survivors[survivorIdx++];
-    if (!expected) {
-      throw new Error("preservation: unrequested block appeared");
-    }
-    if (edited.has(afterIdx)) {
-      // Edited blocks (title/body/hero sync + prepared block
-      // patches) may change data, never identity: same id, same
-      // type, same position.
-      if (block.id !== expected.id || block.type !== expected.type) {
+    if (typeof block.id === "string" && block.id) {
+      if (restored.has(block.id) || added.has(block.id)) continue;
+      const expected = beforeById.get(block.id);
+      if (!expected) {
+        throw new Error("preservation: unrequested block appeared");
+      }
+      if (edited.has(afterIdx)) {
+        if (block.type !== expected.type) {
+          throw new Error(
+            `preservation: edited block (${expected.type}) changed identity`
+          );
+        }
+        continue;
+      }
+      if (strictCanonical(expected) !== strictCanonical(block)) {
         throw new Error(
-          `preservation: edited block (${expected.type}) changed identity`
+          `preservation: block (${expected.type}) mutated or moved`
         );
       }
-      continue;
-    }
-    if (strictCanonical(expected) !== strictCanonical(block)) {
-      throw new Error(
-        `preservation: block (${expected.type}) mutated or moved`
-      );
+    } else {
+      const expected = beforeAnon[anonSeen++];
+      if (!expected) {
+        throw new Error("preservation: unrequested block appeared");
+      }
+      if (edited.has(afterIdx)) {
+        if (block.type !== expected.type) {
+          throw new Error(
+            `preservation: edited block (${expected.type}) changed identity`
+          );
+        }
+        continue;
+      }
+      if (strictCanonical(expected) !== strictCanonical(block)) {
+        throw new Error(
+          `preservation: block (${expected.type}) mutated or moved`
+        );
+      }
     }
   }
-  if (survivorIdx !== survivors.length) {
+  if (anonSeen !== beforeAnon.length) {
     throw new Error("preservation: a surviving block vanished");
+  }
+
+  // Order: survivors' relative order identical once the moved id
+  // (≤1) is removed from both sequences.
+  const survivorKeys = (blocks: BlockData[], exclude: Set<string>) =>
+    keySequence(blocks).filter((k) => !exclude.has(k));
+  const beforeKeys = survivorKeys(
+    before,
+    new Set([...removed].map((id) => `id:${id}`))
+  );
+  const afterExclude = new Set<string>([
+    ...[...restored].map((id) => `id:${id}`),
+    ...[...added].map((id) => `id:${id}`),
+  ]);
+  if (insertedIndex !== null) {
+    const heroId = after[insertedIndex]?.id;
+    if (typeof heroId === "string" && heroId) afterExclude.add(`id:${heroId}`);
+  }
+  const afterKeys = survivorKeys(after, afterExclude);
+  const stripMoved = (keys: string[]) =>
+    movedId ? keys.filter((k) => k !== `id:${movedId}`) : keys;
+  const beforeOrder = stripMoved(beforeKeys);
+  const afterOrder = stripMoved(afterKeys);
+  if (
+    beforeOrder.length !== afterOrder.length ||
+    beforeOrder.some((k, i) => k !== afterOrder[i])
+  ) {
+    throw new Error("preservation: surviving blocks changed order");
+  }
+
+  // Added blocks: deep-equal the server defaults + placement.
+  for (const expected of extra.expectedAdded ?? []) {
+    const got = after.find((b) => b.id === expected.id);
+    if (!got || strictCanonical(got) !== strictCanonical(expected)) {
+      throw new Error("preservation: added block differs from its default");
+    }
+  }
+  for (const place of extra.addedPlacement ?? []) {
+    const idx = after.findIndex((b) => b.id === place.id);
+    if (idx < 0) {
+      throw new Error("preservation: added block missing for placement");
+    }
+    if (place.afterId === null) {
+      if (idx !== after.length - 1) {
+        throw new Error("preservation: added block is not last");
+      }
+    } else {
+      const anchorIdx = after.findIndex((b) => b.id === place.afterId);
+      if (anchorIdx < 0 || idx !== anchorIdx + 1) {
+        throw new Error("preservation: added block misplaced");
+      }
+    }
+  }
+
+  // Structural-op guards (add/move only — restores may legally
+  // land anywhere, so these don't apply to the older ops).
+  if (added.size > 0 || movedId) {
+    const beforePrefix = titleHeroPrefixEnd(before);
+    const afterPrefix = titleHeroPrefixEnd(after);
+    if (beforePrefix !== afterPrefix) {
+      throw new Error("preservation: title/hero prefix moved");
+    }
+    const beforePrefixKeys = keySequence(before.slice(0, beforePrefix + 1));
+    const afterPrefixKeys = keySequence(after.slice(0, afterPrefix + 1));
+    if (
+      beforePrefixKeys.length !== afterPrefixKeys.length ||
+      beforePrefixKeys.some((k, i) => k !== afterPrefixKeys[i])
+    ) {
+      throw new Error("preservation: title/hero prefix changed");
+    }
+    // Body blocks keep their relative order; the first body stays
+    // first (the phone's editable body is pinned by identity).
+    const bodyKeys = (blocks: BlockData[]) =>
+      keySequence(blocks.filter((b) => b.type === "body"));
+    const beforeBodies = bodyKeys(before);
+    const afterBodies = bodyKeys(after);
+    if (
+      beforeBodies.length !== afterBodies.length ||
+      beforeBodies.some((k, i) => k !== afterBodies[i])
+    ) {
+      throw new Error("preservation: body blocks changed order");
+    }
+  }
+}
+
+/**
+ * Envelope guard: a phone patch must never change the post's
+ * templateId. applyPhonePatch rebuilds the envelope from the
+ * classified shape, so this holds by construction — the check
+ * exists so a future regression is a loud 500, not silent drift.
+ */
+export function assertTemplatePreserved(
+  beforeContent: string,
+  afterContent: string
+): void {
+  if (
+    classifyForPhone(beforeContent).templateId !==
+    classifyForPhone(afterContent).templateId
+  ) {
+    throw new Error("preservation: templateId changed");
   }
 }
 

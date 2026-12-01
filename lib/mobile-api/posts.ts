@@ -30,6 +30,7 @@ import {
 import {
   applyPhonePatch,
   assertPreserved,
+  assertTemplatePreserved,
   autoExcerpt,
   classifyForPhone,
   createMobilePostContent,
@@ -591,6 +592,7 @@ export function patchPostComposite(
         applied.removedIds,
         applied.restoredIds
       );
+      assertTemplatePreserved(row.content, applied.content);
     } catch (err) {
       console.error("[m/posts] preservation invariant failed", err);
       throw new MobileApiError(500, "server_error", GENERIC);
