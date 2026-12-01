@@ -41,22 +41,32 @@ export default function WelcomeView({
   return <BannerWelcome content={content} src={src} preview={preview} />;
 }
 
+/** Focal preset → object-position (parity pass, 2026-12-01). */
+const FOCAL_CLASS = {
+  top: "object-top",
+  center: "object-center",
+  bottom: "object-bottom",
+} as const;
+
 function WelcomePhoto({
   src,
   preview,
   sizes,
+  focal = "center",
 }: {
   src: string;
   preview: boolean;
   sizes: string;
+  focal?: WelcomeContent["photoFocal"];
 }) {
+  const focalClass = FOCAL_CLASS[focal] ?? "object-center";
   if (preview) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- preview frame renders drafts directly
-      <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <img src={src} alt="" className={`absolute inset-0 h-full w-full object-cover ${focalClass}`} />
     );
   }
-  return <Image src={src} alt="" fill priority sizes={sizes} className="object-cover" />;
+  return <Image src={src} alt="" fill priority sizes={sizes} className={`object-cover ${focalClass}`} />;
 }
 
 function WelcomeButton({
@@ -106,7 +116,7 @@ function BannerWelcome({
     <section className="mx-auto max-w-6xl px-4 pt-8 md:pt-10">
       <div className="relative aspect-[21/9] overflow-hidden rounded-2xl bg-gray-100">
         {src ? (
-          <WelcomePhoto src={src} preview={preview} sizes="(max-width: 1152px) 100vw, 1152px" />
+          <WelcomePhoto src={src} preview={preview} sizes="(max-width: 1152px) 100vw, 1152px" focal={content.photoFocal} />
         ) : (
           <div className="hero-fallback absolute inset-0" aria-hidden="true" />
         )}
@@ -136,7 +146,7 @@ function OverlayWelcome({
       <div className="relative flex min-h-[430px] items-end md:min-h-[520px]">
         {src ? (
           <>
-            <WelcomePhoto src={src} preview={preview} sizes="100vw" />
+            <WelcomePhoto src={src} preview={preview} sizes="100vw" focal={content.photoFocal} />
             <div className="hero-scrim" aria-hidden="true" />
           </>
         ) : (
@@ -168,7 +178,7 @@ function SplitWelcome({
       <div className="grid items-center gap-8 md:grid-cols-2">
         <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-gray-100">
           {src ? (
-            <WelcomePhoto src={src} preview={preview} sizes="(max-width: 768px) 100vw, 576px" />
+            <WelcomePhoto src={src} preview={preview} sizes="(max-width: 768px) 100vw, 576px" focal={content.photoFocal} />
           ) : (
             <div className="hero-fallback absolute inset-0" aria-hidden="true" />
           )}

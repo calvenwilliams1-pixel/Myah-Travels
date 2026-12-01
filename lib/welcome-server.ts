@@ -91,6 +91,7 @@ export function welcomeBaseHash(
   const canonical = JSON.stringify([
     template,
     content.photo,
+    content.photoFocal,
     content.heading,
     content.text,
     content.buttonLabel,

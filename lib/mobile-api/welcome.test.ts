@@ -42,6 +42,7 @@ afterAll(async () => {
 function content(over: Partial<WelcomeContent> = {}): WelcomeContent {
   return {
     photo: "",
+    photoFocal: "center",
     heading: "Hello from the test",
     text: "Words.",
     buttonLabel: "Plan a trip",

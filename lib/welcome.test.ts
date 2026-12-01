@@ -14,6 +14,7 @@ describe("resolveWelcomeContent", () => {
   it("returns the saved fields", () => {
     const stored = JSON.stringify({
       photo: "/images/welcome-banner.jpg",
+      photoFocal: "center",
       heading: "Welcome to MyCalTravels",
       text: "Trips planned with care.",
       buttonLabel: "Plan a trip with me",
@@ -21,6 +22,7 @@ describe("resolveWelcomeContent", () => {
     });
     expect(resolveWelcomeContent(stored)).toEqual({
       photo: "/images/welcome-banner.jpg",
+      photoFocal: "center",
       heading: "Welcome to MyCalTravels",
       text: "Trips planned with care.",
       buttonLabel: "Plan a trip with me",
@@ -88,6 +90,7 @@ describe("normalizeWelcomeContent + validateWelcomeContent", () => {
   it("trims and normalizes line endings", () => {
     const out = normalizeWelcomeContent({
       photo: " /images/x.jpg ",
+      photoFocal: "center",
       heading: " Hi ",
       text: "a\r\nb",
       buttonLabel: " Go ",
@@ -95,6 +98,7 @@ describe("normalizeWelcomeContent + validateWelcomeContent", () => {
     });
     expect(out).toEqual({
       photo: "/images/x.jpg",
+      photoFocal: "center",
       heading: "Hi",
       text: "a\nb",
       buttonLabel: "Go",
@@ -126,5 +130,31 @@ describe("welcomePhotoLargeSrc", () => {
     expect(welcomePhotoLargeSrc("/api/uploads/welcome/hero.jpg")).toBe(
       "/api/uploads/welcome/hero.jpg"
     );
+  });
+});
+
+describe("photo focal preset (parity pass, 2026-12-01)", () => {
+  it("defaults to center for stored content without a focal", () => {
+    const resolved = resolveWelcomeContent(
+      JSON.stringify({ photo: "/x.jpg", heading: "Hi" })
+    );
+    expect(resolved.photoFocal).toBe("center");
+  });
+
+  it("keeps a stored focal and rejects junk values", () => {
+    expect(
+      resolveWelcomeContent(JSON.stringify({ photoFocal: "top" })).photoFocal
+    ).toBe("top");
+    expect(
+      resolveWelcomeContent(JSON.stringify({ photoFocal: "left" })).photoFocal
+    ).toBe("center");
+  });
+
+  it("normalize always emits a valid focal", () => {
+    const normalized = normalizeWelcomeContent({
+      ...EMPTY_WELCOME,
+      photoFocal: "bottom",
+    });
+    expect(normalized.photoFocal).toBe("bottom");
   });
 });

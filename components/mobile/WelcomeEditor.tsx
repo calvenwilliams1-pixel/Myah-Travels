@@ -19,6 +19,7 @@ import { photoUrl } from "@/lib/itinerary-photos-shared";
 import {
   WELCOME_BUTTON_PRESETS,
   WELCOME_CAPS,
+  WELCOME_FOCAL_PRESETS,
   WELCOME_TEMPLATES,
   codePointLength,
   type WelcomeContent,
@@ -174,7 +175,8 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
           const draftDoc = JSON.stringify({ template: draft.template, content: draft.content });
           if (draftDoc !== JSON.stringify({ template: initial.template, content: initial.content })) {
             setTemplate(draft.template);
-            setContent(draft.content);
+            // Drafts from before the focal preset lack photoFocal.
+            setContent({ ...draft.content, photoFocal: draft.content.photoFocal ?? "center" });
             if (draft.baseHash) setBaseHash(draft.baseHash);
             setDraftRestored(true);
           }
@@ -467,6 +469,31 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
             Wide photos work best. This photo will be public.
           </p>
           <FieldError message={errors.photo} />
+          {content.photo !== "" && (
+            <div className="mt-3">
+              <span className={labelCls}>Photo position</span>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Photo position">
+                {WELCOME_FOCAL_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={content.photoFocal === p.id}
+                    onClick={() => set("photoFocal", p.id)}
+                    className={`rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                      content.photoFocal === p.id
+                        ? "bg-primary text-[var(--color-on-primary)]"
+                        : "border border-ui-border-strong bg-surface text-ui-text"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 font-sans text-ui-caption text-ui-subtle">
+                Which part of the photo stays in view.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Heading */}

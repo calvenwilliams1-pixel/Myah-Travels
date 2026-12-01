@@ -49,7 +49,10 @@ export async function PUT(req: NextRequest) {
     }
     const input = parseWelcomePut(body);
 
-    const normalized = normalizeWelcomeContent(input.content);
+    const normalized = normalizeWelcomeContent({
+      ...input.content,
+      photoFocal: input.content.photoFocal ?? "center",
+    });
     const current = getWelcomeState();
     if (
       normalized.photo !== current.content.photo &&

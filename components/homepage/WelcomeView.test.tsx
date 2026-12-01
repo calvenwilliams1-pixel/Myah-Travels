@@ -11,6 +11,7 @@ import { EMPTY_WELCOME, type WelcomeContent } from "@/lib/welcome";
 
 const content: WelcomeContent = {
   photo: "/images/welcome-banner.jpg",
+  photoFocal: "center",
   heading: "Welcome to MyCalTravels",
   text: "Trips planned with care.",
   buttonLabel: "Plan a trip with me",

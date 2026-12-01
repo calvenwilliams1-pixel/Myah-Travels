@@ -17,8 +17,24 @@
  * lib/welcome-server.ts.
  */
 
+/** Which part of the photo stays in view when it's cropped to fit
+ * (focal preset, parity pass 2026-12-01). Curated three-way choice —
+ * never a freeform position. */
+export type WelcomeFocal = "top" | "center" | "bottom";
+
+export const WELCOME_FOCAL_PRESETS: { id: WelcomeFocal; label: string }[] = [
+  { id: "top", label: "Top" },
+  { id: "center", label: "Center" },
+  { id: "bottom", label: "Bottom" },
+];
+
+export function parseWelcomeFocal(raw: unknown): WelcomeFocal {
+  return raw === "top" || raw === "bottom" ? raw : "center";
+}
+
 export interface WelcomeContent {
   photo: string;
+  photoFocal: WelcomeFocal;
   heading: string;
   text: string;
   buttonLabel: string;
@@ -27,6 +43,7 @@ export interface WelcomeContent {
 
 export const EMPTY_WELCOME: WelcomeContent = {
   photo: "",
+  photoFocal: "center",
   heading: "",
   text: "",
   buttonLabel: "",
@@ -60,6 +77,7 @@ export function resolveWelcomeContent(storedJson: string | null): WelcomeContent
       const parsed = JSON.parse(storedJson) as Partial<WelcomeContent>;
       return {
         photo: parsed.photo || "",
+        photoFocal: parseWelcomeFocal(parsed.photoFocal),
         heading: parsed.heading || "",
         text: parsed.text || "",
         buttonLabel: parsed.buttonLabel || "",
@@ -102,6 +120,7 @@ function normalizeField(value: string): string {
 export function normalizeWelcomeContent(content: WelcomeContent): WelcomeContent {
   return {
     photo: normalizeField(content.photo ?? ""),
+    photoFocal: parseWelcomeFocal(content.photoFocal),
     heading: normalizeField(content.heading ?? ""),
     text: normalizeField(content.text ?? ""),
     buttonLabel: normalizeField(content.buttonLabel ?? ""),

@@ -49,6 +49,9 @@ export const welcomePutSchema = z
     content: z
       .object({
         photo: z.string(),
+        // Optional so a client cached from before the focal preset
+        // still saves; normalize defaults it to "center".
+        photoFocal: z.enum(["top", "center", "bottom"]).optional(),
         heading: z.string(),
         text: z.string(),
         buttonLabel: z.string(),
@@ -106,7 +109,10 @@ export function putWelcomeComposite(
       },
     };
   }
-  const content = normalizeWelcomeContent(input.content);
+  const content = normalizeWelcomeContent({
+    ...input.content,
+    photoFocal: input.content.photoFocal ?? "center",
+  });
   const fields = validateWelcomeContent(content);
   if (Object.keys(fields).length > 0) {
     throw new MobileApiError(
