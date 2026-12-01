@@ -5,9 +5,10 @@
 // data) shown in full.
 
 import React from "react";
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 import { Icon } from "@/components/ui/Icon";
+import { INPUT_CLASSES } from "@/components/ui/Field";
 
 export default function ProsConsForm({
   data,
@@ -31,10 +32,10 @@ export default function ProsConsForm({
     const set = (next: string[]) => onChange({ ...data, [key]: next });
     return (
       <div>
-        <p className={`font-sans text-xs font-semibold mb-2 ${headingClass}`}>{heading}</p>
+        <p className={`font-sans text-ui-caption font-semibold mb-2 ${headingClass}`}>{heading}</p>
         <div className="space-y-2">
           {items.map((item, i) => (
-            <div key={i} className="flex items-center gap-1.5">
+            <div key={i} className="flex items-center gap-2">
               <input
                 type="text"
                 value={item ?? ""}
@@ -43,13 +44,13 @@ export default function ProsConsForm({
                 }
                 maxLength={BLOCK_LIMITS.prosCons.item}
                 aria-label={`${heading} ${i + 1}`}
-                className="flex-1 border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                className={`${INPUT_CLASSES} flex-1`}
               />
               <button
                 type="button"
                 onClick={() => set(items.filter((_, j) => j !== i))}
                 aria-label={`Remove ${heading} ${i + 1}`}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-danger shrink-0 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="min-w-11 min-h-11 flex items-center justify-center text-ui-danger shrink-0 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Icon icon={X} size={18} />
               </button>
@@ -60,12 +61,12 @@ export default function ProsConsForm({
           type="button"
           onClick={() => set([...items, ""])}
           disabled={atCap}
-          className="mt-2 rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2.5 font-sans text-sm text-ui-text disabled:opacity-50 min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          className="mt-2 inline-flex items-center gap-2 rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2 font-sans text-ui-secondary text-ui-text disabled:opacity-50 min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
-          {addLabel}
+          <Icon icon={Plus} size={16} /> {addLabel}
         </button>
         {atCap && (
-          <p className="text-xs text-ui-subtle mt-1">
+          <p className="text-ui-caption text-ui-subtle mt-1">
             Up to {BLOCK_LIMITS.prosCons.uiItems} in the app.
           </p>
         )}
@@ -75,8 +76,8 @@ export default function ProsConsForm({
 
   return (
     <div className="space-y-6">
-      {list("pros", pros, "PROS", "+ Add a pro", "text-green-800")}
-      {list("cons", cons, "CONS", "+ Add a con", "text-danger")}
+      {list("pros", pros, "PROS", "Add a pro", "text-ui-success")}
+      {list("cons", cons, "CONS", "Add a con", "text-ui-danger")}
     </div>
   );
 }

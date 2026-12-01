@@ -38,19 +38,19 @@ export default async function MobilePortalsPage() {
 
   return (
     <div>
-      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mb-1">Portals</h1>
-      <p className="text-sm text-ui-muted mb-4">
+      <h1 className="font-sans text-ui-title font-semibold text-ui-text mb-1">Portals</h1>
+      <p className="text-ui-secondary text-ui-muted mb-4">
         Client trips, links and documents
       </p>
 
       <Link
         href="/m/portals/library"
-        className="flex items-center gap-3 rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="flex items-center gap-3 rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <IconBadge icon={FolderOpen} tone="amber" />
         <span className="min-w-0 flex-1">
           <span className="block font-sans font-medium text-ui-text">Saved guides &amp; files</span>
-          <span className="block text-sm text-ui-muted mt-0.5">Add once, use on any trip</span>
+          <span className="block text-ui-secondary text-ui-muted mt-1">Add once, use on any trip</span>
         </span>
       </Link>
 
@@ -64,7 +64,7 @@ export default async function MobilePortalsPage() {
         <Link
           key={portal.id}
           href={`/m/portals/${portal.id}`}
-          className="block rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="block rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <div className="flex items-start justify-between gap-2">
             <p className="font-sans font-medium text-ui-text">{portal.name}</p>
@@ -74,14 +74,14 @@ export default async function MobilePortalsPage() {
               </Chip>
             )}
           </div>
-          <p className="text-sm text-ui-muted mt-1">
+          <p className="text-ui-secondary text-ui-muted mt-1">
             {portal.isPromo
               ? "Permanent deals portal"
               : portal.departureDate || portal.returnDate
                 ? `${fmtDate(portal.departureDate) || "—"} to ${fmtDate(portal.returnDate) || "—"}`
                 : "No dates yet"}
           </p>
-          <p className="text-xs text-ui-subtle mt-2">
+          <p className="text-ui-caption text-ui-subtle mt-2">
             {portal.memberCount} traveller{portal.memberCount === 1 ? "" : "s"}
             {" · "}
             {fmtAgo(portal.lastActivityAt)}

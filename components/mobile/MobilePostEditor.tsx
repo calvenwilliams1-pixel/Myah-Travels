@@ -60,6 +60,10 @@ import {
 } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { Chip } from "@/components/ui/Chip";
+import { BackLink } from "@/components/ui/BackLink";
+import { INPUT_CLASSES } from "@/components/ui/Field";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_DANGER_SOLID, CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
 
 /*
  * UI polish pass (2026-11-30): block-type icons for the sections
@@ -1572,25 +1576,25 @@ export default function MobilePostEditor({
 
   if (deleted) {
     return (
-      <div className="text-center py-10">
+      <div className="text-center py-12">
         <p className="text-ui-text mb-4">“{title}” was deleted.</p>
         <div className="flex gap-3 justify-center">
           <button
             type="button"
             disabled={busyAction}
             onClick={() => void undoDelete()}
-            className="rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-5 py-3 disabled:opacity-50"
+            className="rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-3 disabled:opacity-50"
           >
             Undo
           </button>
           <Link
             href="/m/posts"
-            className="rounded-ui border border-ui-border-strong bg-surface font-medium px-5 py-3 text-ui-text"
+            className="rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-3 text-ui-text"
           >
             Back to posts
           </Link>
         </div>
-        {error && <p className="text-danger text-sm mt-4">{error}</p>}
+        {error && <p className="text-ui-danger text-ui-secondary mt-4">{error}</p>}
       </div>
     );
   }
@@ -1666,7 +1670,7 @@ export default function MobilePostEditor({
       aria-pressed={active}
       onPointerDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`shrink-0 min-w-[44px] h-11 px-2 flex items-center justify-center rounded-ui-sm font-sans text-sm font-medium transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+      className={`shrink-0 min-w-11 h-11 px-2 flex items-center justify-center rounded-ui-sm font-sans text-ui-secondary font-medium transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
         active ? "bg-primary text-[var(--color-on-primary)]" : "text-ui-text"
       }`}
     >
@@ -1682,18 +1686,13 @@ export default function MobilePostEditor({
       className="pb-24"
     >
       <div className="flex items-center justify-between mb-3">
-        <Link
-          href="/m/posts"
-          className="font-sans text-sm text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          ← Posts
-        </Link>
+        <BackLink href="/m/posts">Posts</BackLink>
         <span
-          className={`text-xs font-medium rounded-full px-2.5 py-1 ${
+          className={`text-ui-caption font-medium rounded-full px-3 py-1 ${
             saveState === "review"
               ? "bg-amber-100 text-amber-800"
               : saveState === "phone"
-                ? "bg-warning/10 text-amber-700"
+                ? "bg-ui-warning-bg text-ui-warning"
                 : "bg-black/[0.05] text-ui-muted"
           }`}
           role="status"
@@ -1703,14 +1702,14 @@ export default function MobilePostEditor({
         <button
           type="button"
           onClick={openPreview}
-          className="font-sans text-sm text-[var(--color-primary-text)] hover:underline min-h-[44px] flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="font-sans text-ui-secondary text-[var(--color-primary-text)] hover:underline min-h-11 flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           Preview
         </button>
       </div>
 
       {error && (
-        <div className="bg-danger/10 border border-danger/20 text-red-800 rounded-ui p-3 mb-3 text-sm">
+        <div className="bg-ui-danger-bg border border-ui-danger/20 text-ui-danger rounded-ui p-3 mb-3 text-ui-secondary">
           <p>{error}</p>
           {failedUpload && (
             <button
@@ -1726,7 +1725,7 @@ export default function MobilePostEditor({
       )}
 
       {restorePrompt && (
-        <div className="bg-warning/10 border border-warning/30 rounded-ui p-3 mb-3 text-sm text-amber-900">
+        <div className="bg-ui-warning-bg border border-ui-warning/30 rounded-ui p-3 mb-3 text-ui-secondary text-ui-warning">
           <p className="mb-2">Unsaved changes from this phone — restore them?</p>
           <div className="flex gap-2">
             <button
@@ -1748,7 +1747,7 @@ export default function MobilePostEditor({
       )}
 
       {conflict && (
-        <div className="bg-warning/10 border border-warning/30 rounded-ui p-3 mb-3 text-sm text-amber-900">
+        <div className="bg-ui-warning-bg border border-ui-warning/30 rounded-ui p-3 mb-3 text-ui-secondary text-ui-warning">
           <p className="mb-2">This post was updated on another device.</p>
           <div className="flex gap-2">
             <button
@@ -1770,7 +1769,7 @@ export default function MobilePostEditor({
       )}
 
       {isScheduled && (
-        <p className="inline-block mb-3 text-xs font-medium bg-amber-100 text-amber-800 rounded-full px-2.5 py-1">
+        <p className="inline-block mb-3 text-ui-caption font-medium bg-amber-100 text-amber-800 rounded-full px-3 py-1">
           Scheduled for {fmtDate(initial.post.scheduledAt)} — manage on desktop
         </p>
       )}
@@ -1785,7 +1784,7 @@ export default function MobilePostEditor({
         placeholder="Post title"
         maxLength={200}
         aria-label="Post title"
-        className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-lg font-semibold mb-3 bg-surface text-ui-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+        className="h-[52px] w-full rounded-ui border border-ui-border-input bg-surface px-4 font-sans text-ui-row font-semibold text-ui-text placeholder:text-ui-subtle mb-3 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
       />
 
       <div className="mb-3">
@@ -1819,7 +1818,7 @@ export default function MobilePostEditor({
                 type="button"
                 onClick={() => setLockedOpen((v) => !v)}
                 aria-expanded={lockedOpen}
-                className="w-full text-left px-3 py-2.5 min-h-[44px] font-sans text-sm text-ui-muted flex items-center justify-between gap-2 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                className="w-full text-left px-3 py-2 min-h-11 font-sans text-ui-secondary text-ui-muted flex items-center justify-between gap-2 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
                 <span>{lockedRowText ?? "Add a section"}</span>
                 <Icon
@@ -1829,7 +1828,7 @@ export default function MobilePostEditor({
                 />
               </button>
               {lockedOpen && (
-                <ul className="px-3 pb-2.5 space-y-1">
+                <ul className="px-3 pb-2 space-y-1">
                   {sections.map((s) => {
                     const canUp =
                       blocks !== null && s.block && s.id
@@ -1847,7 +1846,7 @@ export default function MobilePostEditor({
                         <button
                           type="button"
                           onClick={() => setSheetBlockId(s.id)}
-                          className="flex-1 min-w-0 text-left font-sans text-sm text-ui-muted flex items-center gap-2.5 py-2 min-h-[44px] rounded-ui-sm transition duration-100 active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                          className="flex-1 min-w-0 text-left font-sans text-ui-secondary text-ui-muted flex items-center gap-3 py-2 min-h-11 rounded-ui-sm transition duration-press active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                         >
                           <Icon
                             icon={BLOCK_ICONS[s.type] ?? AlignLeft}
@@ -1864,7 +1863,7 @@ export default function MobilePostEditor({
                               </span>
                             )}
                             {s.preview && (
-                              <span className="block text-xs text-ui-subtle truncate">
+                              <span className="block text-ui-caption text-ui-subtle truncate">
                                 {s.preview}
                               </span>
                             )}
@@ -1884,7 +1883,7 @@ export default function MobilePostEditor({
                               aria-label={`Move ${s.label} up`}
                               disabled={!canUp}
                               onClick={() => enqueueMove(s.id, "up", s.label)}
-                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-ui-sm text-ui-subtle disabled:opacity-30 transition duration-100 active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                              className="min-w-11 min-h-11 flex items-center justify-center rounded-ui-sm text-ui-subtle disabled:opacity-30 transition duration-press active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                             >
                               <Icon icon={ChevronUp} size={18} />
                             </button>
@@ -1893,7 +1892,7 @@ export default function MobilePostEditor({
                               aria-label={`Move ${s.label} down`}
                               disabled={!canDown}
                               onClick={() => enqueueMove(s.id, "down", s.label)}
-                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-ui-sm text-ui-subtle disabled:opacity-30 transition duration-100 active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                              className="min-w-11 min-h-11 flex items-center justify-center rounded-ui-sm text-ui-subtle disabled:opacity-30 transition duration-press active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                             >
                               <Icon icon={ChevronDown} size={18} />
                             </button>
@@ -1901,14 +1900,14 @@ export default function MobilePostEditor({
                         )}
                         </div>
                       ) : (
-                        <div className="text-sm text-ui-muted flex items-center justify-between gap-2 py-2 min-h-[44px]">
+                        <div className="text-ui-secondary text-ui-muted flex items-center justify-between gap-2 py-2 min-h-11">
                           <span>
                             {s.label}
                             {s.empty && (
-                              <span className="text-xs text-ui-subtle"> · Empty</span>
+                              <span className="text-ui-caption text-ui-subtle"> · Empty</span>
                             )}
                           </span>
-                          <span className="text-xs text-ui-subtle shrink-0">
+                          <span className="text-ui-caption text-ui-subtle shrink-0">
                             Fill in on the computer
                           </span>
                         </div>
@@ -1919,14 +1918,14 @@ export default function MobilePostEditor({
                   {removedThisSession.map((entry) => (
                     <li
                       key={`putback-${entry.block.id}`}
-                      className="text-sm text-ui-muted flex items-center justify-between gap-2 py-2 min-h-[44px]"
+                      className="text-ui-secondary text-ui-muted flex items-center justify-between gap-2 py-2 min-h-11"
                     >
                       <span>{entry.label} · removed</span>
                       <button
                         type="button"
                         disabled={busyAction}
                         onClick={() => void putBackSection(entry)}
-                        className="font-sans text-sm font-medium text-[var(--color-primary-text)] disabled:opacity-50 shrink-0 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] disabled:opacity-50 shrink-0 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         Put back
                       </button>
@@ -1937,9 +1936,9 @@ export default function MobilePostEditor({
                       type="button"
                       disabled={busyAction || addingType !== null}
                       onClick={() => setAddSheetOpen(true)}
-                      className="w-full text-left font-sans text-sm font-medium text-[var(--color-primary-text)] flex items-center gap-2.5 py-2 min-h-[44px] rounded-ui-sm transition duration-100 active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                      className="w-full text-left font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] flex items-center gap-3 py-2 min-h-11 rounded-ui-sm transition duration-press active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                     >
-                      <span className="text-base leading-none" aria-hidden="true">+</span>
+                      <span className="text-ui-body leading-none" aria-hidden="true">+</span>
                       <span>Add a section</span>
                     </button>
                   </li>
@@ -1950,7 +1949,7 @@ export default function MobilePostEditor({
         </>
       ) : (
         <div>
-          <p className="text-sm text-ui-muted bg-black/[0.05] border border-ui-border rounded-ui p-3 mb-3">
+          <p className="text-ui-secondary text-ui-muted bg-black/[0.05] border border-ui-border rounded-ui p-3 mb-3">
             This post can&apos;t be edited on the phone. You can change
             the title and cover photo here — open it on the computer to
             edit the words.
@@ -1967,7 +1966,7 @@ export default function MobilePostEditor({
             type="button"
             disabled={busyAction}
             onClick={() => void doSave()}
-            className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             Save changes
           </button>
@@ -1977,7 +1976,7 @@ export default function MobilePostEditor({
             type="button"
             disabled={busyAction}
             onClick={() => setPublishOpen(true)}
-            className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             Publish
           </button>
@@ -1988,7 +1987,7 @@ export default function MobilePostEditor({
               href={`/blog/${initial.post.slug}`}
               target="_blank"
               rel="noreferrer"
-              className="w-full text-center rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="w-full text-center rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               View on site
             </a>
@@ -1996,14 +1995,14 @@ export default function MobilePostEditor({
               type="button"
               disabled={busyAction}
               onClick={() => void unpublish()}
-              className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Unpublish
             </button>
           </>
         )}
         {templateSaved && (
-          <p className="text-sm text-green-800">
+          <p className="text-ui-secondary text-ui-success">
             Saved as the “{templateSaved}” template — new posts can start from it.
           </p>
         )}
@@ -2014,7 +2013,7 @@ export default function MobilePostEditor({
             setTemplateError(null);
             setTemplateOpen(true);
           }}
-          className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           Save as template
         </button>
@@ -2022,7 +2021,7 @@ export default function MobilePostEditor({
           type="button"
           disabled={busyAction}
           onClick={() => setDeleteOpen(true)}
-          className="w-full rounded-ui border border-danger/20 bg-surface font-medium py-3 text-danger disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          className="w-full rounded-ui border border-ui-danger/20 bg-surface font-medium py-3 text-ui-danger disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           Delete post
         </button>
@@ -2085,46 +2084,48 @@ export default function MobilePostEditor({
 
       {/* Link sheet */}
       {linkOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Add link">
-          <div className="bg-surface w-full rounded-t-2xl shadow-sheet p-4 pb-8">
-            <p className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-3">Add a link</p>
-            <input
-              type="url"
-              value={linkUrl}
-              onChange={(e) => setLinkUrl(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") applyLink();
-              }}
-              placeholder="example.com/page"
-              autoFocus
-              className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface mb-3 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
-            />
+        <Sheet
+          title="Add a link"
+          ariaLabel="Add link"
+          zClass="z-[60]"
+          footer={
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={applyLink}
                 disabled={!linkUrl.trim()}
-                className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={`${CTA_PRIMARY} flex-1`}
               >
                 Add link
               </button>
               <button
                 type="button"
                 onClick={() => setLinkOpen(false)}
-                className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={`${CTA_SECONDARY} flex-1`}
               >
                 Cancel
               </button>
             </div>
-          </div>
-        </div>
+          }
+        >
+          <input
+            type="url"
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") applyLink();
+            }}
+            placeholder="example.com/page"
+            autoFocus
+            aria-label="Link address"
+            className={INPUT_CLASSES}
+          />
+        </Sheet>
       )}
 
       {/* Image insert sheet */}
       {imageSheetOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Add photo">
-          <div className="bg-surface w-full rounded-t-2xl shadow-sheet p-4 pb-8">
-            <p className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-3">Add a photo</p>
+        <Sheet title="Add a photo" ariaLabel="Add photo" zClass="z-[60]">
             <input
               ref={fileInputRef}
               type="file"
@@ -2135,35 +2136,34 @@ export default function MobilePostEditor({
                 if (f) void uploadAndInsert(f);
               }}
             />
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                {busyAction ? "Uploading…" : "Upload a photo"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setImageSheetOpen(false);
-                  setPickerOpen(true);
-                }}
-                className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                Choose saved photo
-              </button>
-              <button
-                type="button"
-                onClick={() => setImageSheetOpen(false)}
-                className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                Cancel
-              </button>
-            </div>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => fileInputRef.current?.click()}
+              className={CTA_PRIMARY}
+            >
+              {busyAction ? "Uploading…" : "Upload a photo"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImageSheetOpen(false);
+                setPickerOpen(true);
+              }}
+              className={CTA_SECONDARY}
+            >
+              Choose saved photo
+            </button>
+            <button
+              type="button"
+              onClick={() => setImageSheetOpen(false)}
+              className={CTA_SECONDARY}
+            >
+              Cancel
+            </button>
           </div>
-        </div>
+        </Sheet>
       )}
       <PhotoLibraryPicker
         open={pickerOpen}
@@ -2175,9 +2175,20 @@ export default function MobilePostEditor({
 
       {/* Add a section picker (add-section plan) */}
       {addSheetOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Add a section">
-          <div className="bg-surface w-full rounded-t-2xl shadow-sheet p-4 pb-8">
-            <p className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-3">Add a section</p>
+        <Sheet
+          title="Add a section"
+          ariaLabel="Add a section"
+          zClass="z-[60]"
+          footer={
+            <button
+              type="button"
+              onClick={() => setAddSheetOpen(false)}
+              className={CTA_SECONDARY}
+            >
+              Cancel
+            </button>
+          }
+        >
             <ul className="space-y-1 mb-3">
               {EDITABLE_PHONE_BLOCK_TYPES.map((type) => {
                 const def = getBlockDefinition(type);
@@ -2200,7 +2211,7 @@ export default function MobilePostEditor({
                           void addSection(type);
                         }
                       }}
-                      className="w-full text-left font-sans text-sm flex items-center gap-2.5 py-2 px-1 min-h-[56px] rounded-ui-sm transition duration-100 active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                      className="w-full text-left font-sans text-ui-secondary flex items-center gap-3 py-2 px-1 min-h-14 rounded-ui-sm transition duration-press active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                     >
                       <Icon
                         icon={BLOCK_ICONS[type] ?? AlignLeft}
@@ -2212,21 +2223,21 @@ export default function MobilePostEditor({
                           {def?.label ?? type}
                         </span>
                         {capped ? (
-                          <span className="block text-xs text-ui-subtle">
+                          <span className="block text-ui-caption text-ui-subtle">
                             already in this post
                           </span>
                         ) : (
-                          <span className="block text-xs text-ui-subtle">
+                          <span className="block text-ui-caption text-ui-subtle">
                             {def?.description ?? ""}
                           </span>
                         )}
                       </span>
                       {capped ? (
-                        <span className="text-sm font-medium text-[var(--color-primary-text)] shrink-0">
+                        <span className="text-ui-secondary font-medium text-[var(--color-primary-text)] shrink-0">
                           Open
                         </span>
                       ) : addingType === type ? (
-                        <span className="text-sm text-ui-subtle shrink-0" role="status">
+                        <span className="text-ui-secondary text-ui-subtle shrink-0" role="status">
                           Adding…
                         </span>
                       ) : null}
@@ -2234,62 +2245,78 @@ export default function MobilePostEditor({
                   </li>
                 );
               })}
-            </ul>
-            <button
-              type="button"
-              onClick={() => setAddSheetOpen(false)}
-              className="w-full rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+          </ul>
+        </Sheet>
       )}
 
       {/* Publish confirm */}
       {publishOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Publish post">
-          <div className="bg-surface w-full rounded-t-2xl shadow-sheet p-4 pb-8">
-            <p className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-2">Publish “{title}” to your site?</p>
-            <p className="text-sm text-ui-muted mb-4">
-              Anyone visiting MyCalTravels will be able to read it.
-            </p>
-            {publishNudge && (
-              <p className="text-sm text-ui-muted bg-canvas border border-ui-border rounded-ui px-3 py-2.5 mb-4">
-                {publishNudge} Publish anyway?
-              </p>
-            )}
+        <Sheet
+          title={`Publish “${title}” to your site?`}
+          ariaLabel="Publish post"
+          zClass="z-[60]"
+          footer={
             <div className="flex gap-2">
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={() => void publish()}
-                className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={`${CTA_PRIMARY} flex-1`}
               >
                 Publish
               </button>
               <button
                 type="button"
                 onClick={() => setPublishOpen(false)}
-                className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={`${CTA_SECONDARY} flex-1`}
               >
                 Not yet
               </button>
             </div>
-          </div>
-        </div>
+          }
+        >
+            <p className="text-ui-secondary text-ui-muted mb-4">
+              Anyone visiting MyCalTravels will be able to read it.
+            </p>
+            {publishNudge && (
+              <p className="text-ui-secondary text-ui-muted bg-canvas border border-ui-border rounded-ui px-3 py-2 mb-4">
+                {publishNudge} Publish anyway?
+              </p>
+            )}
+        </Sheet>
       )}
 
       {/* Save as template */}
       {templateOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Save as template">
-          <div className="bg-surface w-full rounded-t-2xl shadow-sheet p-4 pb-8">
-            <p className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-2">Save as template</p>
-            <p className="text-sm text-ui-muted mb-4">
+        <Sheet
+          title="Save as template"
+          ariaLabel="Save as template"
+          zClass="z-[60]"
+          footer={
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busyAction || !templateName.trim()}
+                onClick={() => void saveAsTemplate()}
+                className={`${CTA_PRIMARY} flex-1`}
+              >
+                {busyAction ? "Saving…" : "Save template"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTemplateOpen(false)}
+                className={`${CTA_SECONDARY} flex-1`}
+              >
+                Cancel
+              </button>
+            </div>
+          }
+        >
+            <p className="text-ui-secondary text-ui-muted mb-4">
               Saves this post&apos;s layout so new posts can start from it.
             </p>
             {templateError && (
-              <p className="text-sm text-danger mb-3">{templateError}</p>
+              <p className="text-ui-secondary text-ui-danger mb-3">{templateError}</p>
             )}
             <input
               type="text"
@@ -2299,61 +2326,46 @@ export default function MobilePostEditor({
               maxLength={100}
               autoFocus
               aria-label="Template name"
-              className="w-full border border-ui-border-strong rounded-ui px-3 py-3 font-sans text-base text-ui-text bg-surface mb-4 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+              className={`${INPUT_CLASSES} mb-4`}
             />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busyAction || !templateName.trim()}
-                onClick={() => void saveAsTemplate()}
-                className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                {busyAction ? "Saving…" : "Save template"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTemplateOpen(false)}
-                className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* Delete confirm */}
       {deleteOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/40 flex items-end" role="dialog" aria-label="Delete post">
-          <div className="bg-surface w-full rounded-t-2xl shadow-sheet p-4 pb-8">
-            <p className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-2">Delete “{title}”?</p>
-            <p className="text-sm text-ui-muted mb-4">
-              You can undo right after if you change your mind.
-            </p>
+        <Sheet
+          title={`Delete “${title}”?`}
+          ariaLabel="Delete post"
+          zClass="z-[60]"
+          footer={
             <div className="flex gap-2">
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={() => void deletePost()}
-                className="flex-1 rounded-ui bg-danger text-white font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={`${CTA_DANGER_SOLID} flex-1`}
               >
                 Delete
               </button>
               <button
                 type="button"
                 onClick={() => setDeleteOpen(false)}
-                className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={`${CTA_SECONDARY} flex-1`}
               >
                 Keep it
               </button>
             </div>
-          </div>
-        </div>
+          }
+        >
+            <p className="text-ui-secondary text-ui-muted mb-4">
+              You can undo right after if you change your mind.
+            </p>
+        </Sheet>
       )}
     </div>
     {removedToast && (
       <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
-        <div className="flex items-center gap-3 rounded-full bg-ui-text text-white text-sm px-4 py-2.5 shadow-raise">
+        <div className="flex items-center gap-3 rounded-full bg-ui-text text-white text-ui-secondary px-4 py-2 shadow-raise">
           <span>{removedToast.label} removed</span>
           <button
             type="button"
@@ -2367,7 +2379,7 @@ export default function MobilePostEditor({
     )}
     {moveToast && (
       <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
-        <div className="flex items-center gap-3 rounded-full bg-ui-text text-white text-sm px-4 py-2.5 shadow-raise">
+        <div className="flex items-center gap-3 rounded-full bg-ui-text text-white text-ui-secondary px-4 py-2 shadow-raise">
           <span>{moveToast.label} moved</span>
           <button
             type="button"

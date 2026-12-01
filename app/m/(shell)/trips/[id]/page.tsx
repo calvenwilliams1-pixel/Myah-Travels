@@ -22,6 +22,7 @@ import DocumentsSection from "@/components/mobile/DocumentsSection";
 import RememberPortal from "@/components/mobile/RememberPortal";
 import type { MemberCardData } from "@/components/mobile/MemberCard";
 import type { StayCardData } from "@/components/mobile/StaySheet";
+import { BackLink } from "@/components/ui/BackLink";
 
 export const dynamic = "force-dynamic";
 
@@ -110,10 +111,8 @@ export default async function MobileTripPage({
   return (
     <div>
       {portalId !== null && <RememberPortal portalId={portalId} />}
-      <Link href="/m/trips" className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-        ← Trips
-      </Link>
-      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mt-2 mb-3">{payload.itinerary.title}</h1>
+      <BackLink href="/m/trips">Trips</BackLink>
+      <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-3">{payload.itinerary.title}</h1>
 
       <nav
         aria-label="Trip sections"
@@ -133,7 +132,7 @@ export default async function MobileTripPage({
           <a
             key={href}
             href={href}
-            className="whitespace-nowrap rounded-full border border-ui-border-strong bg-surface px-3.5 min-h-11 inline-flex items-center font-sans text-sm font-medium text-ui-text transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="whitespace-nowrap rounded-full border border-ui-border-strong bg-surface px-4 min-h-11 inline-flex items-center font-sans text-ui-secondary font-medium text-ui-text transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {label}
           </a>
@@ -141,7 +140,7 @@ export default async function MobileTripPage({
         {portalId !== null && (
           <Link
             href={`/m/portals/${portalId}/preview`}
-            className="whitespace-nowrap rounded-full border border-primary bg-primary px-3.5 min-h-11 inline-flex items-center font-sans text-sm font-medium text-[var(--color-on-primary)] transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="whitespace-nowrap rounded-full border border-primary bg-primary px-4 min-h-11 inline-flex items-center font-sans text-ui-secondary font-medium text-[var(--color-on-primary)] transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Preview
           </Link>
@@ -152,16 +151,16 @@ export default async function MobileTripPage({
         <DayScreen initial={payload} />
       </section>
 
-      <section id="stays" className="scroll-mt-28 mt-10">
+      <section id="stays" className="scroll-mt-28 mt-12">
         <StaysSection itineraryId={itineraryId} stays={stays} defaultCheckIn={firstDate} />
       </section>
 
       {portalId !== null && (
         <>
-          <section id="people" className="scroll-mt-28 mt-10">
+          <section id="people" className="scroll-mt-28 mt-12">
             <PeopleSection portalId={portalId} members={cards} />
           </section>
-          <section id="documents" className="scroll-mt-28 mt-10">
+          <section id="documents" className="scroll-mt-28 mt-12">
             <DocumentsSection
               portalId={portalId}
               documents={documents.map((d) => ({
@@ -179,7 +178,7 @@ export default async function MobileTripPage({
       )}
 
       {themePacksEnabled() && (
-        <section id="look" className="scroll-mt-28 mt-10">
+        <section id="look" className="scroll-mt-28 mt-12">
           <LookSection
             itineraryId={itineraryId}
             themePack={itinerary?.themePack ?? null}

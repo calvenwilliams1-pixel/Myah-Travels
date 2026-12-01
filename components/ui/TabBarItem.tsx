@@ -9,6 +9,9 @@ import { Icon } from "./Icon";
  * state is the brand primary on a soft tint pill; inactive is
  * muted. Tab order and labels are the caller's and must not
  * change in this pass.
+ *
+ * UI round 2 (2026-12-01): label on the caption token (12/16 —
+ * never below 12), on-scale spacing, press token.
  */
 
 interface TabBarItemProps {
@@ -23,12 +26,12 @@ export function TabBarItem({ href, label, icon, active }: TabBarItemProps) {
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 py-1.5 font-sans text-[11px] font-medium leading-[14px] transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+      className={`flex min-h-[52px] flex-col items-center justify-center gap-1 py-2 font-sans text-ui-caption font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
         active ? "text-[var(--color-primary-text)]" : "text-ui-muted"
       }`}
     >
       <span
-        className={`flex items-center justify-center rounded-full px-3.5 py-0.5 ${
+        className={`flex items-center justify-center rounded-full px-4 py-1 ${
           active ? "bg-primary/10" : ""
         }`}
       >

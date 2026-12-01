@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { ImagePlus } from "lucide-react";
 import { downscaleImageFile } from "@/lib/client/downscale-image";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import {
@@ -207,9 +208,9 @@ export default function PhotoField({
             type="button"
             disabled={busy}
             onClick={() => inputRef.current?.click()}
-            className="flex-1 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50"
+            className="flex-1 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50 inline-flex items-center justify-center gap-2"
           >
-            {busy ? "Uploading…" : "📷 Add photo"}
+            {busy ? "Uploading…" : (<><ImagePlus size={16} strokeWidth={1.75} aria-hidden="true" /> Add photo</>)}
           </button>
           {showLibraryButton && (
             <button

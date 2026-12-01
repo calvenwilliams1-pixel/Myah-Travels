@@ -36,11 +36,11 @@ export default function SuggestionList({
             e.preventDefault();
             onPick(item);
           }}
-          className="w-full text-left px-3 py-2 min-h-12 flex flex-col justify-center font-sans transition duration-100 active:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+          className="w-full text-left px-3 py-2 min-h-12 flex flex-col justify-center font-sans transition duration-press active:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
         >
-          <span className="text-base text-ui-text leading-5">{item.label}</span>
+          <span className="text-ui-body text-ui-text leading-5">{item.label}</span>
           {item.sub && (
-            <span className="text-xs text-ui-muted leading-4">{item.sub}</span>
+            <span className="text-ui-caption text-ui-muted leading-4">{item.sub}</span>
           )}
         </button>
       ))}

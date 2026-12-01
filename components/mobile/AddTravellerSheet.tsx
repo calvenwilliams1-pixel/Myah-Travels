@@ -2,7 +2,10 @@
 
 import React, { useRef, useState } from "react";
 import { X } from "lucide-react";
+import { Field, INPUT_CLASSES } from "@/components/ui/Field";
 import { IconButton } from "@/components/ui/IconButton";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_PRIMARY } from "@/components/ui/cta-classes";
 
 export default function AddTravellerSheet({
   portalId,
@@ -51,60 +54,58 @@ export default function AddTravellerSheet({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true">
-      <div className="w-full max-w-2xl rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
-        <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
-          <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
-        </div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Add a traveller</h2>
-          <IconButton icon={X} label="Cancel" onClick={onClose} className="-mr-2" />
-        </div>
-
-        <label className="block font-sans text-sm font-medium text-ui-text mb-1">Name</label>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Maria Santos"
-          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
-          maxLength={120}
-        />
-        <label className="block font-sans text-sm font-medium text-ui-text mb-1">Email</label>
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="name@example.com"
-          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
-          maxLength={200}
-        />
-
-        <label className="flex items-center gap-2 mb-4 text-sm text-ui-text">
-          <input
-            type="checkbox"
-            checked={sendInvite}
-            onChange={(e) => setSendInvite(e.target.checked)}
-            className="w-4 h-4"
-          />
-          Send their access link now
-        </label>
-
-        {error && (
-          <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
-            {error}
-          </p>
-        )}
-
+    <Sheet
+      title="Add a traveller"
+      trailing={<IconButton icon={X} label="Cancel" onClick={onClose} className="-mr-2" />}
+      footer={
         <button
           type="button"
           disabled={saving || email.trim() === ""}
           onClick={save}
-          className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          className={CTA_PRIMARY}
         >
           {saving ? "Adding…" : "Add traveller"}
         </button>
-      </div>
-    </div>
+      }
+    >
+      <Field label="Name" htmlFor="traveller-name" className="mb-4">
+        <input
+          id="traveller-name"
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Maria Santos"
+          className={INPUT_CLASSES}
+          maxLength={120}
+        />
+      </Field>
+      <Field label="Email" htmlFor="traveller-email" className="mb-4">
+        <input
+          id="traveller-email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="name@example.com"
+          className={INPUT_CLASSES}
+          maxLength={200}
+        />
+      </Field>
+
+      <label className="flex items-center gap-2 mb-4 text-ui-secondary text-ui-text">
+        <input
+          type="checkbox"
+          checked={sendInvite}
+          onChange={(e) => setSendInvite(e.target.checked)}
+          className="w-4 h-4"
+        />
+        Send their access link now
+      </label>
+
+      {error && (
+        <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
+          {error}
+        </p>
+      )}
+    </Sheet>
   );
 }

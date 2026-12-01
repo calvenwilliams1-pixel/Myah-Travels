@@ -25,7 +25,7 @@ function Swatches({ primary, accent }: { primary: string; accent: string }) {
   const p = isValidHex(primary) ? primary : "#374151";
   const a = isValidHex(accent) ? accent : "#2563EB";
   return (
-    <span className="flex -space-x-1.5 shrink-0" aria-hidden="true">
+    <span className="flex -space-x-2 shrink-0" aria-hidden="true">
       <span
         className="h-7 w-7 rounded-full border-2 border-white shadow-sm"
         style={{ backgroundColor: p }}
@@ -115,13 +115,13 @@ export function ColoursEditor({
       <div className="overflow-hidden rounded-ui-lg border border-ui-border bg-surface shadow-card divide-y divide-ui-border">
         {isCustom && (
           <div
-            className="flex items-center gap-3 px-4 py-3 min-h-[44px]"
+            className="flex items-center gap-3 px-4 py-3 min-h-11"
             aria-current={selected === "custom" ? "true" : undefined}
           >
             <Swatches primary={savedHexes.primary} accent={savedHexes.accent} />
             <span className="flex-1 min-w-0">
-              <span className="block text-base font-medium text-ui-text">Your colours</span>
-              <span className="block text-sm text-ui-muted">Set on the computer.</span>
+              <span className="block text-ui-body font-medium text-ui-text">Your colours</span>
+              <span className="block text-ui-secondary text-ui-muted">Set on the computer.</span>
             </span>
             {selected === "custom" && (
               <Check className="h-5 w-5 text-[var(--color-primary-text)] shrink-0" aria-hidden="true" />
@@ -136,11 +136,11 @@ export function ColoursEditor({
               type="button"
               onClick={() => pick(palette.name)}
               aria-pressed={isSelected}
-              className="flex w-full items-center gap-3 px-4 py-3 min-h-[44px] text-left hover:bg-ui-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+              className="flex w-full items-center gap-3 px-4 py-3 min-h-11 text-left hover:bg-ui-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
             >
               <Swatches primary={palette.primary} accent={palette.accent} />
               <span className="flex-1 min-w-0">
-                <span className="block text-base font-medium text-ui-text">{palette.name}</span>
+                <span className="block text-ui-body font-medium text-ui-text">{palette.name}</span>
               </span>
               {isSelected && (
                 <Check className="h-5 w-5 text-[var(--color-primary-text)] shrink-0" aria-hidden="true" />
@@ -157,10 +157,10 @@ export function ColoursEditor({
           aria-label="Replace your colours?"
           className="rounded-ui-md border border-amber-300 bg-amber-50 px-4 py-3 mt-4"
         >
-          <p className="text-sm font-semibold text-amber-900">
+          <p className="text-ui-secondary font-semibold text-ui-warning">
             This replaces your own colours.
           </p>
-          <p className="text-sm text-amber-800 mt-1">
+          <p className="text-ui-secondary text-amber-800 mt-1">
             Your current colours were set on the computer. Using {pendingReplace} will
             replace them everywhere on the site.
           </p>
@@ -183,10 +183,10 @@ export function ColoursEditor({
 
       <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface shadow-card px-4 py-3">
-          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-[44px] flex-1">
+          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-11 flex-1">
             {saving ? "Saving…" : "Use these colours"}
           </Button>
-          {dirty && !saving && <span className="text-sm text-ui-muted">Unsaved changes</span>}
+          {dirty && !saving && <span className="text-ui-secondary text-ui-muted">Unsaved changes</span>}
         </div>
       </div>
       <div className="h-24" aria-hidden="true" />

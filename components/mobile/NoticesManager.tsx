@@ -7,6 +7,9 @@ import { mutationFetch } from "@/lib/client/pending-mutations";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
+import { Field, INPUT_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_PRIMARY } from "@/components/ui/cta-classes";
 
 /**
  * Notices manager (phone). A notice is a short plain-text
@@ -286,13 +289,13 @@ export default function NoticesManager({
       <button
         type="button"
         onClick={openCreate}
-        className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mb-4"
+        className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mb-4"
       >
         + New notice
       </button>
 
       {error && (
-        <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
+        <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
           {error}
         </p>
       )}
@@ -322,20 +325,20 @@ export default function NoticesManager({
                 Important
               </Chip>
             )}
-            <p className="flex-1 min-w-0 font-sans text-sm font-medium text-ui-text truncate">
+            <p className="flex-1 min-w-0 font-sans text-ui-secondary font-medium text-ui-text truncate">
               {notice.title}
             </p>
-            <span className="text-xs text-ui-muted shrink-0">{fmtDate(notice.createdAt)}</span>
+            <span className="text-ui-caption text-ui-muted shrink-0">{fmtDate(notice.createdAt)}</span>
           </div>
-          <p className="mt-1 text-sm text-ui-muted line-clamp-2 whitespace-pre-wrap">
+          <p className="mt-1 text-ui-secondary text-ui-muted line-clamp-2 whitespace-pre-wrap">
             {notice.content}
           </p>
           {notice.isExpired ? (
-            <p className="mt-1 text-xs font-medium text-amber-700">
+            <p className="mt-1 text-ui-caption font-medium text-amber-700">
               Expired — travellers can&apos;t see this
             </p>
           ) : notice.expiresAt ? (
-            <p className="mt-1 text-xs text-ui-muted">
+            <p className="mt-1 text-ui-caption text-ui-muted">
               Comes down {fmtDate(notice.expiresAt)}
             </p>
           ) : null}
@@ -343,21 +346,21 @@ export default function NoticesManager({
             <button
               type="button"
               onClick={() => openEdit(notice)}
-              className="flex-1 rounded-ui border border-ui-border-strong bg-surface text-sm font-medium py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="flex-1 rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Edit
             </button>
             <button
               type="button"
               onClick={() => void togglePin(notice)}
-              className="flex-1 rounded-ui border border-ui-border-strong bg-surface text-sm font-medium py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="flex-1 rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {notice.isPinned ? "Unpin" : "Pin to top"}
             </button>
             <button
               type="button"
               onClick={() => void remove(notice)}
-              className="rounded-ui border border-danger/30 bg-surface text-danger text-sm font-medium px-3 py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="rounded-ui border border-ui-danger/30 bg-surface text-ui-danger text-ui-secondary font-medium px-3 py-2 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               aria-label="Delete notice"
             >
               Delete
@@ -368,61 +371,64 @@ export default function NoticesManager({
 
       {/* Create / edit sheet */}
       {sheet && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
-          role="dialog"
-          aria-modal="true"
+        <Sheet
+          title={sheet.mode === "create" ? "New notice" : "Edit notice"}
+          trailing={<IconButton icon={X} label="Close" onClick={closeSheet} className="-mr-2" />}
+          footer={
+            <button
+              type="button"
+              disabled={busy || !sheet.title.trim() || !sheet.content.trim()}
+              onClick={() => void save()}
+              className={CTA_PRIMARY}
+            >
+              {busy
+                ? "Saving…"
+                : sheet.mode === "edit"
+                  ? "Save changes"
+                  : sheet.emailTravellers && memberCount > 0
+                    ? "Post and email"
+                    : "Post notice"}
+            </button>
+          }
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
-            <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
-              <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
-            </div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">
-                {sheet.mode === "create" ? "New notice" : "Edit notice"}
-              </h2>
-              <IconButton icon={X} label="Close" onClick={closeSheet} className="-mr-2" />
-            </div>
 
             {error && (
-              <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
+              <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
                 {error}
               </p>
             )}
 
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="notice-title">
-              Title
-            </label>
-            <input
-              id="notice-title"
-              type="text"
-              value={sheet.title}
-              onChange={(e) => setSheet({ ...sheet, title: e.target.value })}
-              placeholder="e.g. Airport meeting point changed"
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
-            />
+            <Field label="Title" htmlFor="notice-title" className="mb-3">
+              <input
+                id="notice-title"
+                type="text"
+                value={sheet.title}
+                onChange={(e) => setSheet({ ...sheet, title: e.target.value })}
+                placeholder="e.g. Airport meeting point changed"
+                className={INPUT_CLASSES}
+              />
+            </Field>
 
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="notice-content">
-              Notice
-            </label>
-            <textarea
-              id="notice-content"
-              value={sheet.content}
-              onChange={(e) => setSheet({ ...sheet, content: e.target.value })}
-              placeholder="Write it the way you'd say it…"
-              rows={5}
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
-            />
+            <Field label="Notice" htmlFor="notice-content" className="mb-3">
+              <textarea
+                id="notice-content"
+                value={sheet.content}
+                onChange={(e) => setSheet({ ...sheet, content: e.target.value })}
+                placeholder="Write it the way you'd say it…"
+                rows={5}
+                className={TEXTAREA_CLASSES}
+              />
+            </Field>
 
             <button
               type="button"
               onClick={() => setSheet({ ...sheet, isPinned: !sheet.isPinned })}
               aria-pressed={sheet.isPinned}
-              className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+              className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-ui-body text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
             >
               <span className="text-left">
-                <span className="block font-sans text-sm font-medium text-ui-text">Pin to top</span>
-                <span className="block text-xs text-ui-muted">
+                <span className="block font-sans text-ui-secondary font-medium text-ui-text">Pin to top</span>
+                <span className="block text-ui-caption text-ui-muted">
                   Pinned notices stay first and always show in full.
                 </span>
               </span>
@@ -451,11 +457,11 @@ export default function NoticesManager({
                 });
               }}
               aria-pressed={sheet.isUrgent}
-              className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+              className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-ui-body text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
             >
               <span className="text-left">
-                <span className="block font-sans text-sm font-medium text-ui-text">Mark as urgent</span>
-                <span className="block text-xs text-ui-muted">
+                <span className="block font-sans text-ui-secondary font-medium text-ui-text">Mark as urgent</span>
+                <span className="block text-ui-caption text-ui-muted">
                   {sheet.mode === "create"
                     ? "Emails travellers right away and marks it Important on the wall."
                     : "Shows as Important on the wall. Email only goes out when a notice is first posted."}
@@ -474,7 +480,7 @@ export default function NoticesManager({
               </span>
             </button>
 
-            <p className="font-sans text-sm font-medium text-ui-text mb-1">Take this down after</p>
+            <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Take this down after</p>
             <div className="flex flex-wrap gap-2 mb-1" role="group" aria-label="Take this down after">
               {EXPIRY_PRESETS.map((p) => (
                 <button
@@ -482,7 +488,7 @@ export default function NoticesManager({
                   type="button"
                   onClick={() => setSheet({ ...sheet, expiryPreset: p.key })}
                   aria-pressed={sheet.expiryPreset === p.key}
-                  className={`min-h-[44px] rounded-full border px-3.5 text-sm font-medium ${
+                  className={`min-h-11 rounded-full border px-4 text-ui-secondary font-medium ${
                     sheet.expiryPreset === p.key
                       ? "border-primary bg-primary text-[var(--color-on-primary)]"
                       : "border-ui-border-strong bg-surface text-ui-text"
@@ -492,7 +498,7 @@ export default function NoticesManager({
                 </button>
               ))}
             </div>
-            <p className="text-xs text-ui-muted mb-3">
+            <p className="text-ui-caption text-ui-muted mb-3">
               {sheet.expiryPreset === "keep" && sheet.currentExpiresAt
                 ? `Comes down ${fmtDate(sheet.currentExpiresAt)} — tap a length to change it.`
                 : sheet.expiryPreset === "never"
@@ -513,13 +519,13 @@ export default function NoticesManager({
                   });
                 }}
                 aria-pressed={sheet.emailTravellers}
-                className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+                className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-ui-body text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
               >
                 <span className="text-left">
-                  <span className="block font-sans text-sm font-medium text-ui-text">
+                  <span className="block font-sans text-ui-secondary font-medium text-ui-text">
                     Email travellers
                   </span>
-                  <span className="block text-xs text-ui-muted">
+                  <span className="block text-ui-caption text-ui-muted">
                     This will email {memberCount}{" "}
                     {memberCount === 1 ? "traveller" : "travellers"}.
                   </span>
@@ -538,33 +544,18 @@ export default function NoticesManager({
               </button>
             )}
 
-            <button
-              type="button"
-              disabled={busy || !sheet.title.trim() || !sheet.content.trim()}
-              onClick={() => void save()}
-              className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              {busy
-                ? "Saving…"
-                : sheet.mode === "edit"
-                  ? "Save changes"
-                  : sheet.emailTravellers && memberCount > 0
-                    ? "Post and email"
-                    : "Post notice"}
-            </button>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* Undo toast */}
       {toast && (
         <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
           <div className="rounded-ui-lg bg-ui-text text-white px-4 py-3 flex items-center justify-between shadow-raise font-sans">
-            <span className="text-sm truncate">Deleted “{toast.label}”</span>
+            <span className="text-ui-secondary truncate">Deleted “{toast.label}”</span>
             <button
               type="button"
               onClick={() => void bringBack(toast.noticeId)}
-              className="text-sm font-semibold text-white underline px-2 shrink-0 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="text-ui-secondary font-semibold text-white underline px-2 shrink-0 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Undo
             </button>

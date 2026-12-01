@@ -8,6 +8,9 @@ import { Icon } from "./Icon";
  * (never derived from the owner's palette, so they can't clash
  * with her brand colours); the ONE brand accent stays reserved
  * for state — active tab, primary actions, focus.
+ *
+ * UI round 2 (2026-12-01): row wells 40px (icon 20, r12),
+ * dashboard wells 56px (icon 28, r16). Hues unchanged.
  */
 
 export type IconBadgeTone = "brand" | "sky" | "emerald" | "amber" | "stone";
@@ -23,13 +26,18 @@ const TONES: Record<IconBadgeTone, string> = {
 interface IconBadgeProps {
   icon: LucideIcon;
   tone?: IconBadgeTone;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   className?: string;
 }
 
 export function IconBadge({ icon, tone = "brand", size = "md", className = "" }: IconBadgeProps) {
-  const box = size === "sm" ? "h-8 w-8 rounded-ui-sm" : "h-9 w-9 rounded-ui";
-  const glyph = size === "sm" ? 16 : 18;
+  const box =
+    size === "sm"
+      ? "h-8 w-8 rounded-ui-sm"
+      : size === "lg"
+        ? "h-14 w-14 rounded-ui-lg"
+        : "h-10 w-10 rounded-ui";
+  const glyph = size === "sm" ? 16 : size === "lg" ? 28 : 20;
   return (
     <span className={`inline-flex shrink-0 items-center justify-center ${box} ${TONES[tone]} ${className}`}>
       <Icon icon={icon} size={glyph} />

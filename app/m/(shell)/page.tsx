@@ -34,10 +34,10 @@ export default async function MobileHomePage() {
   const newInquiries = await newInquiryCount();
   return (
     <div>
-      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mb-1">
+      <h1 className="font-sans text-ui-title font-semibold text-ui-text mb-1">
         What would you like to do?
       </h1>
-      <p className="font-sans text-[13px] leading-[18px] text-ui-muted mb-4">
+      <p className="font-sans text-ui-secondary text-ui-muted mb-4">
         Tap a button to get started.
       </p>
       <div className="grid grid-cols-2 gap-3">
@@ -45,21 +45,21 @@ export default async function MobileHomePage() {
           <Link
             key={b.href}
             href={b.href}
-            className="relative block rounded-ui-lg border border-ui-border bg-surface p-3 shadow-card transition duration-100 hover:border-primary active:scale-[0.99] active:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            className="relative block rounded-ui-lg border border-ui-border bg-surface p-3 shadow-card transition duration-press hover:border-primary active:scale-[0.98] active:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             {b.href === "/m/people" && newInquiries > 0 && (
               <span
-                className="absolute top-2 right-2 min-w-5 h-5 px-1 rounded-full bg-info text-white text-xs font-semibold flex items-center justify-center"
+                className="absolute top-2 right-2 min-w-5 h-5 px-1 rounded-full bg-info text-white text-ui-caption font-semibold flex items-center justify-center"
                 aria-label={`${newInquiries} new ${newInquiries === 1 ? "inquiry" : "inquiries"}`}
               >
                 {newInquiries}
               </span>
             )}
             <IconBadge icon={b.icon} tone={b.tone} />
-            <span className="block font-sans text-[15px] font-semibold leading-5 text-ui-text mt-2">
+            <span className="block font-sans text-ui-row font-semibold text-ui-text mt-2">
               {b.label}
             </span>
-            <span className="block font-sans text-xs leading-4 text-ui-muted mt-0.5">{b.blurb}</span>
+            <span className="block font-sans text-ui-caption leading-4 text-ui-muted mt-1">{b.blurb}</span>
           </Link>
         ))}
       </div>

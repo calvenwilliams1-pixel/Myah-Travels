@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import MemberCard, { type MemberCardData } from "./MemberCard";
 import AddTravellerSheet from "./AddTravellerSheet";
+import { Plus } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 
 export default function PeopleSection({
@@ -24,16 +26,16 @@ export default function PeopleSection({
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            + Add
+            <Icon icon={Plus} size={16} /> Add
           </button>
         }
       >
         Travellers ({members.length})
       </SectionHeader>
       {members.length === 0 ? (
-        <p className="text-sm text-ui-muted">No travellers yet. Add the first one.</p>
+        <p className="text-ui-secondary text-ui-muted">No travellers yet. Add the first one.</p>
       ) : (
         <div className="space-y-3">
           {members.map((m) => (

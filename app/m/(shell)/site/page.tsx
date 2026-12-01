@@ -1,9 +1,9 @@
 import React from "react";
-import Link from "next/link";
 import { Home, Images, Palette } from "lucide-react";
 import { IconBadge } from "@/components/ui/IconBadge";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
+import { BackLink } from "@/components/ui/BackLink";
 
 export const dynamic = "force-dynamic";
 
@@ -15,16 +15,11 @@ export const dynamic = "force-dynamic";
 export default function MobileSiteHubPage() {
   return (
     <div>
-      <Link
-        href="/m"
-        className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        ← Home
-      </Link>
-      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mt-2 mb-1">
+      <BackLink href="/m">Home</BackLink>
+      <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-1">
         Your site
       </h1>
-      <p className="text-sm text-ui-muted mb-4">How your website looks to visitors.</p>
+      <p className="text-ui-secondary text-ui-muted mb-4">How your website looks to visitors.</p>
       <ListGroup aria-label="Your site">
         <ListRow
           href="/m/welcome"

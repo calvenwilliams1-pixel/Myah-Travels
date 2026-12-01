@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
 import PhotoField from "@/components/shared/PhotoField";
 import { IconButton } from "@/components/ui/IconButton";
+import { INPUT_CLASSES, LABEL_CLASSES, SELECT_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_DANGER, CTA_PRIMARY } from "@/components/ui/cta-classes";
 import SuggestionList, { type SuggestionItem } from "@/components/mobile/SuggestionList";
 import { filterAndRank } from "@/lib/client/suggestion-rank";
 import { useToast } from "@/components/ui/toast/ToastProvider";
@@ -236,15 +239,32 @@ export default function StaySheet({
   const canSave = !saving && name.trim() !== "" && checkIn !== "" && checkOut !== "";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true">
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
-        <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
-          <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
+    <Sheet
+      title={editing ? "Edit stay" : "Add a stay"}
+      trailing={<IconButton icon={X} label="Cancel" onClick={onClose} className="-mr-2" />}
+      footer={
+        <div className="space-y-2">
+          <button
+            type="button"
+            disabled={!canSave}
+            onClick={save}
+            className={CTA_PRIMARY}
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+          {editing && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={remove}
+              className={CTA_DANGER}
+            >
+              Remove this stay
+            </button>
+          )}
         </div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">{editing ? "Edit stay" : "Add a stay"}</h2>
-          <IconButton icon={X} label="Cancel" onClick={onClose} className="-mr-2" />
-        </div>
+      }
+    >
 
         <div className="grid grid-cols-3 gap-2 mb-3">
           {KINDS.map((k) => (
@@ -252,7 +272,7 @@ export default function StaySheet({
               key={k.value}
               type="button"
               onClick={() => setKind(k.value)}
-              className={`rounded-ui border px-2 py-2.5 font-sans text-sm font-medium min-h-11 transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              className={`rounded-ui border px-2 py-2 font-sans text-ui-secondary font-medium min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 kind === k.value
                   ? "bg-primary text-[var(--color-on-primary)] border-primary"
                   : "bg-surface text-ui-text border-ui-border-strong"
@@ -263,7 +283,7 @@ export default function StaySheet({
           ))}
         </div>
 
-        <label className="block font-sans text-sm font-medium text-ui-text mb-1">
+        <label className={LABEL_CLASSES}>
           {kind === "cruise" ? "Ship" : kind === "resort" ? "Resort" : "Hotel"}
         </label>
         <input
@@ -275,7 +295,7 @@ export default function StaySheet({
             if (picked && e.target.value !== picked.label) setPicked(null);
           }}
           placeholder={kind === "cruise" ? "Start typing the ship name" : "e.g. Hotel Riu Palace"}
-          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-2"
+          className={`${INPUT_CLASSES} mb-2`}
           maxLength={160}
         />
 
@@ -293,7 +313,7 @@ export default function StaySheet({
                   setName(m.ship);
                   setCruiseLine(m.line);
                 }}
-                className="rounded-full border border-ui-border-strong bg-canvas px-3.5 min-h-11 inline-flex items-center font-sans text-sm text-ui-text transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="rounded-full border border-ui-border-strong bg-canvas px-4 min-h-11 inline-flex items-center font-sans text-ui-secondary text-ui-text transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {m.ship} · {m.line}
               </button>
@@ -301,7 +321,7 @@ export default function StaySheet({
           </div>
         )}
         {kind === "cruise" && cruiseLine && (
-          <p className="text-xs text-ui-muted mb-3">{cruiseLine}</p>
+          <p className="text-ui-caption text-ui-muted mb-3">{cruiseLine}</p>
         )}
 
         {kind !== "cruise" && catalogs && catalogs.recentStays.length > 0 && !editing && name.trim() === "" && (
@@ -311,7 +331,7 @@ export default function StaySheet({
                 key={r}
                 type="button"
                 onClick={() => setName(r)}
-                className="rounded-full border border-ui-border-strong bg-canvas px-3.5 min-h-11 inline-flex items-center font-sans text-sm text-ui-text transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="rounded-full border border-ui-border-strong bg-canvas px-4 min-h-11 inline-flex items-center font-sans text-ui-secondary text-ui-text transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {r}
               </button>
@@ -321,11 +341,11 @@ export default function StaySheet({
 
         {kind === "resort" && catalogs && (
           <>
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1">Brand</label>
+            <label className={LABEL_CLASSES}>Brand</label>
             <select
               value={resortBrand}
               onChange={(e) => setResortBrand(e.target.value)}
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+              className={`${SELECT_CLASSES} mb-3`}
             >
               <option value="">Pick a brand (optional)</option>
               {catalogs.resortBrands.map((b) => (
@@ -334,14 +354,14 @@ export default function StaySheet({
                 </option>
               ))}
             </select>
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1">Meals</label>
+            <label className={LABEL_CLASSES}>Meals</label>
             <div className="flex flex-wrap gap-2 mb-3">
               {MEAL_PLANS.map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setMealPlan(mealPlan === p ? "" : p)}
-                  className={`rounded-full border px-3.5 min-h-11 inline-flex items-center font-sans text-sm transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`rounded-full border px-4 min-h-11 inline-flex items-center font-sans text-ui-secondary transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     mealPlan === p
                       ? "bg-primary text-[var(--color-on-primary)] border-primary"
                       : "border-ui-border-strong bg-canvas text-ui-text"
@@ -356,18 +376,18 @@ export default function StaySheet({
 
         <div className="grid grid-cols-2 gap-3 mb-3">
           <div>
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1">
+            <label className={LABEL_CLASSES}>
               {kind === "cruise" ? "Sails" : "Check-in"}
             </label>
             <input
               type="date"
               value={checkIn}
               onChange={(e) => setCheckIn(e.target.value)}
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+              className={INPUT_CLASSES}
             />
           </div>
           <div>
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1">
+            <label className={LABEL_CLASSES}>
               {kind === "cruise" ? "Returns" : "Check-out"}
             </label>
             <input
@@ -375,7 +395,7 @@ export default function StaySheet({
               value={checkOut}
               min={checkIn || undefined}
               onChange={(e) => setCheckOut(e.target.value)}
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+              className={INPUT_CLASSES}
             />
           </div>
         </div>
@@ -383,9 +403,9 @@ export default function StaySheet({
         <button
           type="button"
           onClick={() => setShowMore((v) => !v)}
-          className="font-sans text-sm font-medium text-[var(--color-primary-text)] mb-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] mb-3 min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          {showMore ? "− Fewer details" : "+ More details"}
+          {showMore ? (<><Icon icon={Minus} size={16} /> Fewer details</>) : (<><Icon icon={Plus} size={16} /> More details</>)}
         </button>
 
         <div className="mb-3">
@@ -411,61 +431,61 @@ export default function StaySheet({
               <>
                 <div className="grid grid-cols-2 gap-3 mb-3">
                   <div>
-                    <label className="block font-sans text-sm font-medium text-ui-text mb-1">Cabin</label>
+                    <label className={LABEL_CLASSES}>Cabin</label>
                     <input
                       type="text"
                       value={cabin}
                       onChange={(e) => setCabin(e.target.value)}
-                      className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                      className={INPUT_CLASSES}
                       maxLength={80}
                     />
                   </div>
                   <div>
-                    <label className="block font-sans text-sm font-medium text-ui-text mb-1">Deck</label>
+                    <label className={LABEL_CLASSES}>Deck</label>
                     <input
                       type="text"
                       value={deck}
                       onChange={(e) => setDeck(e.target.value)}
-                      className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                      className={INPUT_CLASSES}
                       maxLength={80}
                     />
                   </div>
                 </div>
-                <label className="block font-sans text-sm font-medium text-ui-text mb-1">Leaves from</label>
+                <label className={LABEL_CLASSES}>Leaves from</label>
                 <input
                   type="text"
                   value={embarkPort}
                   onChange={(e) => setEmbarkPort(e.target.value)}
-                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+                  className={`${INPUT_CLASSES} mb-3`}
                   maxLength={120}
                 />
-                <label className="block font-sans text-sm font-medium text-ui-text mb-1">Returns to</label>
+                <label className={LABEL_CLASSES}>Returns to</label>
                 <input
                   type="text"
                   value={disembarkPort}
                   onChange={(e) => setDisembarkPort(e.target.value)}
-                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+                  className={`${INPUT_CLASSES} mb-3`}
                   maxLength={120}
                 />
               </>
             )}
             {kind !== "cruise" && (
               <>
-                <label className="block font-sans text-sm font-medium text-ui-text mb-1">Address</label>
+                <label className={LABEL_CLASSES}>Address</label>
                 <input
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+                  className={`${INPUT_CLASSES} mb-3`}
                   maxLength={300}
                 />
               </>
             )}
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1">Note</label>
+            <label className={LABEL_CLASSES}>Note</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+              className={`${TEXTAREA_CLASSES} mb-3`}
               rows={3}
               maxLength={2000}
             />
@@ -473,30 +493,11 @@ export default function StaySheet({
         )}
 
         {error && (
-          <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
+          <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
             Not saved yet. {error}
           </p>
         )}
 
-        <button
-          type="button"
-          disabled={!canSave}
-          onClick={save}
-          className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-        {editing && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={remove}
-            className="w-full rounded-ui border border-danger/30 bg-surface text-danger font-medium py-3 mt-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-          >
-            Remove this stay
-          </button>
-        )}
-      </div>
-    </div>
+    </Sheet>
   );
 }

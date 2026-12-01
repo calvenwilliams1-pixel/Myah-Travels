@@ -3,13 +3,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown, Paperclip, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Paperclip, X } from "lucide-react";
 import DocumentViewer from "@/components/portal/DocumentViewer";
 import { statusLabel, statusPillClass } from "./InquiriesList";
 import { Icon } from "@/components/ui/Icon";
 import { IconButton } from "@/components/ui/IconButton";
+import { Sheet } from "@/components/ui/Sheet";
+import { TEXTAREA_CLASSES } from "@/components/ui/Field";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import type { InquiryDetail } from "@/lib/mobile-api/clients";
+import { BackLink } from "@/components/ui/BackLink";
 
 /**
  * Inquiry detail (phone). Contact actions first (call/email), trip
@@ -175,15 +178,13 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
   return (
     <div className="space-y-4">
       <div>
-        <Link href="/m/people?tab=inquiries" className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          ← Inquiries
-        </Link>
+        <BackLink href="/m/people?tab=inquiries">Inquiries</BackLink>
         <div className="flex items-start justify-between gap-2 mt-1">
-          <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text">{inquiry.fullName}</h1>
+          <h1 className="font-sans text-ui-title font-semibold text-ui-text">{inquiry.fullName}</h1>
           <button
             type="button"
             onClick={() => setSheetOpen(true)}
-            className={`flex items-center gap-1 text-xs px-2.5 min-h-11 rounded-full font-sans font-medium whitespace-nowrap transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${statusPillClass(status)}`}
+            className={`flex items-center gap-1 text-ui-caption px-3 min-h-11 rounded-full font-sans font-medium whitespace-nowrap transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${statusPillClass(status)}`}
             aria-label={`Status: ${statusLabel(status)}. Tap to change.`}
           >
             {statusLabel(status)}
@@ -191,40 +192,40 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
           </button>
         </div>
         {inquiry.createdAt && (
-          <p className="text-sm text-ui-muted">Received {fmtDate(inquiry.createdAt)}</p>
+          <p className="text-ui-secondary text-ui-muted">Received {fmtDate(inquiry.createdAt)}</p>
         )}
       </div>
 
       {conflict && (
-        <div className="rounded-ui bg-warning/10 border border-warning/30 px-3 py-2">
-          <p className="text-sm text-amber-900">{conflict}</p>
+        <div className="rounded-ui bg-ui-warning-bg border border-ui-warning/30 px-3 py-2">
+          <p className="text-ui-secondary text-ui-warning">{conflict}</p>
           <button
             type="button"
             onClick={() => router.refresh()}
-            className="mt-1.5 font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="mt-2 font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Refresh
           </button>
         </div>
       )}
-      {error && <p className="text-sm text-red-800">{error}</p>}
+      {error && <p className="text-ui-secondary text-ui-danger">{error}</p>}
 
       {showReturnChip && status === "new" && (
         <div className="flex items-center justify-between gap-2 rounded-ui bg-info/10 border border-info/20 px-3 py-2">
-          <p className="text-sm text-blue-900">Mark as contacted?</p>
+          <p className="text-ui-secondary text-blue-900">Mark as contacted?</p>
           <div className="flex gap-2">
             <button
               type="button"
               disabled={busy}
               onClick={() => changeStatus("contacted")}
-              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-1.5 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-ui-secondary font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Mark contacted
             </button>
             <button
               type="button"
               onClick={() => setShowReturnChip(false)}
-              className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-1.5 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Not now
             </button>
@@ -235,16 +236,16 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
       {person && (
         <Link
           href={`/m/people/${person.id}`}
-          className="block bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="block bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <p className="font-sans font-medium text-ui-text">This is a client now</p>
-          <p className="font-sans text-sm text-[var(--color-primary-text)] mt-0.5">Client notes →</p>
+          <p className="flex items-center gap-1 font-sans text-ui-secondary text-[var(--color-primary-text)] mt-1">Client notes <Icon icon={ArrowRight} size={16} /></p>
         </Link>
       )}
 
       <div className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card">
         <SectionHeader className="mb-2">Contact</SectionHeader>
-        <div className="space-y-2 text-sm">
+        <div className="space-y-2 text-ui-secondary">
           {inquiry.email && (
             <p>
               <a
@@ -252,7 +253,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
                 onClick={() => {
                   contactedViaRef.current = true;
                 }}
-                className="font-sans text-[var(--color-primary-text)] font-medium break-all min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="font-sans text-[var(--color-primary-text)] font-medium break-all min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {inquiry.email}
               </a>
@@ -265,7 +266,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
                 onClick={() => {
                   contactedViaRef.current = true;
                 }}
-                className="font-sans text-[var(--color-primary-text)] font-medium min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="font-sans text-[var(--color-primary-text)] font-medium min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {inquiry.phone}
               </a>
@@ -291,7 +292,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
 
       <div className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card">
         <SectionHeader className="mb-2">Trip details</SectionHeader>
-        <div className="space-y-1.5 text-sm text-ui-text">
+        <div className="space-y-2 text-ui-secondary text-ui-text">
           <p>
             <span className="text-ui-muted">Destination:</span>{" "}
             {inquiry.destination || "—"}
@@ -309,8 +310,8 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
         </div>
         {inquiry.customStatement && (
           <div className="mt-3">
-            <p className="text-sm text-ui-muted">In their words:</p>
-            <p className="text-sm text-ui-text mt-0.5 whitespace-pre-wrap">
+            <p className="text-ui-secondary text-ui-muted">In their words:</p>
+            <p className="text-ui-secondary text-ui-text mt-1 whitespace-pre-wrap">
               {inquiry.customStatement}
             </p>
           </div>
@@ -324,7 +325,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
             {attachments.map((att) =>
               isImageMime(att.mime) ? (
                 <div key={att.id} className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 font-sans text-sm text-ui-text truncate">
+                  <span className="flex items-center gap-2 font-sans text-ui-secondary text-ui-text truncate">
                     <Icon icon={Paperclip} size={16} className="shrink-0 text-ui-subtle" />
                     {att.filename}
                     {att.size != null ? (
@@ -342,9 +343,9 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
                 <a
                   key={att.id}
                   href={`${att.url}?download=1`}
-                  className="flex items-center justify-between gap-2 text-sm min-h-[44px] rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="flex items-center justify-between gap-2 text-ui-secondary min-h-11 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <span className="flex items-center gap-1.5 font-sans text-ui-text truncate">
+                  <span className="flex items-center gap-2 font-sans text-ui-text truncate">
                     <Icon icon={Paperclip} size={16} className="shrink-0 text-ui-subtle" />
                     {att.filename}
                     {att.size != null ? (
@@ -356,7 +357,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
               )
             )}
           </div>
-          <p className="text-xs text-ui-muted mt-2">
+          <p className="text-ui-caption text-ui-muted mt-2">
             Sent by the client. Only you can see this.
           </p>
         </div>
@@ -364,14 +365,14 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
 
       {possibleDuplicates.length > 0 && (
         <div className="rounded-ui bg-canvas border border-ui-border px-3 py-2">
-          <p className="text-sm text-ui-text">
+          <p className="text-ui-secondary text-ui-text">
             Same email or phone as {possibleDuplicates.length} other{" "}
             {possibleDuplicates.length === 1 ? "inquiry" : "inquiries"}.
           </p>
-          <div className="mt-1 space-y-0.5">
+          <div className="mt-1 space-y-1">
             {possibleDuplicates.map((d) => (
-              <p key={d.id} className="text-sm">
-                <Link href={`/m/inquiries/${d.id}`} className="font-sans text-[var(--color-primary-text)] font-medium min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <p key={d.id} className="text-ui-secondary">
+                <Link href={`/m/inquiries/${d.id}`} className="font-sans text-[var(--color-primary-text)] font-medium min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                   View {d.fullName}
                 </Link>
                 <span className="text-ui-muted">
@@ -392,15 +393,15 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
         {person ? (
           <>
             {inquiry.notes ? (
-              <p className="text-sm text-ui-text whitespace-pre-wrap">{inquiry.notes}</p>
+              <p className="text-ui-secondary text-ui-text whitespace-pre-wrap">{inquiry.notes}</p>
             ) : (
-              <p className="text-sm text-ui-muted">No notes from back then.</p>
+              <p className="text-ui-secondary text-ui-muted">No notes from back then.</p>
             )}
             <Link
               href={`/m/people/${person.id}`}
-              className="mt-2 font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="mt-2 font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              Client notes →
+              Client notes <Icon icon={ArrowRight} size={16} />
             </Link>
           </>
         ) : (
@@ -413,7 +414,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
               }}
               rows={4}
               placeholder="Anything to remember about this inquiry…"
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+              className={TEXTAREA_CLASSES}
               aria-label="Inquiry notes"
             />
             <div className="flex items-center gap-3 mt-2">
@@ -421,31 +422,24 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
                 type="button"
                 disabled={busy || !notesDirty}
                 onClick={saveNotes}
-                className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-4 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="rounded-ui bg-primary text-[var(--color-on-primary)] text-ui-secondary font-medium px-4 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 {busy ? "Saving…" : "Save notes"}
               </button>
-              {notesSaved && <span className="text-sm text-green-800">Saved.</span>}
+              {notesSaved && <span className="text-ui-secondary text-ui-success">Saved.</span>}
             </div>
           </>
         )}
       </div>
 
       {sheetOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Change status"
+        <Sheet
+          title="Status"
+          ariaLabel="Change status"
+          trailing={
+            <IconButton icon={X} label="Cancel" onClick={() => setSheetOpen(false)} className="-mr-2" />
+          }
         >
-          <div className="w-full max-w-2xl rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
-            <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
-              <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
-            </div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Status</h2>
-              <IconButton icon={X} label="Cancel" onClick={() => setSheetOpen(false)} className="-mr-2" />
-            </div>
             <div className="space-y-2">
               {STATUS_ROWS.map((row) => (
                 <button
@@ -453,7 +447,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
                   type="button"
                   disabled={busy}
                   onClick={() => changeStatus(row.key)}
-                  className={`w-full text-left rounded-ui border px-3 py-2.5 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`w-full text-left rounded-ui border px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     status === row.key
                       ? "border-primary bg-info/10"
                       : "border-ui-border bg-surface"
@@ -463,22 +457,21 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
                     <span className="font-sans font-medium text-ui-text">{row.label}</span>
                     {status === row.key && <Icon icon={Check} size={18} className="text-[var(--color-primary-text)]" />}
                   </span>
-                  <span className="block text-sm text-ui-muted">{row.hint}</span>
+                  <span className="block text-ui-secondary text-ui-muted">{row.hint}</span>
                 </button>
               ))}
             </div>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {toast && (
         <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
-          <div className="flex items-center gap-3 rounded-full bg-ui-text text-white font-sans text-sm px-4 py-2.5 shadow-raise">
+          <div className="flex items-center gap-3 rounded-full bg-ui-text text-white font-sans text-ui-secondary px-4 py-2 shadow-raise">
             <span>Marked as {statusLabel(toast.next)}</span>
             <button
               type="button"
               onClick={undoStatus}
-              className="font-semibold text-amber-300 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="font-semibold text-amber-300 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Undo
             </button>

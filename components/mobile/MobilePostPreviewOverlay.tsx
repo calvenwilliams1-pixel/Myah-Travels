@@ -11,6 +11,8 @@ import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { BlockData, Template } from "@/types/blocks";
 import PostPreviewFrame from "./PostPreviewFrame";
+import { ArrowLeft } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 
 export interface PostPreviewSnapshot {
   title: string;
@@ -55,11 +57,11 @@ export default function MobilePostPreviewOverlay({
           <button
             type="button"
             onClick={onClose}
-            className="font-sans text-sm text-[var(--color-primary-text)] hover:underline min-h-[44px] flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="font-sans text-ui-secondary text-[var(--color-primary-text)] hover:underline min-h-11 flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            ← Back to editing
+            <Icon icon={ArrowLeft} size={16} /> Back to editing
           </button>
-          <span className="text-xs font-medium rounded-full px-2.5 py-1 bg-black/[0.05] text-ui-muted">
+          <span className="text-ui-caption font-medium rounded-full px-3 py-1 bg-black/[0.05] text-ui-muted">
             {snapshot.pillText}
           </span>
         </div>

@@ -1,5 +1,5 @@
 import React from "react";
-import type { LucideIcon } from "lucide-react";
+import { Check, type LucideIcon } from "lucide-react";
 import { Icon } from "./Icon";
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -8,6 +8,8 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   isLoading?: boolean;
   /** UI polish pass: leading lucide icon, always paired with the label. */
   icon?: LucideIcon;
+  /** UI round 2: brief "✓ Saved" morph after a successful save. */
+  saved?: boolean;
 }
 
 export function Button({
@@ -15,14 +17,15 @@ export function Button({
   size = "md",
   isLoading = false,
   icon,
+  saved = false,
   className = "",
   children,
   disabled,
   type,
   ...props
 }: ButtonProps) {
-  const baseStyles = "inline-flex items-center justify-center font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed";
-  
+  const baseStyles = "inline-flex items-center justify-center font-medium rounded-lg transition duration-press active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100";
+
   const variants = {
     primary: "bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-dark)] focus:ring-[var(--color-primary)]",
     secondary: "bg-white text-[var(--color-primary)] border border-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white focus:ring-[var(--color-primary)]",
@@ -32,15 +35,15 @@ export function Button({
     // UI polish pass: quiet tinted action on the new tokens.
     subtle: "bg-black/[0.05] text-ui-text hover:bg-black/[0.08] focus:ring-primary",
   };
-  
+
   const sizes = {
     sm: "px-3 py-1.5 text-sm",
     md: "px-4 py-2 text-base",
     lg: "px-6 py-3 text-lg",
-    // UI polish pass: 44px touch target for the phone app.
-    touch: "min-h-11 px-4 py-2.5 text-[15px] gap-2",
+    // UI round 2: 52px primary-action height for the phone app.
+    touch: "min-h-[52px] px-4 py-3 text-ui-body gap-2",
   };
-  
+
   return (
     <button
       type={type ?? "button"}
@@ -54,8 +57,9 @@ export function Button({
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
         </svg>
       )}
-      {!isLoading && icon && <Icon icon={icon} size={18} className="mr-2" />}
-      {children}
+      {!isLoading && saved && <Icon icon={Check} size={18} className="mr-2" />}
+      {!isLoading && !saved && icon && <Icon icon={icon} size={18} className="mr-2" />}
+      {saved ? "Saved" : children}
     </button>
   );
 }

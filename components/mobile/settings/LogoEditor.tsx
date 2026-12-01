@@ -134,7 +134,7 @@ export function LogoEditor({
       {uploadError && <ErrorBanner message={uploadError} />}
 
       <div className="overflow-hidden rounded-ui-lg border border-ui-border bg-white shadow-card mb-4">
-        <div className="flex items-center min-h-[56px] px-4 py-3">
+        <div className="flex items-center min-h-14 px-4 py-3">
           {previewSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -143,13 +143,13 @@ export function LogoEditor({
               className="max-h-10 max-w-[220px] object-contain"
             />
           ) : (
-            <span className="text-lg font-semibold text-gray-900 truncate">
+            <span className="text-ui-row font-semibold text-gray-900 truncate">
               {siteName || "MyCalTravels"}
             </span>
           )}
         </div>
       </div>
-      <p className="text-sm text-ui-muted mb-4">
+      <p className="text-ui-secondary text-ui-muted mb-4">
         {selected !== null
           ? "This shows at the top of every page."
           : "Using your site name at the top of every page."}
@@ -160,7 +160,7 @@ export function LogoEditor({
           variant="secondary"
           onClick={() => fileRef.current?.click()}
           disabled={uploading}
-          className="min-h-[44px]"
+          className="min-h-11"
         >
           <ImagePlus className="h-4 w-4 mr-2" aria-hidden="true" />
           {uploading ? "Uploading…" : "Upload a new logo"}
@@ -170,7 +170,7 @@ export function LogoEditor({
             variant="ghost"
             onClick={() => setSelected(null)}
             disabled={selected === null}
-            className="min-h-[44px]"
+            className="min-h-11"
           >
             Use my name instead
           </Button>
@@ -189,9 +189,9 @@ export function LogoEditor({
       </div>
 
       {loadingCandidates ? (
-        <p className="text-sm text-ui-muted">Loading your images…</p>
+        <p className="text-ui-secondary text-ui-muted">Loading your images…</p>
       ) : candidates.length === 0 ? (
-        <p className="text-sm text-ui-muted">
+        <p className="text-ui-secondary text-ui-muted">
           No images yet. Upload a logo to get started.
         </p>
       ) : (
@@ -230,10 +230,10 @@ export function LogoEditor({
 
       <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface shadow-card px-4 py-3">
-          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-[44px] flex-1">
+          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-11 flex-1">
             {saving ? "Saving…" : selected === null ? "Use my name" : "Use this logo"}
           </Button>
-          {dirty && !saving && <span className="text-sm text-ui-muted">Unsaved changes</span>}
+          {dirty && !saving && <span className="text-ui-secondary text-ui-muted">Unsaved changes</span>}
         </div>
       </div>
       <div className="h-24" aria-hidden="true" />

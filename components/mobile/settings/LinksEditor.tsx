@@ -10,6 +10,7 @@
 
 import React, { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { INPUT_CLASSES } from "@/components/ui/Field";
 import { codePointLength } from "@/lib/welcome";
 import { SETTINGS_CAPS } from "@/lib/settings/normalize";
 import {
@@ -23,7 +24,7 @@ function Counter({ value, cap }: { value: string; cap: number }) {
   const len = codePointLength(value);
   if (len < cap * 0.85) return null;
   return (
-    <span className={`text-xs ${len > cap ? "text-red-700 font-semibold" : "text-ui-muted"}`}>
+    <span className={`text-ui-caption ${len > cap ? "text-red-700 font-semibold" : "text-ui-muted"}`}>
       {len}/{cap}
     </span>
   );
@@ -79,9 +80,9 @@ export function LinksEditor({ initial }: { initial: GroupView }) {
       {conflict && <ConflictBanner onUseLatest={useLatest} onKeepMine={keepMine} />}
       {error && <ErrorBanner message={error} />}
 
-      <div className="space-y-5">
+      <div className="space-y-6">
         <div>
-          <label htmlFor="instagram" className="text-sm font-semibold text-ui-text">
+          <label htmlFor="instagram" className="text-ui-secondary font-semibold text-ui-text">
             Instagram
           </label>
           <input
@@ -92,16 +93,16 @@ export function LinksEditor({ initial }: { initial: GroupView }) {
             placeholder="@yourname"
             autoComplete="off"
             autoCapitalize="none"
-            className="mt-1.5 w-full min-h-[44px] rounded-ui-md border border-ui-border bg-surface px-3 py-2 text-base text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className={`${INPUT_CLASSES} mt-2`}
           />
-          <p className="text-sm text-ui-muted mt-1.5">
+          <p className="text-ui-secondary text-ui-muted mt-2">
             Your name there, or a link to your profile. Shows at the bottom of every page.
           </p>
           <FieldError message={fields?.instagram} />
         </div>
 
         <div>
-          <label htmlFor="youtube" className="text-sm font-semibold text-ui-text">
+          <label htmlFor="youtube" className="text-ui-secondary font-semibold text-ui-text">
             YouTube
           </label>
           <input
@@ -112,9 +113,9 @@ export function LinksEditor({ initial }: { initial: GroupView }) {
             placeholder="@yourchannel"
             autoComplete="off"
             autoCapitalize="none"
-            className="mt-1.5 w-full min-h-[44px] rounded-ui-md border border-ui-border bg-surface px-3 py-2 text-base text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className={`${INPUT_CLASSES} mt-2`}
           />
-          <p className="text-sm text-ui-muted mt-1.5">
+          <p className="text-ui-secondary text-ui-muted mt-2">
             Your channel name, or a link to your channel.
           </p>
           <FieldError message={fields?.youtube} />
@@ -122,7 +123,7 @@ export function LinksEditor({ initial }: { initial: GroupView }) {
 
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="footer-text" className="text-sm font-semibold text-ui-text">
+            <label htmlFor="footer-text" className="text-ui-secondary font-semibold text-ui-text">
               Footer line
             </label>
             <Counter value={footerText} cap={SETTINGS_CAPS.footer_text} />
@@ -133,19 +134,19 @@ export function LinksEditor({ initial }: { initial: GroupView }) {
             onChange={(e) => setFooterText(e.target.value)}
             placeholder="A short line at the bottom of every page"
             rows={3}
-            className="mt-1.5 w-full rounded-ui-md border border-ui-border bg-surface px-3 py-2 text-base text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="mt-2 w-full rounded-ui-md border border-ui-border bg-surface px-3 py-2 text-ui-body text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
-          <p className="text-sm text-ui-muted mt-1.5">Shows at the bottom of every page.</p>
+          <p className="text-ui-secondary text-ui-muted mt-2">Shows at the bottom of every page.</p>
           <FieldError message={fields?.footer_text} />
         </div>
       </div>
 
       <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface shadow-card px-4 py-3">
-          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-[44px] flex-1">
+          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-11 flex-1">
             {saving ? "Saving…" : "Save"}
           </Button>
-          {dirty && !saving && <span className="text-sm text-ui-muted">Unsaved changes</span>}
+          {dirty && !saving && <span className="text-ui-secondary text-ui-muted">Unsaved changes</span>}
         </div>
       </div>
       <div className="h-24" aria-hidden="true" />

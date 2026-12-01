@@ -22,14 +22,46 @@
    * human. Used by the /m primitives in components/ui/; desktop and
    * public inherit them passively. Contrast on canvas: text-muted
    * 6.3:1, text-subtle 4.7:1 — never go lighter for real text.
+   *
+   * UI round 2 (2026-12-01): warmer canvas (#FAF7F2), ink #2B2622
+   * (14:1 on canvas), muted #6B635B (5.5:1), subtle #756D61
+   * (4.8:1), input border #8C8378 (3.7:1 on white — WCAG non-text
+   * floor), muted semantic palette (text on tint ≥6:1), motion
+   * tokens, photo scrim token. Type scale lives in
+   * tailwind.config.js (ui-caption … ui-greeting, rem-based so
+   * Android font scaling applies).
    */
-  --ui-canvas: 247 247 246;
+  --ui-canvas: 250 247 242;
   --ui-surface: 255 255 255;
-  --ui-border: 229 229 226;
-  --ui-border-strong: 208 208 203;
-  --ui-text: 28 28 26;
-  --ui-text-muted: 92 92 87;
-  --ui-text-subtle: 112 112 106;
+  --ui-sunken: 239 236 230;
+  --ui-border: 233 227 216;
+  --ui-border-strong: 211 203 190;
+  --ui-border-input: 140 131 120;
+  --ui-text: 43 38 34;
+  --ui-text-muted: 107 99 91;
+  --ui-text-subtle: 117 109 97;
+  --ui-success: 22 101 52;
+  --ui-success-bg: 231 244 236;
+  --ui-warning: 146 64 14;
+  --ui-warning-bg: 251 243 226;
+  --ui-danger: 153 27 27;
+  --ui-danger-bg: 251 233 231;
+  /* Photo scrim (UI round 2): the ONLY scrim for text on photos —
+     hero/cover banners. Bottom 45% fades to 50% black. */
+  --ui-scrim-bottom: linear-gradient(
+    to top,
+    rgb(0 0 0 / 0.5) 0%,
+    rgb(0 0 0 / 0) 45%
+  );
+  /* Motion tokens (UI round 2): press 90ms, fades 150ms, sheet
+     open 220ms cubic-bezier(0.2,0,0,1), close 160ms ease-in.
+     Transform/opacity only; reduced-motion rule below still wins. */
+  --ui-motion-press: 90ms;
+  --ui-motion-fade: 150ms;
+  --ui-motion-sheet: 220ms;
+  --ui-motion-sheet-close: 160ms;
+  --ui-ease-sheet: cubic-bezier(0.2, 0, 0, 1);
+  --ui-ease-sheet-out: cubic-bezier(0.4, 0, 1, 1);
 }
 
 /* Motion is transform/opacity only in the polish pass; honour the

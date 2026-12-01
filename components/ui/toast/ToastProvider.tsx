@@ -7,6 +7,7 @@ import React, {
   useState,
   useEffect,
 } from "react";
+import { Check, Info, X, type LucideIcon } from "lucide-react";
 
 export type ToastVariant = "success" | "error" | "info";
 
@@ -70,21 +71,23 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-const VARIANT_STYLES: Record<ToastVariant, { bg: string; border: string; icon: string }> = {
+// UI round 2 (2026-12-01): glyphs (✓ ✕ ℹ) replaced with lucide
+// icons — same variants, position and timing.
+const VARIANT_STYLES: Record<ToastVariant, { bg: string; border: string; icon: LucideIcon }> = {
   success: {
     bg: "bg-white",
     border: "border-success/30",
-    icon: "✓",
+    icon: Check,
   },
   error: {
     bg: "bg-white",
     border: "border-danger/30",
-    icon: "✕",
+    icon: X,
   },
   info: {
     bg: "bg-white",
     border: "border-info/30",
-    icon: "ℹ",
+    icon: Info,
   },
 };
 
@@ -123,6 +126,7 @@ function ToastItem({
 }) {
   const style = VARIANT_STYLES[toast.variant];
   const iconColor = VARIANT_ICON_COLORS[toast.variant];
+  const VariantIcon = style.icon;
 
   useEffect(() => {
     const timer = setTimeout(() => onDismiss(toast.id), toast.duration);
@@ -134,7 +138,7 @@ function ToastItem({
       className={`pointer-events-auto flex items-center gap-3 ${style.bg} ${style.border} border rounded-lg shadow-lg px-4 py-3 min-w-[280px] max-w-[400px] animate-slide-in`}
       role="status"
     >
-      <span className={`text-lg font-bold ${iconColor}`}>{style.icon}</span>
+      <VariantIcon size={20} strokeWidth={1.75} aria-hidden="true" className={`shrink-0 ${iconColor}`} />
       <span className="text-sm text-gray-800 flex-1">{toast.message}</span>
       {toast.actions?.map((action) => (
         <button
@@ -152,10 +156,10 @@ function ToastItem({
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}
-        className="text-gray-400 hover:text-gray-600 text-sm"
+        className="text-gray-400 hover:text-gray-600 shrink-0"
         aria-label="Dismiss"
       >
-        ✕
+        <X size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </div>
   );

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getPostById } from "@/lib/content";
 import { parsePostContent } from "@/lib/blocks/parse-post-content";
 import PostPreviewFrame from "@/components/mobile/PostPreviewFrame";
+import { BackLink } from "@/components/ui/BackLink";
 
 export const dynamic = "force-dynamic";
 
@@ -28,13 +29,8 @@ export default async function MobilePostPreviewPage({
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <Link
-          href={`/m/posts/${post.id}`}
-          className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          ← Back to editing
-        </Link>
-        <span className="text-xs font-medium rounded-full px-2.5 py-1 bg-black/[0.05] text-ui-muted">
+        <BackLink href={`/m/posts/${post.id}`}>Back to editing</BackLink>
+        <span className="text-ui-caption font-medium rounded-full px-3 py-1 bg-black/[0.05] text-ui-muted">
           {post.status === "published" ? "Live on your site" : "Preview — not live yet"}
         </span>
       </div>

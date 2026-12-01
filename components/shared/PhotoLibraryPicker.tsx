@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Search, X } from "lucide-react";
 import { photoUrl, type PhotoCategory } from "@/lib/itinerary-photos-shared";
 
 /**
@@ -181,17 +182,17 @@ export default function PhotoLibraryPicker({
             type="button"
             aria-label="Search saved photos"
             onClick={() => setSearchOpen((v) => !v)}
-            className="text-ui-muted text-lg leading-none px-2 py-1"
+            className="flex h-11 w-11 items-center justify-center rounded-ui text-ui-muted"
           >
-            🔍
+            <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
             type="button"
             aria-label="Close"
             onClick={requestClose}
-            className="text-ui-muted text-xl leading-none px-2 py-1"
+            className="flex h-11 w-11 items-center justify-center rounded-ui text-ui-muted"
           >
-            ✕
+            <X size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -203,7 +204,7 @@ export default function PhotoLibraryPicker({
           autoFocus
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search by hotel or place name"
-          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 mb-3 text-sm"
+          className="h-[52px] w-full rounded-ui border border-ui-border-input bg-surface px-4 font-sans text-ui-body text-ui-text placeholder:text-ui-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
         />
       )}
 
@@ -285,13 +286,13 @@ export default function PhotoLibraryPicker({
   if (variant === "mobile") {
     return (
       <div
-        className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40"
+        className="fixed inset-0 z-[60] flex items-end justify-center bg-black/[0.36] animate-fade-in"
         role="dialog"
         aria-modal="true"
         onClick={requestClose}
       >
         <div
-          className="w-full max-w-2xl h-[85vh] rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet flex flex-col"
+          className="w-full max-w-2xl h-[85dvh] rounded-t-ui-sheet bg-surface p-4 pb-6 shadow-sheet flex flex-col animate-sheet-up"
           onClick={(e) => e.stopPropagation()}
         >
           {body}

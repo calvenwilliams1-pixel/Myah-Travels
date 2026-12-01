@@ -19,12 +19,12 @@ export default function MobileShellLayout({
   return (
     <div className="min-h-screen bg-canvas flex flex-col">
       <header className="sticky top-0 z-40 bg-surface border-b border-ui-border">
-        <div className="max-w-2xl mx-auto px-3 h-14 flex items-center justify-between">
+        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
           <span className="font-sans font-semibold text-ui-text">MyCalTravels</span>
           <InstallButton />
         </div>
       </header>
-      <main className="flex-1 w-full max-w-2xl mx-auto px-3 py-4 pb-28">
+      <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-4 pb-28">
         <NewLookNote />
         {children}
       </main>

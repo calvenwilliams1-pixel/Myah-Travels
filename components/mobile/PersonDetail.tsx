@@ -2,11 +2,12 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Luggage } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, Luggage } from "lucide-react";
 import NoteSheet from "./NoteSheet";
 import { Icon } from "@/components/ui/Icon";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import type {
+import { BackLink } from "@/components/ui/BackLink";
   PersonDetail,
   PersonNoteItem,
 } from "@/lib/mobile-api/clients";
@@ -307,9 +308,9 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
         key={note.clientId ?? note.id}
         className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card"
       >
-        <p className="font-sans text-sm text-ui-text whitespace-pre-wrap">{note.content}</p>
+        <p className="font-sans text-ui-secondary text-ui-text whitespace-pre-wrap">{note.content}</p>
         <div className="flex items-center justify-between mt-2">
-          <span className="text-xs text-ui-muted">
+          <span className="text-ui-caption text-ui-muted">
             {note.queued ? "Saved on this phone" : fmtDate(note.createdAt)}
           </span>
           {!note.queued && (
@@ -317,14 +318,14 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
               <button
                 type="button"
                 onClick={() => setSheet({ mode: "edit", note })}
-                className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Edit
               </button>
               <button
                 type="button"
                 onClick={() => deleteNote(note, group)}
-                className="font-sans text-sm font-medium text-danger min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="font-sans text-ui-secondary font-medium text-ui-danger min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Delete
               </button>
@@ -338,13 +339,11 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
   return (
     <div className="space-y-4">
       <div>
-        <Link href="/m/people?tab=clients" className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          ← Clients
-        </Link>
-        <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mt-1">{person.name}</h1>
+        <BackLink href="/m/people?tab=clients">Clients</BackLink>
+        <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-1">{person.name}</h1>
         <a
           href={`mailto:${person.email}`}
-          className="font-sans text-sm text-[var(--color-primary-text)] font-medium break-all min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="font-sans text-ui-secondary text-[var(--color-primary-text)] font-medium break-all min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           {person.email}
         </a>
@@ -352,20 +351,20 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
           <p className="mt-1">
             <Link
               href={`/m/inquiries/${person.inquiryId}`}
-              className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              From their inquiry →
+              From their inquiry <Icon icon={ArrowRight} size={16} />
             </Link>
           </p>
         )}
       </div>
 
-      {error && <p className="text-sm text-red-800">{error}</p>}
+      {error && <p className="text-ui-secondary text-ui-danger">{error}</p>}
 
       <div>
         <SectionHeader className="mb-2">Trips</SectionHeader>
         {trips.length === 0 ? (
-          <p className="text-sm text-ui-muted">
+          <p className="text-ui-secondary text-ui-muted">
             No trips yet. Trips this person joins will show up here.
           </p>
         ) : (
@@ -375,12 +374,12 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
                 <Link
                   key={trip.id}
                   href={`/m/portals/${trip.portalId}`}
-                  className="flex items-center gap-3 bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="flex items-center gap-3 bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <Icon icon={Luggage} size={20} className="text-[var(--color-primary-text)] shrink-0" />
                   <span className="min-w-0">
                   <p className="font-sans font-medium text-ui-text">{trip.tripTitle}</p>
-                  <p className="text-sm text-ui-muted">
+                  <p className="text-ui-secondary text-ui-muted">
                     {trip.destination || ""}
                     {trip.destination && (trip.tripStartDate || trip.tripEndDate)
                       ? " · "
@@ -395,7 +394,7 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
                   className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card"
                 >
                   <p className="font-medium text-ui-text">{trip.tripTitle}</p>
-                  <p className="text-sm text-ui-muted">Trip removed</p>
+                  <p className="text-ui-secondary text-ui-muted">Trip removed</p>
                 </div>
               )
             )}
@@ -410,7 +409,7 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
             <button
               type="button"
               onClick={() => setSheet({ mode: "new" })}
-              className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               + Add a note
             </button>
@@ -420,7 +419,7 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
         </SectionHeader>
 
         {globalNotes.length === 0 && tripNoteCount === 0 ? (
-          <p className="text-sm text-ui-muted">
+          <p className="text-ui-secondary text-ui-muted">
             Nothing here yet. Add what you&apos;ll want to remember next time.
           </p>
         ) : (
@@ -432,7 +431,7 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
                 <button
                   type="button"
                   onClick={() => setTripNotesOpen((v) => !v)}
-                  className="w-full flex items-center justify-between rounded-ui border border-ui-border bg-surface px-3 py-2.5 font-sans text-sm font-medium text-ui-text shadow-card min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="w-full flex items-center justify-between rounded-ui border border-ui-border bg-surface px-3 py-2 font-sans text-ui-secondary font-medium text-ui-text shadow-card min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   aria-expanded={tripNotesOpen}
                 >
                   <span>Trip notes ({tripNoteCount})</span>
@@ -442,7 +441,7 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
                   <div className="space-y-4 mt-3">
                     {byTrip.map((g) => (
                       <div key={g.portalId}>
-                        <p className="font-sans text-sm font-medium text-ui-text mb-2">
+                        <p className="font-sans text-ui-secondary font-medium text-ui-text mb-2">
                           {g.portalName ?? "Trip removed"}
                         </p>
                         <div className="space-y-3">
@@ -475,12 +474,12 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
 
       {toast && (
         <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
-          <div className="flex items-center gap-3 rounded-full bg-ui-text text-white font-sans text-sm px-4 py-2.5 shadow-raise">
+          <div className="flex items-center gap-3 rounded-full bg-ui-text text-white font-sans text-ui-secondary px-4 py-2 shadow-raise">
             <span>Note deleted</span>
             <button
               type="button"
               onClick={undoDelete}
-              className="font-semibold text-amber-300 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="font-semibold text-amber-300 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Undo
             </button>

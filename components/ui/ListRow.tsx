@@ -10,6 +10,10 @@ import { Icon } from "./Icon";
  * when `href` is set, a button when `onPress` is set, else a div.
  * Visible text is passed through untouched — accessible names stay
  * byte-identical to the pre-polish markup.
+ *
+ * UI round 2 (2026-12-01): type tokens (row 18/24, secondary
+ * 14/20), 16px inline padding, two-line rows min 72px, press
+ * token (90ms).
  */
 
 interface ListRowProps {
@@ -25,9 +29,9 @@ interface ListRowProps {
   className?: string;
 }
 
-const ROW_CLASSES =
-  "flex w-full min-h-[56px] items-center gap-3 px-3 py-2.5 text-left " +
-  "transition duration-100 active:scale-[0.99] active:bg-black/[0.04] " +
+const ROW_BASE =
+  "flex w-full items-center gap-3 px-4 py-3 text-left " +
+  "transition duration-press active:scale-[0.98] active:bg-black/[0.04] " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary";
 
 export function ListRow({
@@ -40,15 +44,16 @@ export function ListRow({
   onPress,
   className = "",
 }: ListRowProps) {
+  const rowClasses = `${ROW_BASE} ${subtitle != null ? "min-h-[72px]" : "min-h-14"} ${className}`;
   const content = (
     <>
       {leading}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-sans text-[15px] font-medium leading-5 text-ui-text">
+        <span className="block truncate font-sans text-ui-row font-medium text-ui-text">
           {title}
         </span>
         {subtitle != null && (
-          <span className="mt-0.5 block font-sans text-[13px] leading-[18px] text-ui-muted">
+          <span className="mt-1 block font-sans text-ui-secondary text-ui-muted">
             {subtitle}
           </span>
         )}
@@ -60,17 +65,17 @@ export function ListRow({
 
   if (href) {
     return (
-      <Link href={href} className={`${ROW_CLASSES} ${className}`}>
+      <Link href={href} className={rowClasses}>
         {content}
       </Link>
     );
   }
   if (onPress) {
     return (
-      <button type="button" onClick={onPress} className={`${ROW_CLASSES} ${className}`}>
+      <button type="button" onClick={onPress} className={rowClasses}>
         {content}
       </button>
     );
   }
-  return <div className={`${ROW_CLASSES} ${className}`}>{content}</div>;
+  return <div className={rowClasses}>{content}</div>;
 }

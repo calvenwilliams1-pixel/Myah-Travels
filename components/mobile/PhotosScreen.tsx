@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, Image as ImageIcon, ImagePlus, Search, X } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Image as ImageIcon, ImagePlus, Search, X } from "lucide-react";
 import {
   PHOTO_CATEGORIES,
   photoUrl,
@@ -14,6 +14,9 @@ import { mutationFetch } from "@/lib/client/pending-mutations";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import { useToast } from "@/components/ui/toast/ToastProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Field, INPUT_CLASSES } from "@/components/ui/Field";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
 
 /**
  * Photos (phone): every saved trip/post photo in one grid.
@@ -24,8 +27,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
  */
 
 const UNDO_MS = 8000; // house undo-toast timing
-const INPUT =
-  "w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary";
+const INPUT = INPUT_CLASSES;
 
 type View = "main" | "hidden";
 
@@ -428,11 +430,12 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           <button
             type="button"
             onClick={() => switchView("main")}
-            className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center"
+            className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] hover:underline min-h-11 inline-flex items-center gap-1"
           >
-            ← All photos
+            <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+            All photos
           </button>
-          <p className="text-sm text-ui-muted">
+          <p className="text-ui-secondary text-ui-muted">
             Hidden photos don&apos;t show in photo pickers. Put one back to use it
             again.
           </p>
@@ -451,7 +454,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="w-full mb-3 rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium font-sans min-h-11 inline-flex items-center justify-center gap-2 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+            className="w-full mb-3 rounded-ui bg-primary text-[var(--color-on-primary)] text-ui-secondary font-medium font-sans min-h-11 inline-flex items-center justify-center gap-2 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
           >
             <ImagePlus size={18} aria-hidden="true" />
             {uploading ? "Adding…" : "Add photo"}
@@ -463,7 +466,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                 type="button"
                 onClick={() => chooseCategory("all")}
                 aria-pressed={category === "all"}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium font-sans ${
+                className={`shrink-0 rounded-full border px-3 py-2 text-ui-secondary font-medium font-sans ${
                   category === "all"
                     ? "bg-primary text-[var(--color-on-primary)] border-primary"
                     : "bg-surface text-ui-text border-ui-border-strong"
@@ -477,7 +480,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                   type="button"
                   onClick={() => chooseCategory(c.slug)}
                   aria-pressed={category === c.slug}
-                  className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium font-sans ${
+                  className={`shrink-0 rounded-full border px-3 py-2 text-ui-secondary font-medium font-sans ${
                     category === c.slug
                       ? "bg-primary text-[var(--color-on-primary)] border-primary"
                       : "bg-surface text-ui-text border-ui-border-strong"
@@ -514,7 +517,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               <button
                 type="button"
                 onClick={() => switchView("hidden")}
-                className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center"
+                className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] hover:underline min-h-11 inline-flex items-center"
               >
                 Hidden ({hiddenTotal})
               </button>
@@ -523,10 +526,10 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         </>
       )}
 
-      {error && <p className="text-danger text-sm mb-2">{error}</p>}
+      {error && <p className="text-ui-danger text-ui-secondary mb-2">{error}</p>}
 
       {loading ? (
-        <p className="text-sm text-ui-muted py-8 text-center">Loading photos…</p>
+        <p className="text-ui-secondary text-ui-muted py-8 text-center">Loading photos…</p>
       ) : items.length === 0 ? (
         isHiddenView ? (
           <EmptyState
@@ -535,7 +538,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             body="Photos you hide will wait here until you put them back."
           />
         ) : q ? (
-          <p className="text-sm text-ui-muted py-8 text-center">
+          <p className="text-ui-secondary text-ui-muted py-8 text-center">
             No photos match that search.
           </p>
         ) : (
@@ -565,7 +568,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                   className="w-full aspect-square object-cover rounded-ui border border-ui-border group-hover:border-primary"
                 />
                 {item.label && (
-                  <span className="block text-xs text-ui-muted truncate mt-1">
+                  <span className="block text-ui-caption text-ui-muted truncate mt-1">
                     {item.label}
                   </span>
                 )}
@@ -582,7 +585,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                   true
                 )
               }
-              className="w-full mt-3 py-2 text-sm font-sans border border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50 min-h-11"
+              className="w-full mt-3 py-2 text-ui-secondary font-sans border border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50 min-h-11"
             >
               {loadingMore ? "Loading…" : "Show more"}
             </button>
@@ -591,42 +594,43 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
       )}
 
       {sheet && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Photo details"
-          onClick={closeSheet}
-        >
-          <div
-            className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-sans font-semibold text-ui-text">Photo</h3>
+        <Sheet
+          title="Photo"
+          ariaLabel="Photo details"
+          onClose={closeSheet}
+          footer={
+            sheet.detail.hidden ? (
               <button
                 type="button"
-                aria-label="Close"
-                onClick={closeSheet}
-                className="flex h-11 w-11 items-center justify-center rounded-ui text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                disabled={busy}
+                onClick={() => void setHidden(false)}
+                className={CTA_PRIMARY}
               >
-                <X size={20} aria-hidden="true" />
+                <Eye size={18} aria-hidden="true" />
+                Put back
               </button>
-            </div>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void setHidden(true)}
+                className={CTA_SECONDARY}
+              >
+                <EyeOff size={18} aria-hidden="true" />
+                Hide photo
+              </button>
+            )
+          }
+        >
 
             {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized photo variant */}
             <img
               src={photoUrl(sheet.detail.previewPath)}
               alt={sheet.detail.alt ?? ""}
-              className="w-full max-h-[40vh] object-contain rounded-ui border border-ui-border bg-black/[0.03] mb-4"
+              className="w-full max-h-[40vh] object-contain rounded-ui border border-ui-border bg-ui-sunken mb-4"
             />
 
-            <label
-              htmlFor="photo-label"
-              className="block font-sans text-sm font-medium text-ui-text mb-1"
-            >
-              Label
-            </label>
+            <Field label="Label" htmlFor="photo-label">
             <input
               id="photo-label"
               type="text"
@@ -644,16 +648,17 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               placeholder="e.g. Hotel Niwa Tokyo"
               className={INPUT}
             />
+            </Field>
             {sheet.labelError ? (
-              <p className="text-danger text-sm mt-1">{sheet.labelError}</p>
+              <p className="text-ui-danger text-ui-secondary mt-1">{sheet.labelError}</p>
             ) : (
-              <p className="text-xs text-ui-muted mt-1 mb-4">
+              <p className="text-ui-caption text-ui-muted mt-1 mb-4">
                 Helps you find this photo later.
               </p>
             )}
 
-            <p className="font-sans text-sm font-medium text-ui-text mb-1">Group</p>
-            <div className="flex flex-wrap gap-1.5 mb-5" role="group" aria-label="Group">
+            <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Group</p>
+            <div className="flex flex-wrap gap-2 mb-6" role="group" aria-label="Group">
               {PHOTO_CATEGORIES.map((c) => {
                 const selected =
                   !sheet.freshUpload && sheet.detail.category === c.slug;
@@ -664,7 +669,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                     disabled={busy}
                     aria-pressed={selected}
                     onClick={() => void saveCategory(c.slug)}
-                    className={`rounded-full px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
+                    className={`rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
                       selected
                         ? "bg-primary text-[var(--color-on-primary)]"
                         : "border border-ui-border-strong bg-surface text-ui-text"
@@ -677,7 +682,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             </div>
 
             {sheet.usageCount !== null && (
-              <p className="text-sm text-ui-muted mb-3">
+              <p className="text-ui-secondary text-ui-muted mb-3">
                 {sheet.usageCount === 0
                   ? "Not used yet."
                   : `Used in ${sheet.usageCount} ${
@@ -686,35 +691,13 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               </p>
             )}
 
-            {sheet.detail.hidden ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void setHidden(false)}
-                className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium font-sans min-h-11 inline-flex items-center justify-center gap-2 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
-              >
-                <Eye size={18} aria-hidden="true" />
-                Put back
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void setHidden(true)}
-                  className="w-full rounded-ui border border-ui-border-strong bg-surface text-ui-text text-sm font-medium font-sans min-h-11 inline-flex items-center justify-center gap-2 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
-                >
-                  <EyeOff size={18} aria-hidden="true" />
-                  Hide photo
-                </button>
-                <p className="text-xs text-ui-muted mt-2 text-center">
-                  Hiding takes it out of photo pickers. Trips and posts already
-                  using it keep showing it.
-                </p>
-              </>
+            {!sheet.detail.hidden && (
+              <p className="text-ui-caption text-ui-muted text-center">
+                Hiding takes it out of photo pickers. Trips and posts already
+                using it keep showing it.
+              </p>
             )}
-          </div>
-        </div>
+        </Sheet>
       )}
     </div>
   );

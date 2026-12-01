@@ -50,7 +50,7 @@ export function ThemePreviewCard({
       >
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100">
           <span
-            className="text-lg font-semibold truncate"
+            className="text-ui-row font-semibold truncate"
             style={{
               fontFamily: display,
               color: "var(--color-primary-text)",
@@ -59,7 +59,7 @@ export function ThemePreviewCard({
             {siteName || "Your site"}
           </span>
           <span
-            className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold"
+            className="shrink-0 rounded-full px-3 py-2 text-ui-caption font-semibold"
             style={{
               backgroundColor: "var(--color-primary)",
               color: "var(--color-on-primary)",
@@ -71,16 +71,16 @@ export function ThemePreviewCard({
         </div>
         <div className="px-4 py-3">
           <p
-            className="text-base font-semibold text-gray-900"
+            className="text-ui-body font-semibold text-gray-900"
             style={{ fontFamily: display }}
           >
             Trips big and small
           </p>
-          <p className="text-sm text-gray-600 mt-1" style={{ fontFamily: sans }}>
+          <p className="text-ui-secondary text-gray-600 mt-1" style={{ fontFamily: sans }}>
             Stories, guides, and trips planned just for you.
           </p>
           <span
-            className="inline-block mt-3 rounded-full px-2.5 py-1 text-xs font-semibold"
+            className="inline-block mt-3 rounded-full px-3 py-1 text-ui-caption font-semibold"
             style={{
               backgroundColor: "var(--color-accent)",
               color: "var(--color-on-accent)",
@@ -91,7 +91,7 @@ export function ThemePreviewCard({
           </span>
         </div>
       </div>
-      <p className="text-xs text-ui-muted mt-2">Roughly how it will look.</p>
+      <p className="text-ui-caption text-ui-muted mt-2">Roughly how it will look.</p>
     </div>
   );
 }

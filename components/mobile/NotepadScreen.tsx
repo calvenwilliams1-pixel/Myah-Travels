@@ -7,6 +7,9 @@ import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { IconButton } from "@/components/ui/IconButton";
+import { INPUT_CLASSES, LABEL_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_DANGER, CTA_PRIMARY } from "@/components/ui/cta-classes";
 
 /**
  * Portal notes (phone). Quick-capture on top, tags opt-in, search
@@ -336,7 +339,7 @@ export default function NotepadScreen({
           onChange={(e) => onDraftChange(e.target.value)}
           placeholder="Jot it down — flight change, allergy, a place they loved…"
           rows={3}
-          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary text-base"
+          className={TEXTAREA_CLASSES}
         />
         {showTags ? (
           <div className="mt-2">
@@ -346,7 +349,7 @@ export default function NotepadScreen({
                   key={m.id}
                   type="button"
                   onClick={() => toggleTag(m.name)}
-                  className={`rounded-full px-3.5 min-h-11 font-sans text-sm font-medium border transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`rounded-full px-4 min-h-11 font-sans text-ui-secondary font-medium border transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     selectedTags.includes(m.name)
                       ? "bg-primary text-[var(--color-on-primary)] border-primary"
                       : "bg-surface text-ui-text border-ui-border-strong"
@@ -362,7 +365,7 @@ export default function NotepadScreen({
                     key={t}
                     type="button"
                     onClick={() => toggleTag(t)}
-                    className="rounded-full px-3.5 min-h-11 font-sans text-sm font-medium border bg-primary text-[var(--color-on-primary)] border-primary transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="rounded-full px-4 min-h-11 font-sans text-ui-secondary font-medium border bg-primary text-[var(--color-on-primary)] border-primary transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     {t}
                   </button>
@@ -381,7 +384,7 @@ export default function NotepadScreen({
                 }}
                 placeholder="Other tag…"
                 list="notepad-tag-suggestions"
-                className="flex-1 rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                className={`${INPUT_CLASSES} flex-1`}
               />
               <datalist id="notepad-tag-suggestions">
                 {knownTags.map((t) => (
@@ -391,7 +394,7 @@ export default function NotepadScreen({
               <button
                 type="button"
                 onClick={addTagFromInput}
-                className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Add
               </button>
@@ -401,7 +404,7 @@ export default function NotepadScreen({
           <button
             type="button"
             onClick={() => setShowTags(true)}
-            className="mt-2 font-sans text-sm text-[var(--color-primary-text)] font-medium min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="mt-2 font-sans text-ui-secondary text-[var(--color-primary-text)] font-medium min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Tag someone
           </button>
@@ -410,18 +413,18 @@ export default function NotepadScreen({
           type="button"
           disabled={draft.trim() === ""}
           onClick={saveNote}
-          className="w-full mt-3 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          className="w-full mt-3 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           Save Note
         </button>
-        <p className="text-xs text-ui-muted mt-2">
+        <p className="text-ui-caption text-ui-muted mt-2">
           Notes are private — clients never see them.
         </p>
       </div>
 
       {/* List header + search */}
       <div className="flex items-center justify-between mb-2">
-        <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">
+        <h2 className="font-sans text-ui-row font-semibold text-ui-text">
           Notes ({entries.length + queued.length})
         </h2>
         <button
@@ -433,7 +436,7 @@ export default function NotepadScreen({
               setSearchResults(null);
             }
           }}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-ui-muted transition duration-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-ui-muted transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           aria-label="Search notes"
         >
           <Icon icon={Search} size={20} />
@@ -445,12 +448,12 @@ export default function NotepadScreen({
           value={q}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search notes…"
-          className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+          className={`${INPUT_CLASSES} mb-3`}
         />
       )}
 
       {error && (
-        <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
+        <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
           {error}
         </p>
       )}
@@ -460,14 +463,14 @@ export default function NotepadScreen({
         queued.map((item) => (
           <div
             key={item.clientId}
-            className="rounded-ui-lg bg-warning/10 border border-warning/30 p-3 mb-2"
+            className="rounded-ui-lg bg-ui-warning-bg border border-ui-warning/30 p-3 mb-2"
           >
-            <p className="text-sm text-ui-text whitespace-pre-wrap">{item.content}</p>
+            <p className="text-ui-secondary text-ui-text whitespace-pre-wrap">{item.content}</p>
             <div className="flex items-center gap-2 mt-2">
               <Chip tone="warning" dot>
                 Saved on this phone — will sync
               </Chip>
-              {item.tags && <span className="text-xs text-ui-muted">{item.tags}</span>}
+              {item.tags && <span className="text-ui-caption text-ui-muted">{item.tags}</span>}
             </div>
           </div>
         ))}
@@ -484,11 +487,11 @@ export default function NotepadScreen({
           key={entry.id}
           type="button"
           onClick={() => openEdit(entry)}
-          className="block w-full text-left rounded-ui-lg bg-surface border border-ui-border p-3 mb-2 shadow-card transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="block w-full text-left rounded-ui-lg bg-surface border border-ui-border p-3 mb-2 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <p className="text-sm text-ui-text whitespace-pre-wrap">{entry.content}</p>
+          <p className="text-ui-secondary text-ui-text whitespace-pre-wrap">{entry.content}</p>
           <div className="flex flex-wrap items-center gap-2 mt-2">
-            <span className="text-xs text-ui-subtle">{fmtWhen(entry.createdAt)}</span>
+            <span className="text-ui-caption text-ui-subtle">{fmtWhen(entry.createdAt)}</span>
             {entry.personLinks.map((l) => (
               <Chip key={l.tag} tone={l.personId ? "brand" : "neutral"}>
                 {l.tag}
@@ -500,26 +503,39 @@ export default function NotepadScreen({
 
       {/* Edit sheet */}
       {editing && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40"
-          role="dialog"
-          aria-modal="true"
+        <Sheet
+          title="Edit note"
+          trailing={
+            <IconButton icon={X} label="Close" onClick={() => setEditing(null)} className="-mr-2" />
+          }
+          footer={
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={editBusy || editText.trim() === ""}
+                onClick={saveEdit}
+                className={CTA_PRIMARY}
+              >
+                {editBusy ? "Saving…" : "Save changes"}
+              </button>
+              <button
+                type="button"
+                disabled={editBusy}
+                onClick={() => void deleteEntry(editing)}
+                className={CTA_DANGER}
+              >
+                Delete note
+              </button>
+            </div>
+          }
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
-            <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
-              <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
-            </div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Edit note</h2>
-              <IconButton icon={X} label="Close" onClick={() => setEditing(null)} className="-mr-2" />
-            </div>
             <textarea
               value={editText}
               onChange={(e) => setEditText(e.target.value)}
               rows={4}
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary text-base mb-3"
+              className={`${TEXTAREA_CLASSES} mb-3`}
             />
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1">
+            <label className={LABEL_CLASSES}>
               Tags (separate with commas)
             </label>
             <input
@@ -528,42 +544,25 @@ export default function NotepadScreen({
               onChange={(e) => setEditTags(e.target.value)}
               placeholder="e.g. Sarah, flights"
               list="notepad-tag-suggestions"
-              className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-4"
+              className={`${INPUT_CLASSES} mb-4`}
             />
             {error && (
-              <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
+              <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
                 {error}
               </p>
             )}
-            <button
-              type="button"
-              disabled={editBusy || editText.trim() === ""}
-              onClick={saveEdit}
-              className="w-full rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mb-2"
-            >
-              {editBusy ? "Saving…" : "Save changes"}
-            </button>
-            <button
-              type="button"
-              disabled={editBusy}
-              onClick={() => void deleteEntry(editing)}
-              className="w-full rounded-ui border border-danger/30 bg-surface text-danger font-medium py-3 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              Delete note
-            </button>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* Undo toast */}
       {toast && (
         <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
           <div className="rounded-ui-lg bg-ui-text text-white px-4 py-3 flex items-center justify-between shadow-raise font-sans">
-            <span className="text-sm">Note deleted</span>
+            <span className="text-ui-secondary">Note deleted</span>
             <button
               type="button"
               onClick={() => void undoDelete(toast.entryId)}
-              className="text-sm font-semibold text-white underline px-2 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="text-ui-secondary font-semibold text-white underline px-2 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Undo
             </button>

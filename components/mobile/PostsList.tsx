@@ -2,8 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { PenLine } from "lucide-react";
+import { PenLine, Plus } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
+import { INPUT_CLASSES } from "@/components/ui/Field";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
 import { Chip } from "@/components/ui/Chip";
@@ -62,7 +63,7 @@ function fmtDate(iso: string | null): string {
 }
 
 const PRIMARY_LINK_CLASSES =
-  "flex min-h-11 items-center justify-center rounded-ui bg-primary px-4 py-3 font-sans text-[15px] font-medium text-[var(--color-on-primary)] transition duration-100 hover:bg-primary-dark active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
+  "flex min-h-11 items-center justify-center gap-2 rounded-ui bg-primary px-4 py-3 font-sans text-ui-row font-medium text-[var(--color-on-primary)] transition duration-press hover:bg-primary-dark active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2";
 
 export default function PostsList() {
   const [tab, setTab] = useState<"draft" | "published">("draft");
@@ -120,9 +121,9 @@ export default function PostsList() {
 
   return (
     <div>
-      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mb-4">Posts</h1>
+      <h1 className="font-sans text-ui-title font-semibold text-ui-text mb-4">Posts</h1>
       <Link href="/m/posts/new" className={`${PRIMARY_LINK_CLASSES} w-full mb-4`}>
-        + New post
+        <Icon icon={Plus} size={18} /> New post
       </Link>
 
       <div className="grid grid-cols-2 bg-black/[0.05] rounded-ui p-1 mb-4" role="tablist" aria-label="Post status">
@@ -131,7 +132,7 @@ export default function PostsList() {
           role="tab"
           aria-selected={tab === "draft"}
           onClick={() => setTab("draft")}
-          className={`min-h-11 py-2 rounded-ui-sm font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === "draft" ? "bg-surface shadow-card text-ui-text" : "text-ui-muted"}`}
+          className={`min-h-11 py-2 rounded-ui-sm font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === "draft" ? "bg-surface shadow-card text-ui-text" : "text-ui-muted"}`}
         >
           Drafts{counts.draft > 0 ? ` (${counts.draft})` : ""}
         </button>
@@ -140,7 +141,7 @@ export default function PostsList() {
           role="tab"
           aria-selected={tab === "published"}
           onClick={() => setTab("published")}
-          className={`min-h-11 py-2 rounded-ui-sm font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === "published" ? "bg-surface shadow-card text-ui-text" : "text-ui-muted"}`}
+          className={`min-h-11 py-2 rounded-ui-sm font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === "published" ? "bg-surface shadow-card text-ui-text" : "text-ui-muted"}`}
         >
           Published{counts.published > 0 ? ` (${counts.published})` : ""}
         </button>
@@ -152,12 +153,12 @@ export default function PostsList() {
           value={q}
           onChange={(e) => onSearch(e.target.value)}
           placeholder="Search posts…"
-          className="w-full border border-ui-border-strong bg-surface rounded-ui px-3 py-2.5 mb-4 text-base font-sans text-ui-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+          className={`${INPUT_CLASSES} mb-4`}
         />
       )}
 
       {error && (
-        <div className="bg-danger/10 border border-danger/20 text-red-800 rounded-ui p-3 mb-4 font-sans text-sm">
+        <div className="bg-ui-danger-bg border border-ui-danger/20 text-ui-danger rounded-ui p-3 mb-4 font-sans text-ui-secondary">
           {error}{" "}
           <button type="button" className="underline font-medium" onClick={() => void load()}>
             Try again
@@ -166,7 +167,7 @@ export default function PostsList() {
       )}
 
       {loading && items.length === 0 ? (
-        <p className="font-sans text-[13px] leading-[18px] text-ui-muted">Loading…</p>
+        <p className="font-sans text-ui-secondary text-ui-muted">Loading…</p>
       ) : items.length === 0 && !error ? (
         <EmptyState
           icon={PenLine}
@@ -216,7 +217,7 @@ export default function PostsList() {
                       ? `Scheduled for ${fmtDate(post.scheduledAt)}`
                       : `Edited ${fmtAgo(post.updatedAt)}`}
                   {post.status === "scheduled" && (
-                    <span className="mt-1.5 block">
+                    <span className="mt-2 block">
                       <Chip tone="warning">Scheduled — manage on desktop</Chip>
                     </span>
                   )}
@@ -239,7 +240,7 @@ export default function PostsList() {
           type="button"
           disabled={loading}
           onClick={() => void load({ append: true, cursor: nextCursor })}
-          className="w-full mt-4 min-h-11 py-3 rounded-ui border border-ui-border-strong bg-surface font-sans text-sm font-medium text-ui-text transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+          className="w-full mt-4 min-h-11 py-3 rounded-ui border border-ui-border-strong bg-surface font-sans text-ui-secondary font-medium text-ui-text transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
         >
           {loading ? "Loading…" : "Show more"}
         </button>

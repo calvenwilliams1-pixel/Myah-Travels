@@ -6,6 +6,7 @@
 
 import React from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { INPUT_CLASSES } from "@/components/ui/Field";
 import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 import { Icon } from "@/components/ui/Icon";
 
@@ -44,14 +45,14 @@ export default function QuickFactsForm({
   return (
     <div className="space-y-3">
       {facts.length === 0 && (
-        <p className="text-sm text-ui-muted">
+        <p className="text-ui-secondary text-ui-muted">
           No facts yet — add things like Best time, Getting there, or
           Cost.
         </p>
       )}
       {facts.map((fact, i) => (
-        <div key={i} className="flex items-start gap-1.5">
-          <div className="flex-1 space-y-1.5">
+        <div key={i} className="flex items-start gap-2">
+          <div className="flex-1 space-y-2">
             <input
               type="text"
               value={fact.label ?? ""}
@@ -59,7 +60,7 @@ export default function QuickFactsForm({
               placeholder="Label (e.g., Best time)"
               maxLength={BLOCK_LIMITS.quickFacts.label}
               aria-label={`Fact ${i + 1} label`}
-              className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+              className={INPUT_CLASSES}
             />
             <input
               type="text"
@@ -68,7 +69,7 @@ export default function QuickFactsForm({
               placeholder="Value (e.g., April)"
               maxLength={BLOCK_LIMITS.quickFacts.value}
               aria-label={`Fact ${i + 1} value`}
-              className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+              className={INPUT_CLASSES}
             />
           </div>
           <div className="flex flex-col shrink-0">
@@ -77,7 +78,7 @@ export default function QuickFactsForm({
               onClick={() => move(i, -1)}
               disabled={i === 0}
               aria-label={`Move fact ${i + 1} up`}
-              className="min-w-[44px] min-h-[36px] flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="min-w-11 min-h-9 flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Icon icon={ChevronUp} size={18} />
             </button>
@@ -86,7 +87,7 @@ export default function QuickFactsForm({
               onClick={() => move(i, 1)}
               disabled={i === facts.length - 1}
               aria-label={`Move fact ${i + 1} down`}
-              className="min-w-[44px] min-h-[36px] flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="min-w-11 min-h-9 flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Icon icon={ChevronDown} size={18} />
             </button>
@@ -94,7 +95,7 @@ export default function QuickFactsForm({
               type="button"
               onClick={() => set(facts.filter((_, j) => j !== i))}
               aria-label={`Remove fact ${i + 1}`}
-              className="min-w-[44px] min-h-[36px] flex items-center justify-center text-danger rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="min-w-11 min-h-9 flex items-center justify-center text-ui-danger rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Icon icon={X} size={18} />
             </button>
@@ -105,12 +106,12 @@ export default function QuickFactsForm({
         type="button"
         onClick={() => set([...facts, { label: "", value: "" }])}
         disabled={atCap}
-        className="rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2.5 font-sans text-sm text-ui-text disabled:opacity-50 min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        className="rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2 font-sans text-ui-secondary text-ui-text disabled:opacity-50 min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         + Add a fact
       </button>
       {atCap && (
-        <p className="text-xs text-ui-subtle">
+        <p className="text-ui-caption text-ui-subtle">
           Up to {BLOCK_LIMITS.quickFacts.uiRows} facts in the app.
         </p>
       )}

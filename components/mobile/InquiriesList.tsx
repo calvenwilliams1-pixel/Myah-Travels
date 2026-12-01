@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { INPUT_CLASSES } from "@/components/ui/Field";
 import { Inbox, Paperclip } from "lucide-react";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -41,9 +42,9 @@ export function statusPillClass(status: string): string {
     case "new":
       return "bg-info/10 text-blue-800";
     case "contacted":
-      return "bg-warning/10 text-amber-800";
+      return "bg-ui-warning-bg text-ui-warning";
     case "booked":
-      return "bg-success/10 text-green-800";
+      return "bg-ui-success-bg text-ui-success";
     default:
       return "bg-black/[0.06] text-ui-muted";
   }
@@ -202,7 +203,7 @@ export default function InquiriesList() {
               key={s.key}
               type="button"
               onClick={() => setStatus(s.key)}
-              className={`whitespace-nowrap rounded-full px-3.5 min-h-11 font-sans text-sm font-medium border transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              className={`whitespace-nowrap rounded-full px-4 min-h-11 font-sans text-ui-secondary font-medium border transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 active
                   ? "bg-primary text-[var(--color-on-primary)] border-primary"
                   : "bg-surface text-ui-text border-ui-border-strong"
@@ -220,14 +221,14 @@ export default function InquiriesList() {
         value={q}
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder="Search name, email or destination"
-        className="mt-3 w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+        className={`${INPUT_CLASSES} mt-3`}
         aria-label="Search inquiries"
       />
 
-      {error && <p className="text-sm text-red-800 mt-3">{error}</p>}
+      {error && <p className="text-ui-secondary text-ui-danger mt-3">{error}</p>}
 
       {loading && items.length === 0 ? (
-        <p className="font-sans text-sm text-ui-muted mt-4">Loading…</p>
+        <p className="font-sans text-ui-secondary text-ui-muted mt-4">Loading…</p>
       ) : items.length === 0 ? (
         <div className="mt-4">
           {total === 0 && !q.trim() ? (
@@ -237,7 +238,7 @@ export default function InquiriesList() {
             />
           ) : (
             <>
-              <p className="font-sans text-sm text-ui-muted">
+              <p className="font-sans text-ui-secondary text-ui-muted">
                 {q.trim()
                   ? "Nothing matches that search."
                   : `No ${statusLabel(status)} inquiries.`}
@@ -249,7 +250,7 @@ export default function InquiriesList() {
                     setStatus("all");
                     setQ("");
                   }}
-                  className="mt-2 rounded-full border border-ui-border-strong bg-surface px-3.5 text-sm font-medium text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="mt-2 rounded-full border border-ui-border-strong bg-surface px-4 text-ui-secondary font-medium text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Show all
                 </button>
@@ -271,7 +272,7 @@ export default function InquiriesList() {
                     {statusLabel(item.status)}
                   </Chip>
                 </div>
-                <p className="font-sans text-sm text-ui-muted mt-0.5 flex items-center gap-1">
+                <p className="font-sans text-ui-secondary text-ui-muted mt-1 flex items-center gap-1">
                   <span>
                     {item.destination || "No destination yet"}
                     {item.createdAt ? ` · ${fmtDate(item.createdAt)}` : ""}
@@ -285,7 +286,7 @@ export default function InquiriesList() {
                 <button
                   type="button"
                   onClick={() => markContacted(item)}
-                  className="mt-2 rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-1.5 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="mt-2 rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Mark contacted
                 </button>
@@ -297,7 +298,7 @@ export default function InquiriesList() {
               type="button"
               disabled={loading}
               onClick={() => load({ append: true, cursor: nextCursor })}
-              className="w-full rounded-ui border border-ui-border-strong bg-surface py-2.5 text-sm font-medium text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="w-full rounded-ui border border-ui-border-strong bg-surface py-2 text-ui-secondary font-medium text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {loading ? "Loading…" : "Show more"}
             </button>
@@ -307,12 +308,12 @@ export default function InquiriesList() {
 
       {toast && (
         <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4">
-          <div className="flex items-center gap-3 rounded-full bg-ui-text text-white font-sans text-sm px-4 py-2.5 shadow-raise">
+          <div className="flex items-center gap-3 rounded-full bg-ui-text text-white font-sans text-ui-secondary px-4 py-2 shadow-raise">
             <span>Marked as Contacted</span>
             <button
               type="button"
               onClick={undoMarkContacted}
-              className="font-semibold text-amber-300 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="font-semibold text-amber-300 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Undo
             </button>

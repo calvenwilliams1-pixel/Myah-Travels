@@ -35,7 +35,7 @@ export default function InstallButton() {
   if (standalone) return null;
   if (installing) {
     return (
-      <span className="font-sans text-xs text-ui-muted">
+      <span className="font-sans text-ui-caption text-ui-muted">
         Installing — the icon appears on your home screen in a few seconds.
       </span>
     );
@@ -45,7 +45,7 @@ export default function InstallButton() {
   return (
     <button
       type="button"
-      className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] hover:underline min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       onClick={async () => {
         await deferred.prompt();
         const choice = await deferred.userChoice;

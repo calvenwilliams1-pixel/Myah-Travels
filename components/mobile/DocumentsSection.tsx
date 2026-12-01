@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { FileText } from "lucide-react";
+import { FileText, Minus, Plus } from "lucide-react";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import { useRouter } from "next/navigation";
 import { compressImage } from "./imageCompress";
@@ -124,17 +124,17 @@ export default function DocumentsSection({
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text">Private documents — travellers can&apos;t see these ({documents.length})</h2>
+        <h2 className="font-sans text-ui-row font-semibold text-ui-text">Private documents — travellers can&apos;t see these ({documents.length})</h2>
         <button
           type="button"
           disabled={uploading}
           onClick={() => fileRef.current?.click()}
-          className="font-sans text-sm font-medium text-[var(--color-primary-text)] disabled:opacity-50 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
+          className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] disabled:opacity-50 min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
         >
-          {uploading ? "Uploading…" : "+ Add"}
+          {uploading ? "Uploading…" : (<><Icon icon={Plus} size={16} /> Add</>)}
         </button>
       </div>
-      <p className="text-xs text-ui-muted mb-3">
+      <p className="text-ui-caption text-ui-muted mb-3">
         Confirmations and vouchers go here. Passports and ID stay out — clients keep those
         themselves. Want travellers to see something? Put it on the Wall instead.
       </p>
@@ -152,8 +152,8 @@ export default function DocumentsSection({
       />
 
       {idWarning && (
-        <div className="rounded-ui bg-warning/10 border border-warning/30 px-3 py-2 mb-3">
-          <p className="text-sm text-amber-900 mb-2">
+        <div className="rounded-ui bg-ui-warning-bg border border-ui-warning/30 px-3 py-2 mb-3">
+          <p className="text-ui-secondary text-ui-warning mb-2">
             "{idWarning.name}" looks like an ID document. Those don't belong here. If it
             isn't one, you can upload it anyway.
           </p>
@@ -162,14 +162,14 @@ export default function DocumentsSection({
               type="button"
               disabled={uploading}
               onClick={() => upload(idWarning, true)}
-              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-ui-secondary font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Upload anyway
             </button>
             <button
               type="button"
               onClick={() => setIdWarning(null)}
-              className="rounded-ui border border-ui-border-strong bg-surface text-sm font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Cancel
             </button>
@@ -177,34 +177,34 @@ export default function DocumentsSection({
         </div>
       )}
 
-      {notice && <p className="text-sm text-green-800 mb-2">{notice}</p>}
-      {error && <p className="text-sm text-red-800 mb-2">{error}</p>}
+      {notice && <p className="text-ui-secondary text-ui-success mb-2">{notice}</p>}
+      {error && <p className="text-ui-secondary text-ui-danger mb-2">{error}</p>}
 
       {documents.length === 0 ? (
-        <p className="text-sm text-ui-muted">No documents yet.</p>
+        <p className="text-ui-secondary text-ui-muted">No documents yet.</p>
       ) : (
         <div className="space-y-2">
           {documents.map((d) => (
             <div
               key={d.id}
-              className="flex items-center justify-between bg-surface border border-ui-border rounded-ui px-3 py-2.5 shadow-card"
+              className="flex items-center justify-between bg-surface border border-ui-border rounded-ui px-3 py-2 shadow-card"
             >
               <a
                 href={`/api/uploads/${d.filePath}`}
                 target="_blank"
                 rel="noreferrer"
-                className="min-w-0 flex items-center gap-2.5 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="min-w-0 flex items-center gap-3 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Icon icon={FileText} size={18} className="text-ui-subtle shrink-0" />
                 <span className="min-w-0">
-                  <span className="block font-sans text-sm font-medium text-ui-text truncate">{d.title}</span>
-                  <span className="block font-sans text-xs text-ui-muted">{fmtDate(d.uploadedAt)}</span>
+                  <span className="block font-sans text-ui-secondary font-medium text-ui-text truncate">{d.title}</span>
+                  <span className="block font-sans text-ui-caption text-ui-muted">{fmtDate(d.uploadedAt)}</span>
                 </span>
               </a>
               <button
                 type="button"
                 onClick={() => remove(d)}
-                className="font-sans text-sm font-medium text-danger ml-3 shrink-0 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="font-sans text-ui-secondary font-medium text-ui-danger ml-3 shrink-0 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Remove
               </button>
@@ -218,9 +218,9 @@ export default function DocumentsSection({
           <button
             type="button"
             onClick={() => setShowRemoved((v) => !v)}
-            className="font-sans text-sm font-medium text-ui-muted min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="font-sans text-ui-secondary font-medium text-ui-muted min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            {showRemoved ? "−" : "+"} Recently removed ({removed.length})
+            {showRemoved ? <Icon icon={Minus} size={16} /> : <Icon icon={Plus} size={16} />} Recently removed ({removed.length})
           </button>
           {showRemoved && (
             <div className="space-y-2 mt-2">
@@ -229,11 +229,11 @@ export default function DocumentsSection({
                   key={r.tombstoneId}
                   className="flex items-center justify-between bg-canvas border border-ui-border rounded-ui px-3 py-2"
                 >
-                  <span className="text-sm text-ui-text">{r.label}</span>
+                  <span className="text-ui-secondary text-ui-text">{r.label}</span>
                   <button
                     type="button"
                     onClick={() => bringBack(r.tombstoneId)}
-                    className="font-sans text-sm font-medium text-[var(--color-primary-text)] ml-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] ml-3 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     Bring back
                   </button>
@@ -246,11 +246,11 @@ export default function DocumentsSection({
 
       {toast && (
         <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-ui bg-ui-text text-white px-4 py-3 shadow-raise">
-          <span className="text-sm">{toast.label}</span>
+          <span className="text-ui-secondary">{toast.label}</span>
           <button
             type="button"
             onClick={() => bringBack(toast.tombstoneId)}
-            className="text-sm font-semibold text-white underline ml-3"
+            className="text-ui-secondary font-semibold text-white underline ml-3"
           >
             Undo
           </button>

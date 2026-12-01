@@ -108,7 +108,7 @@ export default function GalleryForm({
   return (
     <div className="space-y-3">
       {images.length === 0 && (
-        <p className="text-sm text-ui-muted">No photos yet.</p>
+        <p className="text-ui-secondary text-ui-muted">No photos yet.</p>
       )}
       <div className="grid grid-cols-2 gap-2">
         {images.map((img, i) => (
@@ -125,7 +125,7 @@ export default function GalleryForm({
                 onClick={() => move(i, -1)}
                 disabled={i === 0}
                 aria-label={`Move photo ${i + 1} earlier`}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="min-w-11 min-h-11 flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Icon icon={ChevronLeft} size={18} />
               </button>
@@ -134,7 +134,7 @@ export default function GalleryForm({
                 onClick={() => move(i, 1)}
                 disabled={i === images.length - 1}
                 aria-label={`Move photo ${i + 1} later`}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="min-w-11 min-h-11 flex items-center justify-center text-ui-muted disabled:opacity-30 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Icon icon={ChevronRight} size={18} />
               </button>
@@ -142,7 +142,7 @@ export default function GalleryForm({
                 type="button"
                 onClick={() => removeAt(i)}
                 aria-label={`Remove photo ${i + 1}`}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-danger rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="min-w-11 min-h-11 flex items-center justify-center text-ui-danger rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Icon icon={X} size={18} />
               </button>
@@ -152,7 +152,7 @@ export default function GalleryForm({
       </div>
 
       {removed && (
-        <div className="flex items-center gap-3 rounded-ui bg-ui-text text-white text-sm px-4 py-2.5">
+        <div className="flex items-center gap-3 rounded-ui bg-ui-text text-white text-ui-secondary px-4 py-2">
           <span>Photo removed</span>
           <button
             type="button"
@@ -165,13 +165,13 @@ export default function GalleryForm({
       )}
 
       {error && (
-        <div className="text-sm text-danger">
+        <div className="text-ui-secondary text-ui-danger">
           <p>{error}</p>
           {failedFile && (
             <button
               type="button"
               onClick={() => void upload(failedFile)}
-              className="mt-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="mt-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-2 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               Try the photo again
             </button>
@@ -194,7 +194,7 @@ export default function GalleryForm({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={atCap || uploading > 0}
-          className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 text-sm disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 text-ui-secondary disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           {uploading > 0 ? "Uploading…" : "Upload a photo"}
         </button>
@@ -202,13 +202,13 @@ export default function GalleryForm({
           type="button"
           onClick={() => setPickerOpen(true)}
           disabled={atCap}
-          className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-sm text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-secondary text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           Choose saved photo
         </button>
       </div>
       {atCap && (
-        <p className="text-xs text-ui-subtle">
+        <p className="text-ui-caption text-ui-subtle">
           Up to {BLOCK_LIMITS.gallery.uiPhotos} photos in the app.
         </p>
       )}

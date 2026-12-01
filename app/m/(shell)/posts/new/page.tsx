@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { MobileTemplate } from "@/lib/mobile-api/templates";
+import { BackLink } from "@/components/ui/BackLink";
 
 export default function NewPostPage() {
   const router = useRouter();
@@ -74,11 +74,9 @@ export default function NewPostPage() {
 
   return (
     <div>
-      <Link href="/m/posts" className="font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-        ← Posts
-      </Link>
-      <h1 className="font-sans text-[20px] font-semibold leading-[26px] text-ui-text mt-3 mb-1">New post</h1>
-      <p className="text-sm text-ui-muted mb-4">
+      <BackLink href="/m/posts">Posts</BackLink>
+      <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-3 mb-1">New post</h1>
+      <p className="text-ui-secondary text-ui-muted mb-4">
         Start with a title. You can change it any time.
       </p>
       <input
@@ -92,19 +90,19 @@ export default function NewPostPage() {
         placeholder="e.g. Three days in Lisbon"
         autoFocus
         maxLength={200}
-        className="w-full border border-ui-border-strong rounded-ui px-3 py-3 font-sans text-lg text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-4"
+        className="h-[52px] w-full rounded-ui border border-ui-border-input bg-surface px-4 font-sans text-ui-row text-ui-text placeholder:text-ui-subtle mb-4 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
       />
-      {error && <p className="text-danger text-sm mb-4">{error}</p>}
+      {error && <p className="text-ui-danger text-ui-secondary mb-4">{error}</p>}
 
       <div className="space-y-2">
         <button
           type="button"
           disabled={busy}
           onClick={() => void create(undefined, true)}
-          className="block w-full text-left bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card hover:border-primary active:border-primary disabled:opacity-50 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="block w-full text-left bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card hover:border-primary active:border-primary disabled:opacity-50 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <span className="block font-medium text-ui-text">Blank</span>
-          <span className="block text-xs text-ui-muted mt-0.5">
+          <span className="block text-ui-caption text-ui-muted mt-1">
             Just a title and your writing.
           </span>
         </button>
@@ -112,8 +110,8 @@ export default function NewPostPage() {
 
       {templates && templates.length > 0 && (
         <div className="mt-8">
-          <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text mb-1">Or start from a template</h2>
-          <p className="text-sm text-ui-muted mb-3">
+          <h2 className="font-sans text-ui-row font-semibold text-ui-text mb-1">Or start from a template</h2>
+          <p className="text-ui-secondary text-ui-muted mb-3">
             The post starts with the template&apos;s layout already in place.
           </p>
           <div className="space-y-2">
@@ -124,14 +122,14 @@ export default function NewPostPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void create(t.id)}
-                  className="block w-full text-left bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card hover:border-primary active:border-primary disabled:opacity-50 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="block w-full text-left bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card hover:border-primary active:border-primary disabled:opacity-50 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <span className="block font-medium text-ui-text">{t.name}</span>
                   {t.description && (
-                    <span className="block text-xs text-ui-muted mt-0.5">{t.description}</span>
+                    <span className="block text-ui-caption text-ui-muted mt-1">{t.description}</span>
                   )}
                   {t.extraSections.length > 0 && (
-                    <span className="block text-xs text-ui-muted mt-1">
+                    <span className="block text-ui-caption text-ui-muted mt-1">
                       {t.extraSections.length === 1
                         ? `${t.extraSections[0]} waits for you on the computer.`
                         : `${t.extraSections.slice(0, -1).join(", ")} and ${t.extraSections[t.extraSections.length - 1]} wait for you on the computer.`}
@@ -145,9 +143,9 @@ export default function NewPostPage() {
                 >
                   <span className="block font-medium text-ui-text">{t.name}</span>
                   {t.description && (
-                    <span className="block text-xs text-ui-muted mt-0.5">{t.description}</span>
+                    <span className="block text-ui-caption text-ui-muted mt-1">{t.description}</span>
                   )}
-                  <span className="block text-xs text-ui-muted mt-1">
+                  <span className="block text-ui-caption text-ui-muted mt-1">
                     Built on the computer.
                   </span>
                 </div>

@@ -59,7 +59,7 @@ export default function StaysSection({
           <button
             type="button"
             onClick={() => setSheet({})}
-            className="font-sans text-sm font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             + Add
           </button>
@@ -68,7 +68,7 @@ export default function StaysSection({
         Stays ({stays.length})
       </SectionHeader>
       {stays.length === 0 ? (
-        <p className="text-sm text-ui-muted">No stays yet. Add the hotel, resort, or ship.</p>
+        <p className="text-ui-secondary text-ui-muted">No stays yet. Add the hotel, resort, or ship.</p>
       ) : (
         <div className="space-y-2">
           {stays.map((s) => (
@@ -76,18 +76,18 @@ export default function StaysSection({
               key={s.id}
               type="button"
               onClick={() => setSheet({ stay: s })}
-              className="block w-full text-left bg-surface border border-ui-border rounded-ui p-3 shadow-card transition duration-100 active:scale-[0.99] active:bg-black/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="block w-full text-left bg-surface border border-ui-border rounded-ui p-3 shadow-card transition duration-press active:scale-[0.98] active:bg-black/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <p className="font-sans font-medium text-ui-text flex items-center gap-1.5">
+              <p className="font-sans font-medium text-ui-text flex items-center gap-2">
                 {KIND_ICONS[s.kind] && (
                   <Icon icon={KIND_ICONS[s.kind]} size={16} className="text-ui-subtle shrink-0" />
                 )}
                 <span>{s.hotelName}</span>
               </p>
-              <p className="font-sans text-xs text-ui-muted mt-0.5">
+              <p className="font-sans text-ui-caption text-ui-muted mt-1">
                 {KIND_LABELS[s.kind] ?? s.kind}
                 {s.cruiseLine ? ` · ${s.cruiseLine}` : ""}
-                {s.mealPlan ? ` · ${s.mealPlan}` : ""} · {fmtDate(s.checkInDate)} →{" "}
+                {s.mealPlan ? ` · ${s.mealPlan}` : ""} · {fmtDate(s.checkInDate)} –{" "}
                 {fmtDate(s.checkOutDate)}
               </p>
             </button>
@@ -115,11 +115,11 @@ export default function StaysSection({
 
       {toast && (
         <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto flex items-center justify-between rounded-ui bg-ui-text text-white px-4 py-3 shadow-raise">
-          <span className="text-sm">{toast.label}</span>
+          <span className="text-ui-secondary">{toast.label}</span>
           <button
             type="button"
             onClick={() => bringBack(toast.tombstoneId)}
-            className="text-sm font-semibold text-white underline ml-3"
+            className="text-ui-secondary font-semibold text-white underline ml-3"
           >
             Undo
           </button>

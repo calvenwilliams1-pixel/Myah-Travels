@@ -8,7 +8,8 @@
 // latest" / "Keep my changes" instead of silently clobbering.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Image as ImageIcon, Monitor, Smartphone } from "lucide-react";
+import { Check, Image as ImageIcon, Monitor, Smartphone } from "lucide-react";
+import { INPUT_CLASSES, LABEL_CLASSES } from "@/components/ui/Field";
 import PhotoField from "@/components/shared/PhotoField";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -46,7 +47,7 @@ function Counter({ value, cap }: { value: string; cap: number }) {
   if (len <= Math.floor(cap * 0.85)) return null;
   return (
     <span
-      className={`font-sans text-xs ${len > cap ? "text-danger font-medium" : "text-ui-subtle"}`}
+      className={`font-sans text-ui-caption ${len > cap ? "text-ui-danger font-medium" : "text-ui-subtle"}`}
       aria-live="polite"
     >
       {len} / {cap}
@@ -56,13 +57,13 @@ function Counter({ value, cap }: { value: string; cap: number }) {
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <p className="font-sans text-sm text-danger mt-1">{message}</p>;
+  return <p className="font-sans text-ui-secondary text-ui-danger mt-1">{message}</p>;
 }
 
 function ThumbPhoto({ photo, className }: { photo: string; className: string }) {
   if (!photo) {
     return (
-      <div className={`${className} bg-ui-surface-muted flex items-center justify-center`}>
+      <div className={`${className} bg-ui-sunken flex items-center justify-center`}>
         <Icon icon={ImageIcon} size={18} className="text-ui-subtle" />
       </div>
     );
@@ -87,10 +88,10 @@ function LayoutThumb({
   const head = heading || "Your heading";
   if (id === "overlay") {
     return (
-      <div className="relative aspect-[16/10] overflow-hidden rounded-ui-sm bg-ui-surface-muted">
+      <div className="relative aspect-[16/10] overflow-hidden rounded-ui-sm bg-ui-sunken">
         <ThumbPhoto photo={photo} className="absolute inset-0 h-full w-full" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" aria-hidden="true" />
-        <span className="absolute bottom-1 left-1.5 right-1.5 truncate font-sans text-[10px] font-semibold text-white">
+        <span className="absolute bottom-1 left-1.5 right-1.5 truncate font-sans text-[10px] font-semibold text-white"> {/* lint-ui-allow: layout-thumbnail miniature */}
           {head}
         </span>
       </div>
@@ -98,13 +99,13 @@ function LayoutThumb({
   }
   if (id === "split") {
     return (
-      <div className="flex gap-1.5">
+      <div className="flex gap-2">
         <div className="w-1/2 shrink-0 overflow-hidden rounded-ui-sm">
           <ThumbPhoto photo={photo} className="aspect-[4/3] w-full" />
         </div>
-        <div className="min-w-0 flex-1 py-0.5">
-          <span className="block truncate font-sans text-[10px] font-semibold text-ui-text">{head}</span>
-          <span className="mt-0.5 block truncate font-sans text-[9px] text-ui-muted">
+        <div className="min-w-0 flex-1 py-1">
+          <span className="block truncate font-sans text-[10px] font-semibold text-ui-text">{head}</span> {/* lint-ui-allow: layout-thumbnail miniature */}
+          <span className="mt-1 block truncate font-sans text-[9px] text-ui-muted"> {/* lint-ui-allow: layout-thumbnail miniature */}
             {text || "Your words"}
           </span>
         </div>
@@ -116,7 +117,7 @@ function LayoutThumb({
       <div className="overflow-hidden rounded-ui-sm">
         <ThumbPhoto photo={photo} className="aspect-[21/9] w-full" />
       </div>
-      <span className="mt-1 block truncate text-center font-sans text-[10px] font-semibold text-ui-text">
+      <span className="mt-1 block truncate text-center font-sans text-[10px] font-semibold text-ui-text"> {/* lint-ui-allow: layout-thumbnail miniature */}
         {head}
       </span>
     </div>
@@ -319,21 +320,20 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
 
   const photoRel = relativePath(content.photo);
   const isExternalPhoto = content.photo !== "" && photoRel === null;
-  const inputCls =
-    "w-full rounded-ui border border-ui-border bg-surface px-3 py-2.5 font-sans text-[15px] text-ui-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30";
-  const labelCls = "block font-sans text-sm font-medium text-ui-text mb-1";
+  const inputCls = INPUT_CLASSES;
+  const labelCls = LABEL_CLASSES;
 
   return (
     <div className="pb-28">
       {draftRestored && (
-        <p className="mb-3 rounded-ui bg-info/10 px-3 py-2 font-sans text-sm text-blue-800">
+        <p className="mb-3 rounded-ui bg-info/10 px-3 py-2 font-sans text-ui-secondary text-blue-800">
           Picked up where you left off — your unsaved changes are back.
         </p>
       )}
 
       {conflict && (
-        <div className="mb-4 rounded-ui-lg border border-warning/50 bg-warning/10 p-3">
-          <p className="font-sans text-sm font-medium text-ui-text">
+        <div className="mb-4 rounded-ui-lg border border-ui-warning/50 bg-ui-warning-bg p-3">
+          <p className="font-sans text-ui-secondary font-medium text-ui-text">
             This was changed on another device. Here&apos;s the latest.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -354,7 +354,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
 
       {/* Live preview */}
       <div className="mb-2 flex items-center justify-between">
-        <span className="font-sans text-[13px] font-semibold uppercase tracking-wide text-ui-muted">
+        <span className="font-sans text-ui-secondary font-semibold uppercase tracking-wide text-ui-muted">
           Preview{dirty ? " — not live yet" : ""}
         </span>
         <div className="flex gap-1" role="group" aria-label="Preview size">
@@ -362,7 +362,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
             type="button"
             aria-pressed={frameWidth === 390}
             onClick={() => setFrameWidth(390)}
-            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            className={`inline-flex min-h-11 items-center gap-2 rounded-full px-3 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               frameWidth === 390
                 ? "bg-primary text-[var(--color-on-primary)]"
                 : "border border-ui-border-strong bg-surface text-ui-text"
@@ -374,7 +374,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
             type="button"
             aria-pressed={frameWidth === 1280}
             onClick={() => setFrameWidth(1280)}
-            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            className={`inline-flex min-h-11 items-center gap-2 rounded-full px-3 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               frameWidth === 1280
                 ? "bg-primary text-[var(--color-on-primary)]"
                 : "border border-ui-border-strong bg-surface text-ui-text"
@@ -386,7 +386,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
       </div>
       <div
         ref={frameWrapRef}
-        className="relative mb-5 overflow-hidden rounded-ui-lg border border-ui-border bg-white shadow-card"
+        className="relative mb-6 overflow-hidden rounded-ui-lg border border-ui-border bg-white shadow-card"
         style={{ height: Math.round(frameHeight * scale) }}
       >
         <iframe
@@ -416,26 +416,26 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
               setTemplate(t.id);
               setJustSaved(false);
             }}
-            className={`rounded-ui-lg border bg-surface p-2 text-left shadow-card transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            className={`rounded-ui-lg border bg-surface p-2 text-left shadow-card transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               template === t.id ? "border-primary ring-2 ring-primary/40" : "border-ui-border"
             }`}
           >
             <LayoutThumb id={t.id} photo={content.photo} heading={content.heading} text={content.text} />
-            <span className="mt-1.5 block font-sans text-sm font-medium text-ui-text">{t.name}</span>
-            <span className="block font-sans text-xs leading-4 text-ui-muted">{t.blurb}</span>
+            <span className="mt-2 block font-sans text-ui-secondary font-medium text-ui-text">{t.name}</span>
+            <span className="block font-sans text-ui-caption leading-4 text-ui-muted">{t.blurb}</span>
           </button>
         ))}
       </div>
       {!content.photo && (
-        <p className="mb-3 font-sans text-xs text-ui-subtle">Add a photo to see it here.</p>
+        <p className="mb-3 font-sans text-ui-caption text-ui-subtle">Add a photo to see it here.</p>
       )}
       {template === "overlay" && (
-        <p className="mb-3 font-sans text-xs text-ui-subtle">
+        <p className="mb-3 font-sans text-ui-caption text-ui-subtle">
           A dark tint keeps your words readable on busy photos.
         </p>
       )}
 
-      <div className="space-y-5">
+      <div className="space-y-6">
         {/* Photo */}
         <div>
           {isExternalPhoto && (
@@ -446,7 +446,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
                 alt=""
                 className="w-full max-h-64 object-cover rounded-ui border border-ui-border"
               />
-              <p className="text-xs text-ui-subtle mt-1">
+              <p className="text-ui-caption text-ui-subtle mt-1">
                 This is your current homepage photo. Pick a new one below to replace it.
               </p>
             </div>
@@ -463,7 +463,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
             label="Photo"
             onBusyChange={setPhotoBusy}
           />
-          <p className="mt-1 font-sans text-xs text-ui-subtle">
+          <p className="mt-1 font-sans text-ui-caption text-ui-subtle">
             Wide photos work best. This photo will be public.
           </p>
           <FieldError message={errors.photo} />
@@ -526,14 +526,14 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
 
         <div>
           <span className={labelCls}>Button goes to</span>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Button goes to">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Button goes to">
             {WELCOME_BUTTON_PRESETS.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 aria-pressed={dest === p.id}
                 onClick={() => pickPreset(p.href)}
-                className={`rounded-full px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                className={`rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   dest === p.id
                     ? "bg-primary text-[var(--color-on-primary)]"
                     : "border border-ui-border-strong bg-surface text-ui-text"
@@ -543,7 +543,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
               </button>
             ))}
             {dest === "stored" && (
-              <span className="inline-flex min-h-11 items-center rounded-full bg-primary px-3 font-sans text-sm font-medium text-[var(--color-on-primary)]">
+              <span className="inline-flex min-h-11 items-center rounded-full bg-primary px-3 font-sans text-ui-secondary font-medium text-[var(--color-on-primary)]">
                 Custom link: {content.buttonHref}
               </span>
             )}
@@ -551,7 +551,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
               type="button"
               aria-pressed={dest === "custom"}
               onClick={() => setCustomDest(true)}
-              className={`rounded-full px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              className={`rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 dest === "custom"
                   ? "bg-primary text-[var(--color-on-primary)]"
                   : "border border-ui-border-strong bg-surface text-ui-text"
@@ -575,7 +575,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
           <FieldError message={errors.buttonHref} />
         </div>
 
-        <p className="font-sans text-sm text-ui-muted">
+        <p className="font-sans text-ui-secondary text-ui-muted">
           Your newest posts appear below this automatically.
         </p>
       </div>
@@ -583,15 +583,17 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
       {/* Sticky save bar */}
       <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface p-3 shadow-raise">
-          <span className="min-w-0 flex-1 font-sans text-sm text-ui-muted" aria-live="polite">
+          <span className="min-w-0 flex-1 font-sans text-ui-secondary text-ui-muted" aria-live="polite">
             {saveError ? (
-              <span className="text-danger">{saveError}</span>
+              <span className="text-ui-danger">{saveError}</span>
             ) : photoBusy ? (
               "Uploading photo…"
             ) : dirty ? (
               "Unsaved changes"
             ) : justSaved ? (
-              "Saved ✓"
+              <span className="inline-flex items-center gap-1">
+                <Icon icon={Check} size={16} /> Saved
+              </span>
             ) : (
               "Everything saved"
             )}
@@ -599,7 +601,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
           {justSaved && !dirty && (
             <a
               href="/"
-              className="inline-flex min-h-11 items-center rounded-lg px-3 font-sans text-sm font-medium text-[var(--color-primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="inline-flex min-h-11 items-center rounded-lg px-3 font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               See it live
             </a>

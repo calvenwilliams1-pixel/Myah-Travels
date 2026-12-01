@@ -84,17 +84,17 @@ export function FontsEditor({
               type="button"
               onClick={() => setSelected(pairing.id)}
               aria-pressed={isSelected}
-              className="flex w-full items-center gap-3 px-4 py-3 min-h-[44px] text-left hover:bg-ui-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+              className="flex w-full items-center gap-3 px-4 py-3 min-h-11 text-left hover:bg-ui-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
             >
               <span className="flex-1 min-w-0">
                 <span
-                  className="block text-lg font-semibold text-ui-text truncate"
+                  className="block text-ui-row font-semibold text-ui-text truncate"
                   style={{ fontFamily: `var(${pairing.displayVar})` }}
                 >
                   {pairing.name}
                 </span>
                 <span
-                  className="block text-sm text-ui-muted truncate"
+                  className="block text-ui-secondary text-ui-muted truncate"
                   style={{ fontFamily: `var(${pairing.sansVar})` }}
                 >
                   {pairing.blurb}
@@ -111,10 +111,10 @@ export function FontsEditor({
 
       <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface shadow-card px-4 py-3">
-          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-[44px] flex-1">
+          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-11 flex-1">
             {saving ? "Saving…" : "Use these fonts"}
           </Button>
-          {dirty && !saving && <span className="text-sm text-ui-muted">Unsaved changes</span>}
+          {dirty && !saving && <span className="text-ui-secondary text-ui-muted">Unsaved changes</span>}
         </div>
       </div>
       <div className="h-24" aria-hidden="true" />

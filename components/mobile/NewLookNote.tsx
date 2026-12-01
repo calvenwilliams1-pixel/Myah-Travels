@@ -6,42 +6,62 @@ import { Icon } from "@/components/ui/Icon";
 import { IconButton } from "@/components/ui/IconButton";
 
 /**
- * One-line note for the 2026-11-30 UI polish release. Shows once on
- * first open after the release, never again after dismiss
- * (localStorage). Copy is exactly Cal's approved line.
+ * One-line "what changed" notes for staged UI releases. Shows the
+ * NEWEST unseen note only (never a stack of banners), once, until
+ * dismissed (localStorage per note). Dismissing marks every older
+ * note seen too, so Myah is never greeted by a backlog.
+ *
+ * Entry 0 is the 2026-11-30 polish release (Cal's approved line,
+ * original storage key). UI round 2 adds one entry per drop.
  */
-const STORAGE_KEY = "mct:newlook:2026-11-30";
+const NOTES: { key: string; message: string }[] = [
+  {
+    key: "mct:newlook:2026-11-30",
+    message: "The app has a new look. Everything is in the same place.",
+  },
+  {
+    key: "mct:uiround2:drop1",
+    message: "The app got a small tidy-up. Everything is in the same place.",
+  },
+];
 
 export default function NewLookNote() {
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState<number | null>(null);
 
   useEffect(() => {
     try {
-      if (!window.localStorage.getItem(STORAGE_KEY)) setVisible(true);
+      for (let i = NOTES.length - 1; i >= 0; i -= 1) {
+        if (!window.localStorage.getItem(NOTES[i].key)) {
+          setVisible(i);
+          return;
+        }
+      }
     } catch {
       // storage unavailable (private mode) — stay hidden rather than nag
     }
   }, []);
 
-  if (!visible) return null;
+  if (visible === null) return null;
 
   function dismiss() {
     try {
-      window.localStorage.setItem(STORAGE_KEY, "1");
+      for (let i = 0; i <= visible; i += 1) {
+        window.localStorage.setItem(NOTES[i].key, "1");
+      }
     } catch {
       // ignore — hiding for this session is enough
     }
-    setVisible(false);
+    setVisible(null);
   }
 
   return (
     <div
       role="status"
-      className="flex items-center gap-2.5 rounded-ui-lg bg-surface border border-ui-border shadow-card px-3 py-2 mb-4"
+      className="flex items-center gap-3 rounded-ui-lg bg-surface border border-ui-border shadow-card px-4 py-2 mb-4"
     >
       <Icon icon={Sparkles} size={20} className="text-[var(--color-primary-text)] shrink-0" />
-      <p className="flex-1 font-sans text-sm text-ui-text">
-        The app has a new look. Everything is in the same place.
+      <p className="flex-1 font-sans text-ui-secondary text-ui-text">
+        {NOTES[visible].message}
       </p>
       <IconButton icon={X} label="Dismiss" onClick={dismiss} className="-mr-2" />
     </div>

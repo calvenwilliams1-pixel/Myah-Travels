@@ -7,6 +7,7 @@ import React from "react";
 import { Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react";
 import { BLOCK_LIMITS, CALLOUT_VARIANTS } from "@/lib/blocks/limits";
 import { Icon } from "@/components/ui/Icon";
+import { TEXTAREA_CLASSES } from "@/components/ui/Field";
 
 // UI polish pass: lucide glyphs replace the emoji prefixes; the
 // words (and therefore the accessible names' wording) are unchanged.
@@ -30,7 +31,7 @@ export default function CalloutForm({
   return (
     <div className="space-y-4">
       <div>
-        <p className="font-sans text-sm font-medium text-ui-text mb-2">Style</p>
+        <p className="font-sans text-ui-secondary font-medium text-ui-text mb-2">Style</p>
         <div className="flex gap-2" role="radiogroup" aria-label="Callout style">
           {CALLOUT_VARIANTS.map((v) => (
             <button
@@ -39,7 +40,7 @@ export default function CalloutForm({
               role="radio"
               aria-checked={variant === v}
               onClick={() => onChange({ ...data, variant: v })}
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 min-h-[44px] font-sans text-sm font-medium border transition duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+              className={`inline-flex items-center gap-2 rounded-full px-4 min-h-11 font-sans text-ui-secondary font-medium border transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                 variant === v
                   ? "bg-primary text-[var(--color-on-primary)] border-primary"
                   : "bg-surface text-ui-text border-ui-border-strong"
@@ -52,7 +53,7 @@ export default function CalloutForm({
         </div>
       </div>
       <div>
-        <label htmlFor="callout-text" className="font-sans text-sm font-medium text-ui-text block mb-1">
+        <label htmlFor="callout-text" className="font-sans text-ui-secondary font-medium text-ui-text block mb-1">
           Text
         </label>
         <textarea
@@ -62,7 +63,7 @@ export default function CalloutForm({
           placeholder="Write your tip, warning, or info…"
           maxLength={BLOCK_LIMITS.callout.text}
           autoFocus
-          className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary min-h-[120px]"
+          className={`${TEXTAREA_CLASSES} min-h-[120px]`}
         />
       </div>
     </div>

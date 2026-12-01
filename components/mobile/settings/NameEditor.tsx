@@ -9,6 +9,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { INPUT_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
 import { codePointLength } from "@/lib/welcome";
 import { SETTINGS_CAPS } from "@/lib/settings/normalize";
 import {
@@ -25,7 +26,7 @@ function Counter({ value, cap }: { value: string; cap: number }) {
   if (len < cap * 0.85) return null;
   return (
     <span
-      className={`text-xs ${len > cap ? "text-red-700 font-semibold" : "text-ui-muted"}`}
+      className={`text-ui-caption ${len > cap ? "text-red-700 font-semibold" : "text-ui-muted"}`}
     >
       {len}/{cap}
     </span>
@@ -104,10 +105,10 @@ export function NameEditor({ initial }: { initial: GroupView }) {
       {conflict && <ConflictBanner onUseLatest={useLatest} onKeepMine={keepMine} />}
       {error && <ErrorBanner message={error} />}
 
-      <div className="space-y-5">
+      <div className="space-y-6">
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="site-name" className="text-sm font-semibold text-ui-text">
+            <label htmlFor="site-name" className="text-ui-secondary font-semibold text-ui-text">
               Site name
             </label>
             <Counter value={siteName} cap={SETTINGS_CAPS.site_name} />
@@ -119,9 +120,9 @@ export function NameEditor({ initial }: { initial: GroupView }) {
             onChange={(e) => setSiteName(e.target.value)}
             placeholder="MyCalTravels"
             autoComplete="off"
-            className="mt-1.5 w-full min-h-[44px] rounded-ui-md border border-ui-border bg-surface px-3 py-2 text-base text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className={`${INPUT_CLASSES} mt-2`}
           />
-          <p className="text-sm text-ui-muted mt-1.5">
+          <p className="text-ui-secondary text-ui-muted mt-2">
             Shows at the top of every page, in the browser tab and in emails.
           </p>
           <FieldError message={fields?.site_name} />
@@ -129,7 +130,7 @@ export function NameEditor({ initial }: { initial: GroupView }) {
 
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="site-tagline" className="text-sm font-semibold text-ui-text">
+            <label htmlFor="site-tagline" className="text-ui-secondary font-semibold text-ui-text">
               Tagline
             </label>
             <Counter value={tagline} cap={SETTINGS_CAPS.tagline} />
@@ -140,9 +141,9 @@ export function NameEditor({ initial }: { initial: GroupView }) {
             onChange={(e) => setTagline(e.target.value)}
             placeholder="A line about what you do"
             rows={3}
-            className="mt-1.5 w-full rounded-ui-md border border-ui-border bg-surface px-3 py-2 text-base text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className={`${TEXTAREA_CLASSES} mt-2`}
           />
-          <p className="text-sm text-ui-muted mt-1.5">
+          <p className="text-ui-secondary text-ui-muted mt-2">
             Shows under your name on the homepage.
           </p>
           <FieldError message={fields?.tagline} />
@@ -154,12 +155,12 @@ export function NameEditor({ initial }: { initial: GroupView }) {
           <Button
             onClick={onSave}
             disabled={!dirty || saving}
-            className="min-h-[44px] flex-1"
+            className="min-h-11 flex-1"
           >
             {saving ? "Saving…" : "Save"}
           </Button>
           {dirty && !saving && (
-            <span className="text-sm text-ui-muted">Unsaved changes</span>
+            <span className="text-ui-secondary text-ui-muted">Unsaved changes</span>
           )}
         </div>
       </div>

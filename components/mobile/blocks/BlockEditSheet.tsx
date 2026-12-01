@@ -18,7 +18,8 @@ import type { BlockData } from "@/types/blocks";
 import { readDraft, writeDraft, clearDraft } from "@/lib/drafts";
 import { hashBlockData, canonicalBlockJson } from "@/lib/blocks/block-hash";
 import { isEditablePhoneBlockType } from "@/lib/blocks/limits";
-import { SheetHeader } from "@/components/ui/SheetHeader";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
 import QuickFactsForm from "./QuickFactsForm";
 import ProsConsForm from "./ProsConsForm";
 import VerdictForm from "./VerdictForm";
@@ -230,47 +231,67 @@ export default function BlockEditSheet({
   const formProps = { data, onChange: setData, onBusyChange: setBusy };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/40 flex items-end sm:items-center sm:justify-center"
-      role="dialog"
-      aria-label={`Edit ${label}`}
-    >
-      <div className="bg-surface w-full h-[92dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-[560px] rounded-t-2xl sm:rounded-2xl shadow-sheet flex flex-col overflow-hidden">
-        {/* Sticky top header — Done stays reachable above the keyboard. */}
-        <SheetHeader
-          className="shrink-0"
-          title={`Edit ${label}`}
-          leading={
+    <Sheet
+      title={`Edit ${label}`}
+      ariaLabel={`Edit ${label}`}
+      zClass="z-[70]"
+      tall
+      tabletCentered
+      bodyClassName="px-4 py-4"
+      leading={
             <button
               type="button"
               onClick={requestClose}
-              className="font-sans text-sm font-medium text-ui-text min-h-[44px] px-2 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="font-sans text-ui-secondary font-medium text-ui-text min-h-11 px-2 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Cancel
             </button>
           }
-          trailing={
-            editable ? (
+      trailing={
+        editable ? (
+          <button
+            type="button"
+            onClick={handleDone}
+            disabled={busy}
+            className="font-sans text-ui-secondary font-semibold text-[var(--color-primary-text)] min-h-11 px-2 rounded-ui-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Done
+          </button>
+        ) : undefined
+      }
+      footer={
+        confirmDiscard ? (
+          <div>
+            <p className="font-sans text-ui-secondary font-medium text-ui-text mb-2">
+              Discard changes to this section?
+            </p>
+            <div className="flex gap-2">
               <button
                 type="button"
-                onClick={handleDone}
-                disabled={busy}
-                className="font-sans text-sm font-semibold text-[var(--color-primary-text)] min-h-[44px] px-2 rounded-ui-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                onClick={() => setConfirmDiscard(false)}
+                className={`${CTA_PRIMARY} flex-1`}
               >
-                Done
+                Keep editing
               </button>
-            ) : undefined
-          }
-        />
-
-        <div className="overflow-y-auto px-4 py-4 grow">
+              <button
+                type="button"
+                onClick={handleDiscard}
+                className={`${CTA_SECONDARY} flex-1`}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        ) : undefined
+      }
+    >
           {restoreNote && (
-            <p className="text-sm text-ui-muted bg-canvas border border-ui-border rounded-ui px-3 py-2.5 mb-3">
+            <p className="text-ui-secondary text-ui-muted bg-canvas border border-ui-border rounded-ui px-3 py-2 mb-3">
               Picked up where you left off.
             </p>
           )}
           {mismatchDraft && (
-            <div className="bg-warning/10 border border-warning/30 rounded-ui p-3 mb-3 text-sm text-amber-900">
+            <div className="bg-ui-warning-bg border border-ui-warning/30 rounded-ui p-3 mb-3 text-ui-secondary text-ui-warning">
               <p className="mb-2">
                 This section changed on the computer since you started
                 editing it here.
@@ -279,14 +300,14 @@ export default function BlockEditSheet({
                 <button
                   type="button"
                   onClick={keepPhoneDraft}
-                  className="rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-2 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-2 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Keep my phone version
                 </button>
                 <button
                   type="button"
                   onClick={useComputerDraft}
-                  className="rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="rounded-ui border border-ui-border-strong bg-surface font-medium px-4 py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   Use computer version
                 </button>
@@ -304,13 +325,13 @@ export default function BlockEditSheet({
               {block.type === "image" && <ImageForm {...formProps} />}
               {block.type === "gallery" && <GalleryForm {...formProps} />}
               {busy && (
-                <p className="text-sm text-ui-muted mt-3">
+                <p className="text-ui-secondary text-ui-muted mt-3">
                   Photos still uploading — Done unlocks when they finish.
                 </p>
               )}
             </>
           ) : (
-            <p className="text-sm text-ui-muted">
+            <p className="text-ui-secondary text-ui-muted">
               {block.type === "body"
                 ? "Extra text section · Edit on computer"
                 : "Unsupported section — edit on computer"}
@@ -318,7 +339,7 @@ export default function BlockEditSheet({
           )}
 
           {isPublished && editable && (
-            <p className="text-xs text-ui-subtle mt-6">
+            <p className="text-ui-caption text-ui-subtle mt-6">
               Not live yet. Tap Save on the post.
             </p>
           )}
@@ -330,37 +351,11 @@ export default function BlockEditSheet({
                 clearDraft(draftKey);
                 finishClose("remove");
               }}
-              className="font-sans text-sm font-medium text-danger min-h-[44px] rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="font-sans text-ui-secondary font-medium text-ui-danger min-h-11 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Remove this section
             </button>
           </div>
-        </div>
-
-        {confirmDiscard && (
-          <div className="border-t border-ui-border px-4 py-3 shrink-0 bg-surface">
-            <p className="font-sans text-sm font-medium text-ui-text mb-2">
-              Discard changes to this section?
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmDiscard(false)}
-                className="flex-1 rounded-ui bg-primary text-[var(--color-on-primary)] font-medium py-3 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                Keep editing
-              </button>
-              <button
-                type="button"
-                onClick={handleDiscard}
-                className="flex-1 rounded-ui border border-ui-border-strong bg-surface font-medium py-3 text-ui-text font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                Discard
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+    </Sheet>
   );
 }

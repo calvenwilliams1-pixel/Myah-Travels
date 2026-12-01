@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
+import { INPUT_CLASSES } from "@/components/ui/Field";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -79,14 +80,14 @@ export default function ClientsList() {
         value={q}
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder="Search name or email"
-        className="w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+        className={INPUT_CLASSES}
         aria-label="Search clients"
       />
 
-      {error && <p className="font-sans text-sm text-red-800 mt-3">{error}</p>}
+      {error && <p className="font-sans text-ui-secondary text-ui-danger mt-3">{error}</p>}
 
       {loading && items.length === 0 ? (
-        <p className="font-sans text-sm text-ui-muted mt-4">Loading…</p>
+        <p className="font-sans text-ui-secondary text-ui-muted mt-4">Loading…</p>
       ) : items.length === 0 ? (
         <EmptyState
           icon={Users}
@@ -106,7 +107,7 @@ export default function ClientsList() {
                 chevron
                 leading={
                   <span
-                    className="h-11 w-11 rounded-full bg-primary/10 text-[var(--color-primary-text)] shrink-0 flex items-center justify-center font-sans text-sm font-semibold"
+                    className="h-11 w-11 rounded-full bg-primary/10 text-[var(--color-primary-text)] shrink-0 flex items-center justify-center font-sans text-ui-secondary font-semibold"
                     aria-hidden="true"
                   >
                     {initials(person.name)}
@@ -131,7 +132,7 @@ export default function ClientsList() {
               type="button"
               disabled={loading}
               onClick={() => load({ append: true, cursor: nextCursor })}
-              className="w-full mt-3 rounded-ui border border-ui-border-strong bg-surface py-2.5 font-sans text-sm font-medium text-ui-text disabled:opacity-50 min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className="w-full mt-3 rounded-ui border border-ui-border-strong bg-surface py-2 font-sans text-ui-secondary font-medium text-ui-text disabled:opacity-50 min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {loading ? "Loading…" : "Show more"}
             </button>

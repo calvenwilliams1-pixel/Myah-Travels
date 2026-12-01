@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   Paperclip,
   PenLine,
+  Plus,
   Type,
   Upload,
   X,
@@ -25,6 +26,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { IconBadge } from "@/components/ui/IconBadge";
 import { IconButton } from "@/components/ui/IconButton";
+import { Field, INPUT_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
+import { Sheet } from "@/components/ui/Sheet";
+import { CTA_DANGER, CTA_DANGER_SOLID, CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
 
@@ -100,11 +104,10 @@ type Toast =
   | { kind: "message"; text: string };
 
 const PRIMARY_BTN =
-  "rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50";
+  "rounded-ui bg-primary text-[var(--color-on-primary)] text-ui-secondary font-medium font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50";
 const SECONDARY_BTN =
-  "rounded-ui border border-ui-border-strong bg-surface text-ui-text text-sm font-medium font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50";
-const INPUT =
-  "w-full rounded-ui border border-ui-border-strong px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary";
+  "rounded-ui border border-ui-border-strong bg-surface text-ui-text text-ui-secondary font-medium font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50";
+const INPUT = INPUT_CLASSES;
 
 function CategoryChips({
   value,
@@ -117,15 +120,15 @@ function CategoryChips({
 }) {
   return (
     <>
-      <p className="font-sans text-sm font-medium text-ui-text mb-1">{label}</p>
-      <div className="flex flex-wrap gap-1.5 mb-3" role="group" aria-label={label}>
+      <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">{label}</p>
+      <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label={label}>
         {CATEGORIES.map((c) => (
           <button
             key={c}
             type="button"
             aria-pressed={value === c}
             onClick={() => onChange(c)}
-            className={`rounded-full px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            className={`rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               value === c
                 ? "bg-primary text-[var(--color-on-primary)]"
                 : "border border-ui-border-strong bg-surface text-ui-text"
@@ -556,26 +559,8 @@ export default function LibraryScreen({
     );
   });
 
-  const sheetShell = (children: React.ReactNode) => (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true">
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl bg-surface p-4 pb-6 shadow-sheet">
-        <div className="flex justify-center -mt-1 mb-1" aria-hidden="true">
-          <span className="h-1 w-9 rounded-full bg-ui-border-strong" />
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-
-  const sheetHeader = (title: string, onClose: () => void) => (
-    <div className="flex items-center justify-between mb-3">
-      <h2 className="font-sans text-[15px] font-semibold leading-5 text-ui-text truncate">{title}</h2>
-      <IconButton icon={X} label="Close" onClick={onClose} className="-mr-2" />
-    </div>
-  );
-
   const errorBox = error && (
-    <p className="rounded-ui bg-danger/10 border border-danger/20 text-red-800 text-sm px-3 py-2 mb-3">
+    <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
       {error}
     </p>
   );
@@ -587,7 +572,7 @@ export default function LibraryScreen({
         onClick={() => openCreate()}
         className={`w-full py-3 mb-4 ${PRIMARY_BTN}`}
       >
-        + Add a guide or file
+        <span className="inline-flex items-center justify-center gap-2"><Icon icon={Plus} size={18} /> Add a guide or file</span>
       </button>
 
       {error && !create && !edit && !tripPicker && errorBox}
@@ -603,14 +588,14 @@ export default function LibraryScreen({
       )}
 
       {showChips && (
-        <div className="flex gap-1.5 mb-3 overflow-x-auto pb-1" role="group" aria-label="Filter by kind">
+        <div className="flex gap-2 mb-3 overflow-x-auto pb-1" role="group" aria-label="Filter by kind">
           {(["all", ...presentCategories] as const).map((c) => (
             <button
               key={c}
               type="button"
               aria-pressed={activeCategory === c}
               onClick={() => setActiveCategory(c)}
-              className={`shrink-0 rounded-full px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              className={`shrink-0 rounded-full px-3 min-h-11 font-sans text-ui-secondary font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 activeCategory === c
                   ? "bg-primary text-[var(--color-on-primary)]"
                   : "border border-ui-border-strong bg-surface text-ui-text"
@@ -628,7 +613,7 @@ export default function LibraryScreen({
           title="Nothing saved yet."
           body="Save a guide, checklist or file once, then drop it onto any trip."
           action={
-            <button type="button" onClick={() => openCreate()} className={`px-4 py-2.5 ${PRIMARY_BTN}`}>
+            <button type="button" onClick={() => openCreate()} className={`px-4 py-2 ${PRIMARY_BTN}`}>
               Add your first one
             </button>
           }
@@ -647,7 +632,7 @@ export default function LibraryScreen({
                 setQuery("");
                 setActiveCategory("all");
               }}
-              className={`px-4 py-2.5 ${SECONDARY_BTN}`}
+              className={`px-4 py-2 ${SECONDARY_BTN}`}
             >
               Show all
             </button>
@@ -676,11 +661,29 @@ export default function LibraryScreen({
       )}
 
       {/* Create sheet */}
-      {create &&
-        sheetShell(
-          <>
-            {sheetHeader("Add to saved guides & files", closeCreate)}
-            {errorBox}
+      {create && (
+        <Sheet
+          title="Add to saved guides & files"
+          trailing={<IconButton icon={X} label="Close" onClick={closeCreate} className="-mr-2" />}
+          footer={
+            create.step !== "choose" ? (
+              <button
+                type="button"
+                disabled={
+                  busy ||
+                  !create.title.trim() ||
+                  (create.step === "file" && !create.file) ||
+                  (create.step === "text" && !create.text.trim())
+                }
+                onClick={() => void submitCreate()}
+                className={CTA_PRIMARY}
+              >
+                {busy ? "Saving…" : "Save"}
+              </button>
+            ) : undefined
+          }
+        >
+          {errorBox}
 
             {create.step === "choose" && (
               <div className="flex flex-col gap-2">
@@ -698,7 +701,7 @@ export default function LibraryScreen({
                 >
                   <Icon icon={PenLine} size={18} /> Write it here
                 </button>
-                <p className="text-sm text-ui-muted text-center mt-1">
+                <p className="text-ui-secondary text-ui-muted text-center mt-1">
                   PDFs and photos, or a note you write now.
                 </p>
               </div>
@@ -708,13 +711,13 @@ export default function LibraryScreen({
               <>
                 {create.step === "file" &&
                   (create.file ? (
-                    <p className="flex items-center gap-1.5 font-sans text-sm text-ui-muted mb-3 truncate">
+                    <p className="flex items-center gap-2 font-sans text-ui-secondary text-ui-muted mb-3 truncate">
                       <Icon icon={Paperclip} size={16} className="shrink-0" />
                       {create.file.name}
                       <button
                         type="button"
                         onClick={() => createFileRef.current?.click()}
-                        className="ml-auto shrink-0 font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="ml-auto shrink-0 font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         Change
                       </button>
@@ -739,7 +742,7 @@ export default function LibraryScreen({
                   }}
                 />
 
-                <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="lib-title">
+                <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1" htmlFor="lib-title">
                   Title
                 </label>
                 <input
@@ -759,7 +762,7 @@ export default function LibraryScreen({
 
                 {create.step === "text" && (
                   <>
-                    <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="lib-text">
+                    <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1" htmlFor="lib-text">
                       Your note
                     </label>
                     <textarea
@@ -775,7 +778,7 @@ export default function LibraryScreen({
 
                 {create.showDescription ? (
                   <>
-                    <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="lib-desc">
+                    <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1" htmlFor="lib-desc">
                       Note (optional)
                     </label>
                     <textarea
@@ -790,38 +793,63 @@ export default function LibraryScreen({
                   <button
                     type="button"
                     onClick={() => updateCreate({ showDescription: true })}
-                    className="font-sans text-sm font-medium text-[var(--color-primary-text)] mb-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] mb-3 min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    + Add a note (optional)
+                    <Icon icon={Plus} size={16} /> Add a note (optional)
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  disabled={
-                    busy ||
-                    !create.title.trim() ||
-                    (create.step === "file" && !create.file) ||
-                    (create.step === "text" && !create.text.trim())
-                  }
-                  onClick={() => void submitCreate()}
-                  className={`w-full py-3 ${PRIMARY_BTN}`}
-                >
-                  {busy ? "Saving…" : "Save"}
-                </button>
               </>
             )}
-          </>
-        )}
+        </Sheet>
+      )}
 
       {/* Edit sheet */}
-      {edit &&
-        sheetShell(
-          <>
-            {sheetHeader(edit.detail.title, closeEdit)}
-            {errorBox}
+      {edit && (
+        <Sheet
+          title={edit.detail.title}
+          trailing={<IconButton icon={X} label="Close" onClick={closeEdit} className="-mr-2" />}
+          footer={
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={busy || !edit.title.trim()}
+                onClick={() => void submitEdit()}
+                className={CTA_PRIMARY}
+              >
+                {busy ? "Saving…" : "Save"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const item = items.find((i) => i.id === edit.detail.id) ?? edit.detail;
+                  // State-only close: closeEdit() would history.back() and the
+                  // pending popstate would instantly close the picker below.
+                  setEdit(null);
+                  setTripPicker(item);
+                }}
+                className={CTA_SECONDARY}
+              >
+                Add to a trip
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const item = items.find((i) => i.id === edit.detail.id) ?? edit.detail;
+                  requestDelete(item);
+                }}
+                className={CTA_DANGER}
+              >
+                Delete
+              </button>
+            </div>
+          }
+        >
+          {errorBox}
 
-            <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="edit-title">
+            <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1" htmlFor="edit-title">
               Title
             </label>
             <input
@@ -841,7 +869,7 @@ export default function LibraryScreen({
             {edit.detail.type === "text" &&
               (edit.detail.textEditable ? (
                 <>
-                  <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="edit-text">
+                  <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1" htmlFor="edit-text">
                     Your note
                   </label>
                   <textarea
@@ -854,14 +882,14 @@ export default function LibraryScreen({
                 </>
               ) : (
                 <>
-                  <p className="font-sans text-sm font-medium text-ui-text mb-1">Your note</p>
+                  <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Your note</p>
                   <div
-                    className="prose prose-sm max-w-none rounded-ui border border-ui-border bg-surface px-3 py-2.5 mb-1 text-ui-text"
+                    className="prose prose-sm max-w-none rounded-ui border border-ui-border bg-surface px-3 py-2 mb-1 text-ui-text"
                     dangerouslySetInnerHTML={{
                       __html: DOMPurify.sanitize(edit.detail.textContent ?? "", PURIFY_CONFIG),
                     }}
                   />
-                  <p className="text-sm text-ui-muted mb-3">
+                  <p className="text-ui-secondary text-ui-muted mb-3">
                     This one has formatting. Edit the text on the computer to keep it.
                   </p>
                 </>
@@ -869,15 +897,15 @@ export default function LibraryScreen({
 
             {(edit.detail.type === "pdf" || edit.detail.type === "image") && (
               <>
-                <p className="font-sans text-sm font-medium text-ui-text mb-1">File</p>
-                <p className="flex items-center gap-1.5 font-sans text-sm text-ui-muted mb-3 truncate">
+                <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">File</p>
+                <p className="flex items-center gap-2 font-sans text-ui-secondary text-ui-muted mb-3 truncate">
                   <Icon icon={Paperclip} size={16} className="shrink-0" />
                   {edit.detail.filePath?.split("/").pop() ?? "Saved file"}
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => replaceFileRef.current?.click()}
-                    className="ml-auto shrink-0 font-medium text-[var(--color-primary-text)] min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                    className="ml-auto shrink-0 font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
                   >
                     Replace file
                   </button>
@@ -897,7 +925,7 @@ export default function LibraryScreen({
 
             {edit.showDescription ? (
               <>
-                <label className="block font-sans text-sm font-medium text-ui-text mb-1" htmlFor="edit-desc">
+                <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1" htmlFor="edit-desc">
                   Note (optional)
                 </label>
                 <textarea
@@ -912,91 +940,69 @@ export default function LibraryScreen({
               <button
                 type="button"
                 onClick={() => setEdit({ ...edit, showDescription: true })}
-                className="font-sans text-sm font-medium text-[var(--color-primary-text)] mb-3 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] mb-3 min-h-11 inline-flex items-center gap-1 rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                + Add a note (optional)
+                <Icon icon={Plus} size={16} /> Add a note (optional)
               </button>
             )}
 
-            <p className="text-sm text-ui-muted mb-3">
+            <p className="text-ui-secondary text-ui-muted mb-3">
               {edit.detail.usageCount > 0
                 ? `On ${edit.detail.usageCount} trip${edit.detail.usageCount === 1 ? "" : "s"}.`
                 : "Not on any trip yet."}
             </p>
 
-            <button
-              type="button"
-              disabled={busy || !edit.title.trim()}
-              onClick={() => void submitEdit()}
-              className={`w-full py-3 mb-2 ${PRIMARY_BTN}`}
-            >
-              {busy ? "Saving…" : "Save"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                const item = items.find((i) => i.id === edit.detail.id) ?? edit.detail;
-                // State-only close: closeEdit() would history.back() and the
-                // pending popstate would instantly close the picker below.
-                setEdit(null);
-                setTripPicker(item);
-              }}
-              className={`w-full py-2.5 mb-2 ${SECONDARY_BTN}`}
-            >
-              Add to a trip
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                const item = items.find((i) => i.id === edit.detail.id) ?? edit.detail;
-                requestDelete(item);
-              }}
-              className="w-full rounded-ui border border-danger/30 bg-surface text-danger text-sm font-medium py-2.5 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
-            >
-              Delete
-            </button>
-          </>
-        )}
+        </Sheet>
+      )}
 
       {/* Delete confirm (only when the item is on trips) */}
-      {confirmDelete &&
-        sheetShell(
-          <>
-            {sheetHeader("Remove from saved items?", () => setConfirmDelete(null))}
-            <p className="text-sm text-ui-text mb-4">
-              This is on {confirmDelete.usageCount} trip
-              {confirmDelete.usageCount === 1 ? "" : "s"}. Removing it takes it off
-              those trips too.
-            </p>
+      {confirmDelete && (
+        <Sheet
+          title="Remove from saved items?"
+          trailing={
+            <IconButton icon={X} label="Close" onClick={() => setConfirmDelete(null)} className="-mr-2" />
+          }
+          footer={
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => void doDelete(confirmDelete)}
-                className="flex-1 rounded-ui bg-danger text-white text-sm font-medium py-2.5 font-sans min-h-11 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={`${CTA_DANGER_SOLID} flex-1`}
               >
                 Remove it
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDelete(null)}
-                className={`flex-1 py-2.5 ${SECONDARY_BTN}`}
+                className={`${CTA_SECONDARY} flex-1`}
               >
                 Keep it
               </button>
             </div>
-          </>
-        )}
+          }
+        >
+          <p className="text-ui-secondary text-ui-text">
+            This is on {confirmDelete.usageCount} trip
+            {confirmDelete.usageCount === 1 ? "" : "s"}. Removing it takes it off
+            those trips too.
+          </p>
+        </Sheet>
+      )}
 
       {/* Trip picker sheet */}
-      {tripPicker &&
-        sheetShell(
-          <>
-            {sheetHeader(`Add “${tripPicker.title}” to a trip`, closeTripPicker)}
-            {errorBox}
+      {tripPicker && (
+        <Sheet
+          title={`Add “${tripPicker.title}” to a trip`}
+          trailing={<IconButton icon={X} label="Close" onClick={closeTripPicker} className="-mr-2" />}
+          footer={
+            <button type="button" onClick={closeTripPicker} className={CTA_SECONDARY}>
+              Done
+            </button>
+          }
+        >
+          {errorBox}
             {portals.length === 0 && (
-              <p className="text-sm text-ui-muted py-4 text-center">
+              <p className="text-ui-secondary text-ui-muted py-4 text-center">
                 No trips yet. Create a portal first, then add this to it.
               </p>
             )}
@@ -1008,15 +1014,15 @@ export default function LibraryScreen({
                   className="flex items-center gap-3 rounded-ui-lg border border-ui-border p-3 mb-2 shadow-card"
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="font-sans text-sm font-medium text-ui-text truncate">{portal.name}</p>
+                    <p className="font-sans text-ui-secondary font-medium text-ui-text truncate">{portal.name}</p>
                     {(portal.departureDate || portal.returnDate) && (
-                      <p className="text-xs text-ui-muted mt-0.5">
+                      <p className="text-ui-caption text-ui-muted mt-1">
                         {portal.departureDate ?? "—"} to {portal.returnDate ?? "—"}
                       </p>
                     )}
                   </div>
                   {already ? (
-                    <span className="flex items-center gap-1 font-sans text-sm font-medium text-[var(--color-primary-text)]">
+                    <span className="flex items-center gap-1 font-sans text-ui-secondary font-medium text-[var(--color-primary-text)]">
                       <Icon icon={Check} size={16} /> Already on this trip
                     </span>
                   ) : (
@@ -1032,21 +1038,14 @@ export default function LibraryScreen({
                 </div>
               );
             })}
-            <button
-              type="button"
-              onClick={closeTripPicker}
-              className={`w-full mt-2 py-3 ${SECONDARY_BTN}`}
-            >
-              Done
-            </button>
-          </>
-        )}
+        </Sheet>
+      )}
 
       {/* Toasts */}
       {toast && (
         <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
           <div className="rounded-ui-lg bg-ui-text text-white px-4 py-3 flex items-center justify-between shadow-raise font-sans">
-            <span className="text-sm truncate">
+            <span className="text-ui-secondary truncate">
               {toast.kind === "undo-delete" && `Removed “${toast.item.title}”`}
               {toast.kind === "saved" && `Saved “${toast.item.title}”`}
               {toast.kind === "message" && toast.text}
@@ -1055,7 +1054,7 @@ export default function LibraryScreen({
               <button
                 type="button"
                 onClick={() => void undoDelete(toast.item)}
-                className="text-sm font-semibold text-white underline px-2 shrink-0 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="text-ui-secondary font-semibold text-white underline px-2 shrink-0 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Undo
               </button>
@@ -1067,7 +1066,7 @@ export default function LibraryScreen({
                   setToast(null);
                   setTripPicker(toast.item);
                 }}
-                className="text-sm font-semibold text-white underline px-2 shrink-0 min-h-[44px] inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="text-ui-secondary font-semibold text-white underline px-2 shrink-0 min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Add to a trip
               </button>

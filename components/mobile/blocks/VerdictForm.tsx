@@ -6,6 +6,7 @@
 
 import React from "react";
 import { Star } from "lucide-react";
+import { TEXTAREA_CLASSES } from "@/components/ui/Field";
 import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 
 export default function VerdictForm({
@@ -25,7 +26,7 @@ export default function VerdictForm({
   return (
     <div className="space-y-4">
       <div>
-        <p className="font-sans text-sm font-medium text-ui-text mb-1">Rating</p>
+        <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Rating</p>
         <div className="flex items-center gap-1" role="radiogroup" aria-label="Rating">
           {[1, 2, 3, 4, 5].map((star) => (
             <button
@@ -37,7 +38,7 @@ export default function VerdictForm({
               onClick={() =>
                 onChange({ ...data, rating: rating === star ? 0 : star })
               }
-              className={`min-w-[48px] min-h-[48px] flex items-center justify-center rounded-ui-sm transition duration-100 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              className={`min-w-12 min-h-12 flex items-center justify-center rounded-ui-sm transition duration-press active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 rating >= star ? "text-amber-500" : "text-ui-border-strong"
               }`}
             >
@@ -51,12 +52,12 @@ export default function VerdictForm({
             </button>
           ))}
         </div>
-        <p className="text-xs text-ui-subtle">
+        <p className="text-ui-caption text-ui-subtle">
           {rating > 0 ? "Tap the same star again to clear it." : "Tap a star to rate."}
         </p>
       </div>
       <div>
-        <label htmlFor="verdict-text" className="font-sans text-sm font-medium text-ui-text block mb-1">
+        <label htmlFor="verdict-text" className="font-sans text-ui-secondary font-medium text-ui-text block mb-1">
           Verdict
         </label>
         <textarea
@@ -66,7 +67,7 @@ export default function VerdictForm({
           placeholder="Your final word on it…"
           maxLength={BLOCK_LIMITS.verdict.text}
           autoFocus
-          className="w-full border border-ui-border-strong rounded-ui px-3 py-2.5 font-sans text-base text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary min-h-[120px]"
+          className={`${TEXTAREA_CLASSES} min-h-[120px]`}
         />
       </div>
     </div>
