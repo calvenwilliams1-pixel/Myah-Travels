@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { mobileError, mobileJson, requireMobileAuth } from "@/lib/mobile-api/http";
-import { listItineraryPhotos } from "@/lib/media";
+import { listItineraryPhotos, listLogoCandidates } from "@/lib/media";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +15,12 @@ export async function GET(req: NextRequest) {
   try {
     await requireMobileAuth();
     const url = new URL(req.url);
+    // The logo picker (?logo=1): brand/ + general/ + library
+    // images that are safe to make public, brand first.
+    if (url.searchParams.get("logo") === "1") {
+      const items = await listLogoCandidates();
+      return mobileJson({ items, total: items.length });
+    }
     const limitRaw = parseInt(url.searchParams.get("limit") || "24", 10);
     const cursorRaw = url.searchParams.get("cursor");
     const cursor = cursorRaw ? parseInt(cursorRaw, 10) : null;

@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { media, posts, guides, reviews, settings, certifications } from "@/drizzle/schema";
-import { eq, isNull, like, desc, and, or, lt, sql, isNotNull, notInArray } from "drizzle-orm";
+import { eq, isNull, like, desc, and, or, lt, sql, isNotNull, notInArray, inArray } from "drizzle-orm";
 import {
   PHOTO_CATEGORIES,
   PHOTO_CATEGORY_SLUGS,
@@ -546,4 +546,51 @@ export async function setItineraryPhotoCategory(id: number, category: PhotoCateg
     .set({ category })
     .where(and(eq(media.id, id), eq(media.folder, PHOTO_FOLDER)))
     .returning();
+}
+
+/**
+ * Logo picker candidates (settings surface v1.2, 2026-11-30):
+ * live image rows from brand/ + general/ + itinerary-photos/,
+ * brand first then newest. Anything referenced by client-trip
+ * content is excluded with the same anti-joins as the welcome
+ * picker — a logo becomes public, so a portal-private photo
+ * must never be offered.
+ */
+export interface LogoCandidate {
+  id: number;
+  path: string;
+  thumbPath: string;
+}
+
+export async function listLogoCandidates(limit = 48): Promise<LogoCandidate[]> {
+  const rows = await db
+    .select({ id: media.id, filePath: media.filePath, folder: media.folder })
+    .from(media)
+    .where(
+      and(
+        inArray(media.folder, ["brand", "general", PHOTO_FOLDER]),
+        isNull(media.deletedAt),
+        like(media.fileType, "image/%"),
+        sql`not exists (select 1 from itinerary_segments where image_path = ${media.filePath})`,
+        sql`not exists (select 1 from itinerary_stays where image_path = ${media.filePath})`,
+        sql`not exists (select 1 from portal_items where file_path = ${media.filePath} or file_path = '/api/uploads/' || ${media.filePath})`,
+        sql`not exists (select 1 from content_library where file_path = ${media.filePath} or file_path = '/api/uploads/' || ${media.filePath})`
+      )
+    )
+    .orderBy(
+      sql`case when ${media.folder} = 'brand' then 0 else 1 end`,
+      desc(media.id)
+    )
+    .limit(Math.min(Math.max(1, limit), 96));
+
+  return rows.map((row) => {
+    let thumbPath = row.filePath;
+    if (row.folder === PHOTO_FOLDER) {
+      const thumbRel = photoThumbPath(row.filePath);
+      thumbPath = fs.existsSync(path.join(UPLOADS_DIR, thumbRel))
+        ? thumbRel
+        : photoVariantPath(row.filePath);
+    }
+    return { id: row.id, path: row.filePath, thumbPath };
+  });
 }
