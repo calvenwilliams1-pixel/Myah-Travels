@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
-import { isPublicSettingsFile } from "@/lib/welcome-server";
+import { isPublicCertificationFile, isPublicSettingsFile } from "@/lib/welcome-server";
 import { validatePortalSession, isPortalSessionCookieName } from "@/lib/portal";
 import { recordView } from "@/lib/tracking";
 import { db } from "@/lib/db";
@@ -139,7 +139,9 @@ export async function GET(
       inPosts.length > 0 ||
       inGuides.length > 0 ||
       inReviews.length > 0 ||
-      (await isPublicSettingsFile(rel));
+      (await isPublicSettingsFile(rel)) ||
+      // Certification images render in the public footer.
+      (await isPublicCertificationFile(rel));
     // Anonymous visitors get nothing beyond public content.
     // Portal members fall through to the attachment check below,
     // which also allows public content (B2).

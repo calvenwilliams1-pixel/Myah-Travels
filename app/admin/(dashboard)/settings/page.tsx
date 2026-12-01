@@ -6,14 +6,20 @@ import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import PalettePicker from "./PalettePicker";
 import FontPicker from "./FontPicker";
+import LogoPicker from "./LogoPicker";
 import { saveSettingsAction, addCertificationAction, deleteCertificationAction } from "./actions";
 import { Table } from "@/components/ui/Table";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
   const settings = await getAllSettings();
   const certs = await getCertifications();
+  const { error } = await searchParams;
 
   return (
     <div className="space-y-6">
@@ -49,6 +55,12 @@ export default async function SettingsPage() {
         </a>
       </Card>
 
+      {error && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+
       <form action={saveSettingsAction} className="space-y-6">
         <Card>
           <h3 className="font-semibold mb-4">Site Settings</h3>
@@ -69,12 +81,7 @@ export default async function SettingsPage() {
               type="email"
               defaultValue={settings.admin_email || ""}
             />
-            <Input
-              label="Logo Path (upload via Media Library first)"
-              name="logo_path"
-              defaultValue={settings.logo_path || ""}
-              placeholder="/api/uploads/general/logo.webp"
-            />
+            <LogoPicker initialLogoPath={settings.logo_path || ""} />
           </div>
         </Card>
 
@@ -146,14 +153,12 @@ export default async function SettingsPage() {
               name="tiktok_url"
               defaultValue={settings.tiktok_url || ""}
               placeholder="https://tiktok.com/@yourhandle"
-              helperText="Not shown on the site yet"
             />
             <Input
               label="Facebook"
               name="facebook_url"
               defaultValue={settings.facebook_url || ""}
               placeholder="https://facebook.com/yourpage"
-              helperText="Not shown on the site yet"
             />
             <Input
               label="YouTube"

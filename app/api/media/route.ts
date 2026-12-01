@@ -3,7 +3,7 @@ import { AuthError, requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { media } from "@/drizzle/schema";
 import { and, isNull, like, desc, eq, sql } from "drizzle-orm";
-import { listItineraryPhotos } from "@/lib/media";
+import { listItineraryPhotos, listLogoCandidates } from "@/lib/media";
 
 function escapeLike(q: string): string {
   return q.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
@@ -14,6 +14,13 @@ export async function GET(req: NextRequest) { try {
     await requireAuth();
 
     const url = new URL(req.url);
+
+    // Logo candidates for the settings logo picker (parity pass,
+    // 2026-12-01): same allowlist as the phone's ?logo=1.
+    if (url.searchParams.get("logo") === "1") {
+      const items = await listLogoCandidates();
+      return NextResponse.json({ items });
+    }
 
     // Saved-photo library for itinerary editors (migration 0041):
     // category chips + caption search + keyset pagination. Separate

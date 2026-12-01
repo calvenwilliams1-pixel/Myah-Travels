@@ -14,6 +14,10 @@ export default async function Footer() {
   // desktop form accepts anything, including javascript:.
   const instagramUrl = safeHttpUrl(settings.instagram_url);
   const youtubeUrl = safeHttpUrl(settings.youtube_url);
+  // TikTok/Facebook render when set (parity pass, 2026-12-01):
+  // the settings fields existed for months but linked nowhere.
+  const tiktokUrl = safeHttpUrl(settings.tiktok_url);
+  const facebookUrl = safeHttpUrl(settings.facebook_url);
 
   return (
     <footer className="bg-gray-50 border-t border-gray-200 mt-16">
@@ -61,6 +65,28 @@ export default async function Footer() {
                   aria-label="Visit our YouTube channel"
                 >
                   YouTube
+                </a>
+              )}
+              {tiktokUrl !== "" && (
+                <a
+                  href={tiktokUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center text-gray-600 hover:text-gray-900 text-sm"
+                  aria-label="Visit our TikTok page"
+                >
+                  TikTok
+                </a>
+              )}
+              {facebookUrl !== "" && (
+                <a
+                  href={facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center text-gray-600 hover:text-blue-600 text-sm"
+                  aria-label="Visit our Facebook page"
+                >
+                  Facebook
                 </a>
               )}
             </div>

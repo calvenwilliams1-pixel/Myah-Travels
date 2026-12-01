@@ -17,6 +17,7 @@ import path from "path";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  certifications,
   itineraryDays,
   itinerarySections,
   itinerarySegments,
@@ -28,9 +29,10 @@ import {
 } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
 import { createItinerary, createSection } from "@/lib/itineraries";
-import { setMultipleSettings } from "@/lib/settings";
+import { addCertification, setMultipleSettings } from "@/lib/settings";
 import {
   getWelcomeState,
+  isPublicCertificationFile,
   isPublicSettingsFile,
   isWelcomePhotoAllowed,
   saveWelcome,
@@ -390,5 +392,23 @@ describe("empty state", () => {
     expect(state.template).toBe("banner");
     expect(state.content).toEqual(EMPTY_WELCOME);
     expect(state.updatedAt).toBeNull();
+  });
+});
+
+describe("isPublicCertificationFile (parity pass, 2026-12-01)", () => {
+  it("serves certification images publicly, nothing else", async () => {
+    const [cert] = await addCertification({
+      title: `Parity test cert ${uniq()}`,
+      imagePath: "/api/uploads/certs/parity-test-badge.png",
+    });
+    try {
+      expect(await isPublicCertificationFile("certs/parity-test-badge.png")).toBe(true);
+      expect(await isPublicCertificationFile("certs/other.png")).toBe(false);
+      expect(await isPublicCertificationFile("../certs/parity-test-badge.png")).toBe(false);
+      expect(await isPublicCertificationFile("")).toBe(false);
+    } finally {
+      // Hard-delete the fixture row (deleteCertification soft-deletes).
+      db.delete(certifications).where(eq(certifications.id, cert.id)).run();
+    }
   });
 });

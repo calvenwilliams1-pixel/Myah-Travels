@@ -1,9 +1,10 @@
 import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
-import { eq, like, or } from "drizzle-orm";
+import { eq, isNull, like, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  certifications,
   contentLibrary,
   itinerarySegments,
   itineraryStays,
@@ -263,6 +264,37 @@ export async function isPublicSettingsFile(normalizedPath: string): Promise<bool
       const rel = normalizeSettingsFileRef(candidate);
       if (rel !== null && rel === requested) return true;
     }
+  }
+  return false;
+}
+
+/**
+ * Is this uploads-relative path a certification image? Cert images
+ * render in the public footer (Certifications.tsx), so they are
+ * public by definition — without this check an uploaded cert image
+ * 401s for anonymous visitors (parity pass, 2026-12-01; the latent
+ * tier-3 gap from the welcome editor audit). Same guards as
+ * isPublicSettingsFile; stored imagePath may be relative or carry
+ * the /api/uploads/ prefix.
+ */
+export async function isPublicCertificationFile(normalizedPath: string): Promise<boolean> {
+  if (
+    normalizedPath === "" ||
+    normalizedPath.includes("..") ||
+    normalizedPath.includes("\\") ||
+    normalizedPath.startsWith("/")
+  ) {
+    return false;
+  }
+  const rows = db
+    .select({ imagePath: certifications.imagePath })
+    .from(certifications)
+    .where(isNull(certifications.deletedAt))
+    .all();
+  for (const row of rows) {
+    if (!row.imagePath) continue;
+    const rel = normalizeSettingsFileRef(row.imagePath);
+    if (rel !== null && rel === normalizedPath) return true;
   }
   return false;
 }
