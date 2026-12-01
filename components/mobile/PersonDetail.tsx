@@ -7,10 +7,10 @@ import NoteSheet from "./NoteSheet";
 import { Icon } from "@/components/ui/Icon";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import type {
-import { BackLink } from "@/components/ui/BackLink";
   PersonDetail,
   PersonNoteItem,
 } from "@/lib/mobile-api/clients";
+import { BackLink } from "@/components/ui/BackLink";
 
 /**
  * Client detail (phone): who they are, their trips, and notes.
