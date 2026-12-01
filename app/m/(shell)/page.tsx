@@ -125,7 +125,7 @@ export default async function MobileHomePage() {
           <Link
             key={b.href}
             href={b.href}
-            className="relative block min-h-[140px] rounded-ui-lg border border-ui-border bg-surface p-4 shadow-card transition duration-press hover:border-primary active:scale-[0.98] active:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+            className="relative block min-h-[140px] rounded-ui-lg border border-ui-border bg-surface p-4 shadow-card transition duration-press hover:border-primary active:scale-[0.98] active:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             {b.href === "/m/people" && newInquiries > 0 && (
               <span
