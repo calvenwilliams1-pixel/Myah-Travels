@@ -173,6 +173,10 @@ describe("itinerary tools (slice D)", () => {
       title: "Castle tour",
       confirmation: "SECRET1",
     });
+    // A second day in the same section: regression guard for the
+    // UNIQUE(section_id, date) break (migration 0038) that made
+    // multi-day template copies fail.
+    await createDay(source.section.id, { date: "2027-03-05", dayNumber: 2 });
     const [targetPortal] = await createPortal({
       name: `Template target ${Date.now()}-${Math.random()}`,
     });
@@ -196,6 +200,10 @@ describe("itinerary tools (slice D)", () => {
       .select()
       .from(itineraryDays)
       .where(eq(itineraryDays.sectionId, sections[0].id));
+    expect(days).toHaveLength(2);
+    // Placeholder dates: distinct, ordered, not the source dates.
+    expect(new Set(days.map((d) => d.date)).size).toBe(2);
+    expect(days.every((d) => !d.date.startsWith("2027"))).toBe(true);
     const segments = await db
       .select()
       .from(itinerarySegments)

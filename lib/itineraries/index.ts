@@ -976,12 +976,17 @@ export async function duplicateItineraryAsTemplate(
         }).run();
       }
 
-      for (const day of section.days) {
+      for (const [dayIdx, day] of section.days.entries()) {
+        // Placeholder dates must be distinct within the section:
+        // migration 0038 added UNIQUE(section_id, date), so the
+        // old "" for every day broke multi-day template copies.
+        // 2000-01-01 + index keeps them ordered and obviously
+        // not real trip dates.
         const dayRow = tx
           .insert(itineraryDays)
           .values({
             sectionId: sectionRow.id,
-            date: "",
+            date: addDaysToISODate("2000-01-01", dayIdx) ?? "2000-01-01",
             dayNumber: day.dayNumber,
             title: day.title,
             notes: day.notes,
