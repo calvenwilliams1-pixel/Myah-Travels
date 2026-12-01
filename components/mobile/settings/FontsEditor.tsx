@@ -97,7 +97,7 @@ export function FontsEditor({
                   className="block text-sm text-ui-muted truncate"
                   style={{ fontFamily: `var(${pairing.sansVar})` }}
                 >
-                  {pairing.displayName} &amp; {pairing.sansName} — trips big and small.
+                  {pairing.blurb}
                 </span>
               </span>
               {isSelected && (
