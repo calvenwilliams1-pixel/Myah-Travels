@@ -208,8 +208,10 @@ export interface LockedSection {
   removable: boolean;
   /**
    * True when the phone may edit this section's contents
-   * (blocks-editable plan): a known extra type with a real id.
-   * 2nd+ bodies and unknown types stay read-only.
+   * (blocks-editable plan): a known extra type with a real id, or
+   * a later body whose doc passes the round-trip gate
+   * (multi-body plan). Unknown types and locked bodies stay
+   * read-only.
    */
   editable: boolean;
 }
@@ -266,7 +268,10 @@ function detailPayload(row: PostRow): MobilePostDetail {
         removable: typeof block.id === "string",
         editable:
           typeof block.id === "string" &&
-          isEditablePhoneBlockType(block.type),
+          (isEditablePhoneBlockType(block.type) ||
+            shape.bodyRoles.some(
+              (r) => r.id === block.id && r.role === "sheet"
+            )),
       });
     });
   }

@@ -203,7 +203,8 @@ describe("patchPostComposite", () => {
     expect(detail.guardReason).toBeNull();
     expect(detail.lockedSections).toEqual([
       { id: "b", type: "gallery", label: "Gallery", empty: false, removable: true, editable: true },
-      { id: "d", type: "body", label: "Writing section", empty: false, removable: true, editable: false },
+      // Multi-body plan: a later body whose doc round-trips is sheet-editable.
+      { id: "d", type: "body", label: "Writing section", empty: false, removable: true, editable: true },
     ]);
 
     // Doc edit lands in the FIRST body; gallery + second body untouched.
@@ -569,9 +570,10 @@ describe("patchPostComposite addBlocks", () => {
     expect(blocks[blocks.length - 1].id).toBe(id);
   });
 
-  it("rejects non-addable types (title/body/hero/unknown)", () => {
+  it("rejects non-addable types (title/hero/unknown)", () => {
     const post = makePost();
-    for (const type of ["title", "body", "hero", "mystery"]) {
+    // body is addable since the multi-body plan (2026-12-01).
+    for (const type of ["title", "hero", "mystery"]) {
       try {
         tx((t) =>
           patchPostComposite(

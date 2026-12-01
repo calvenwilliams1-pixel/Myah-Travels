@@ -55,8 +55,9 @@ export function isEditablePhoneBlockType(
 
 /**
  * Add-section caps (add-section plan, 2026-12-01). The phone may
- * ADD only the 7 editable types. Three are singletons (starter
- * template maxCounts); the total mirrors MAX_LAYOUT_BLOCKS.
+ * ADD the 7 editable types plus body ("Text section", multi-body
+ * plan 2026-12-01, capped separately below). Three are singletons
+ * (starter template maxCounts); the total mirrors MAX_LAYOUT_BLOCKS.
  * Caps gate ADD only — over-cap posts (desktop-made) stay fully
  * editable/removable on the phone (grandfathering).
  */
@@ -67,3 +68,12 @@ export const PHONE_SINGLETON_BLOCK_TYPES = [
 ] as const;
 
 export const MAX_PHONE_POST_BLOCKS = 60;
+
+/**
+ * Multi-body plan (2026-12-01): cap on body ("Text section")
+ * blocks the phone may ADD. 60 total is too permissive for
+ * text-heavy sections (render time on mid-range Android). Caps
+ * gate ADD only — posts above the cap (desktop-made) stay fully
+ * editable/removable on the phone (grandfathering).
+ */
+export const MAX_PHONE_BODY_BLOCKS = 12;

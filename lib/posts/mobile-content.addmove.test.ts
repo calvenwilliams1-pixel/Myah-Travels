@@ -499,8 +499,11 @@ describe("Slice 2 move (validateBlockMove + applyPhonePatch)", () => {
   });
 
   it("assertPreserved rejects bodies changing relative order", () => {
-    // Adjacent bodies: swapping them leaves order-minus-moved
-    // identical, so the bodies check is what must fire.
+    // Adjacent bodies: swapping the FIRST two bodies leaves
+    // order-minus-moved identical, so the bodies check is what
+    // must fire. (Multi-body plan: bodies 2+ may swap via a
+    // legitimate move, but the first body can never change
+    // identity — the identity guard fires here.)
     const before: BlockData[] = [
       { id: "t1", type: "title", data: { text: "T", level: 1 } },
       bodyBlock("b1", "one"),
@@ -511,7 +514,7 @@ describe("Slice 2 move (validateBlockMove + applyPhonePatch)", () => {
     [tampered[1], tampered[2]] = [tampered[2], tampered[1]];
     expect(() =>
       assertPreserved(before, tampered, [], null, [], [], { movedId: "b2" })
-    ).toThrow(/body blocks/);
+    ).toThrow(/body blocks|first body/);
   });
 
   it("a no-op move (already after anchor) is accepted and changes nothing", () => {

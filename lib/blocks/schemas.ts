@@ -32,11 +32,21 @@ import { getBlockDefinition, isBlockDataEmpty } from "./registry";
 import {
   BLOCK_LIMITS,
   CALLOUT_VARIANTS,
+  MAX_PHONE_BODY_BLOCKS,
   MAX_PHONE_POST_BLOCKS,
   PHONE_SINGLETON_BLOCK_TYPES,
   isEditablePhoneBlockType,
   type EditablePhoneBlockType,
 } from "./limits";
+import {
+  deserializeBodyContent,
+  serializeBodyContent,
+} from "@/lib/editor/body-content";
+import {
+  bodyDocOf,
+  isRoundTripStable,
+  sanitizeDoc,
+} from "@/lib/posts/mobile-content";
 
 export interface BlockPatchInput {
   id: string;
@@ -327,8 +337,36 @@ function validateGallery(
   return { ok: true, fields: { images } };
 }
 
+/**
+ * Body ("Text section") patch validation (multi-body plan,
+ * 2026-12-01). The wire shape mirrors storage: tiptapJson is the
+ * versioned-envelope string. The doc is sanitized through the
+ * SAME sanitizeDoc the inline first-body path uses, then
+ * re-serialized — a doc the shared schema can't parse is rejected,
+ * never stored lossy. (The stored-doc fidelity gate lives in
+ * prepareBlockPatches: a body whose stored doc doesn't round-trip
+ * is never patched at all.)
+ */
+function validateBody(
+  patch: Record<string, unknown>,
+  _stored: Record<string, unknown>
+): ValidatorResult {
+  const raw = patch.tiptapJson;
+  if (typeof raw !== "string") {
+    return { ok: false, message: "That text could not be saved." };
+  }
+  const clean = sanitizeDoc(deserializeBodyContent(raw));
+  if (!clean) {
+    return { ok: false, message: "That text could not be saved." };
+  }
+  return {
+    ok: true,
+    fields: { tiptapJson: serializeBodyContent(JSON.stringify(clean)) },
+  };
+}
+
 const VALIDATORS: Record<
-  EditablePhoneBlockType,
+  EditablePhoneBlockType | "body",
   (patch: Record<string, unknown>, stored: Record<string, unknown>) => ValidatorResult
 > = {
   quickFacts: validateQuickFacts,
@@ -338,6 +376,7 @@ const VALIDATORS: Record<
   quote: validateQuote,
   image: validateImage,
   gallery: validateGallery,
+  body: validateBody,
 };
 
 /**
@@ -345,7 +384,7 @@ const VALIDATORS: Record<
  * data and return the merged data to store. Exported for tests.
  */
 export function mergeBlockPatchData(
-  type: EditablePhoneBlockType,
+  type: EditablePhoneBlockType | "body",
   patchData: Record<string, unknown>,
   storedData: Record<string, unknown>
 ): { ok: true; data: Record<string, unknown> } | { ok: false; message: string } {
@@ -413,7 +452,19 @@ export function prepareBlockPatches(
         blockId: patch.id,
       };
     }
-    if (!isEditablePhoneBlockType(block.type)) {
+    if (!isEditablePhoneBlockType(block.type) && block.type !== "body") {
+      return {
+        ok: false,
+        status: 422,
+        code: "block_not_editable",
+        message: "That section can only be edited on the computer.",
+        blockId: patch.id,
+      };
+    }
+    // Fidelity gate (multi-body plan): a later body whose stored
+    // doc doesn't survive the shared-schema round-trip is locked —
+    // the phone must never rewrite it through TipTap normalization.
+    if (block.type === "body" && !isRoundTripStable(bodyDocOf(block))) {
       return {
         ok: false,
         status: 422,
@@ -432,7 +483,11 @@ export function prepareBlockPatches(
         blockId: patch.id,
       };
     }
-    const merged = mergeBlockPatchData(block.type, patch.data, storedData);
+    const merged = mergeBlockPatchData(
+      block.type as EditablePhoneBlockType | "body",
+      patch.data,
+      storedData
+    );
     if (!merged.ok) {
       return {
         ok: false,
@@ -572,7 +627,7 @@ export function prepareBlockAdds(
       continue;
     }
 
-    if (!isEditablePhoneBlockType(add.type)) {
+    if (!isEditablePhoneBlockType(add.type) && add.type !== "body") {
       return addError("That kind of section can't be added from the phone.");
     }
     const def = getBlockDefinition(add.type);
@@ -581,6 +636,14 @@ export function prepareBlockAdds(
       (typeCounts.get(add.type) ?? 0) >= 1
     ) {
       return addError(`This post already has a ${def.label} section.`);
+    }
+    // Body cap (multi-body plan): phone adds only; over-cap posts
+    // stay editable/removable (grandfathering).
+    if (
+      add.type === "body" &&
+      (typeCounts.get("body") ?? 0) >= MAX_PHONE_BODY_BLOCKS
+    ) {
+      return addError("This post already has as many text sections as the app allows.");
     }
     if (blocks.length + newCount + 1 > MAX_PHONE_POST_BLOCKS) {
       return addError("This post has as many sections as the app allows.");
@@ -599,6 +662,23 @@ export function prepareBlockAdds(
         return addError("That section couldn't be added there.");
       }
       afterId = add.afterId;
+    }
+
+    // Body clamp (multi-body plan): a new body may never land
+    // above the pinned first body — an anchor at or before it
+    // resolves to immediately after it, so the inline slot's
+    // identity can never change. No clamp when no body exists.
+    if (add.type === "body" && afterId !== null) {
+      const firstBodyIndex = blocks.findIndex((b) => b.type === "body");
+      if (firstBodyIndex >= 0) {
+        const anchorIdx = blocks.findIndex((b) => b.id === afterId);
+        if (anchorIdx >= 0 && anchorIdx <= firstBodyIndex) {
+          const firstBodyId = blocks[firstBodyIndex].id;
+          if (typeof firstBodyId === "string" && firstBodyId) {
+            afterId = firstBodyId;
+          }
+        }
+      }
     }
 
     const block: BlockData = { ...def.getDefaultData(), id: add.id };

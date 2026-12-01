@@ -4,10 +4,13 @@
 // posts.content is block JSON — { blocks: BlockData[], templateId } —
 // where a "body" block carries TipTap JSON in a versioned envelope
 // (see lib/editor/body-content.ts). The phone editor edits the FIRST
-// body block's TipTap doc plus the title and cover. Every other
-// block (gallery, pros/cons, verdict, later body blocks, unknown
-// future types) is preserved untouched — the phone never drops,
-// reorders, or mutates a block it doesn't own.
+// body block's TipTap doc inline plus the title and cover; later
+// body blocks ("Text sections", multi-body plan 2026-12-01) edit in
+// a per-block sheet when their doc survives the schema round-trip
+// (the fidelity gate — bodyRoles below). Every other block (gallery,
+// pros/cons, verdict, unknown future types, non-round-tripping
+// bodies) is preserved untouched — the phone never drops, reorders,
+// or mutates a block it doesn't own.
 //
 // Editable rule (classifyForPhone): title ≤1, hero ≤1, body ≥1.
 // Rich posts are editable on the phone with their extra sections
@@ -47,9 +50,57 @@ export type MobileContentParse =
       blocks: BlockData[];
       bodyIndex: number;
       doc: TipTapDoc;
+      bodyRoles: BodyRoleEntry[];
     }
   | { kind: "legacy-doc"; doc: TipTapDoc }
   | { kind: "unsupported"; reason: string };
+
+/**
+ * Per-body phone role (multi-body plan, 2026-12-01):
+ *  - "inline": the first body, edited in the main editor (its doc
+ *    round-trips the shared schema);
+ *  - "sheet": a later body whose doc round-trips — editable in the
+ *    per-block sheet via whole-data patches;
+ *  - "locked": a body whose doc does NOT round-trip (unknown
+ *    nodes/marks from another schema) — never rewritten by the
+ *    phone, shown as "Extra text section · Edit on computer".
+ */
+export type BodyRole = "inline" | "sheet" | "locked";
+
+export interface BodyRoleEntry {
+  /** Block id (only bodies with a real string id get an entry). */
+  id: string;
+  role: BodyRole;
+}
+
+/** The TipTap doc a body block carries (empty doc when absent/garbage). */
+export function bodyDocOf(block: BlockData): TipTapDoc {
+  if (block.type !== "body") return emptyDoc();
+  return asDoc(deserializeBodyContent(block.data.tiptapJson)) ?? emptyDoc();
+}
+
+/**
+ * Classify every body block's phone role. The first body is the
+ * inline slot when its doc round-trips; later bodies are sheet-
+ * editable when theirs do. Pure; used by classifyForPhone (server
+ * truth) and the client sections list (live derivation).
+ */
+export function classifyBodyRoles(blocks: BlockData[]): BodyRoleEntry[] {
+  const roles: BodyRoleEntry[] = [];
+  let seenFirst = false;
+  for (const block of blocks) {
+    if (block.type !== "body") continue;
+    const isFirst = !seenFirst;
+    seenFirst = true;
+    if (typeof block.id !== "string" || !block.id) continue;
+    const stable = isRoundTripStable(bodyDocOf(block));
+    roles.push({
+      id: block.id,
+      role: !stable ? "locked" : isFirst ? "inline" : "sheet",
+    });
+  }
+  return roles;
+}
 
 export function emptyDoc(): TipTapDoc {
   return { type: "doc", content: [{ type: "paragraph" }] };
@@ -103,6 +154,8 @@ export interface PhoneShape {
   doc: TipTapDoc | null;
   /** Ids of blocks the phone must preserve untouched. */
   lockedBlockIds: string[];
+  /** Per-body phone roles (multi-body plan); [] for non-block shapes. */
+  bodyRoles: BodyRoleEntry[];
 }
 
 function lockedIds(blocks: BlockData[], bodyIndex: number): string[] {
@@ -128,6 +181,7 @@ export function classifyForPhone(raw: string): PhoneShape {
     bodyBlockId: null,
     doc: null,
     lockedBlockIds: [],
+    bodyRoles: [],
   };
 
   if (!raw || !raw.trim()) {
@@ -143,6 +197,7 @@ export function classifyForPhone(raw: string): PhoneShape {
       bodyBlockId: blocks[1].id,
       doc: emptyDoc(),
       lockedBlockIds: [],
+      bodyRoles: classifyBodyRoles(blocks),
     };
   }
 
@@ -202,6 +257,7 @@ export function classifyForPhone(raw: string): PhoneShape {
     bodyBlockId: typeof bodyBlock.id === "string" ? bodyBlock.id : null,
     doc,
     lockedBlockIds: lockedIds(blocks, bodyIndex),
+    bodyRoles: classifyBodyRoles(blocks),
   };
 }
 
@@ -223,6 +279,7 @@ export function parseMobilePostContent(raw: string): MobileContentParse {
       blocks: shape.blocks,
       bodyIndex: shape.bodyIndex,
       doc: shape.doc,
+      bodyRoles: shape.bodyRoles,
     };
   }
   return { kind: "unsupported", reason: shape.reason };
@@ -1013,15 +1070,34 @@ export function assertPreserved(
     }
     // Body blocks keep their relative order; the first body stays
     // first (the phone's editable body is pinned by identity).
+    // Added bodies are new keys — survivors compare without them,
+    // and no added body may land above the first surviving body.
+    // The single moved block is exempt (order-minus-moved, like
+    // the general order check above) so a text section may be
+    // reordered past another text section (multi-body plan).
     const bodyKeys = (blocks: BlockData[]) =>
       keySequence(blocks.filter((b) => b.type === "body"));
     const beforeBodies = bodyKeys(before);
-    const afterBodies = bodyKeys(after);
+    const afterBodiesAll = bodyKeys(after);
+    const stripMovedBody = (keys: string[]) =>
+      movedId ? keys.filter((k) => k !== `id:${movedId}`) : keys;
+    const afterBodies = stripMovedBody(
+      afterBodiesAll.filter(
+        (k) => !(k.startsWith("id:") && added.has(k.slice(3)))
+      )
+    );
+    const beforeBodiesCmp = stripMovedBody(beforeBodies);
     if (
-      beforeBodies.length !== afterBodies.length ||
-      beforeBodies.some((k, i) => k !== afterBodies[i])
+      beforeBodiesCmp.length !== afterBodies.length ||
+      beforeBodiesCmp.some((k, i) => k !== afterBodies[i])
     ) {
       throw new Error("preservation: body blocks changed order");
+    }
+    if (
+      beforeBodies.length > 0 &&
+      afterBodiesAll[0] !== beforeBodies[0]
+    ) {
+      throw new Error("preservation: first body changed identity");
     }
   }
 }
@@ -1124,6 +1200,16 @@ export function isRoundTripStable(doc: unknown): boolean {
   const clean = sanitizeDoc(doc);
   if (!clean) return false;
   return canonical(clean) === canonical(doc);
+}
+
+/**
+ * Canonical comparison form of a TipTap doc (sorted keys, null
+ * attrs dropped) — the body sheet's dirty guard compares the live
+ * doc against the opened doc in this form, so TipTap re-serialization
+ * noise (key order, null attrs) never counts as an edit.
+ */
+export function canonicalDocJson(doc: unknown): string {
+  return canonical(doc);
 }
 
 /** Plain text of a TipTap doc (for excerpts + emptiness checks). */
