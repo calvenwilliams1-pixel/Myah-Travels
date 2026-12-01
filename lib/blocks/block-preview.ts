@@ -4,6 +4,7 @@
 // hand-edited or from a future desktop version.
 
 import type { BlockData } from "@/types/blocks";
+import { deserializeBodyContent } from "@/lib/editor/body-content";
 
 function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
@@ -17,6 +18,19 @@ function truncate(text: string, max = 45): string {
 function filledCount(v: unknown): number {
   if (!Array.isArray(v)) return 0;
   return v.filter((x) => typeof x === "string" && x.trim().length > 0).length;
+}
+
+/** First words of a TipTap doc (body preview; defensive walk). */
+function docPreviewText(doc: unknown): string {
+  const parts: string[] = [];
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    const n = node as { text?: unknown; content?: unknown };
+    if (typeof n.text === "string") parts.push(n.text);
+    if (Array.isArray(n.content)) n.content.forEach(walk);
+  };
+  walk(doc);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
 export function blockPreview(block: BlockData): string {
@@ -74,6 +88,11 @@ export function blockPreview(block: BlockData): string {
       ).length;
       if (n === 0) return "";
       return `${n} ${n === 1 ? "photo" : "photos"}`;
+    }
+    case "body": {
+      const raw = typeof data.tiptapJson === "string" ? data.tiptapJson : "";
+      if (!raw) return "";
+      return truncate(docPreviewText(deserializeBodyContent(raw)));
     }
     default:
       return "";

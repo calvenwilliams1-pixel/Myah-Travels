@@ -18,6 +18,7 @@ import type { BlockData } from "@/types/blocks";
 import { readDraft, writeDraft, clearDraft } from "@/lib/drafts";
 import { hashBlockData, canonicalBlockJson } from "@/lib/blocks/block-hash";
 import { isEditablePhoneBlockType } from "@/lib/blocks/limits";
+import { bodyDocOf, isRoundTripStable } from "@/lib/posts/mobile-content";
 import { Sheet } from "@/components/ui/Sheet";
 import { CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
 import QuickFactsForm from "./QuickFactsForm";
@@ -27,6 +28,7 @@ import CalloutForm from "./CalloutForm";
 import QuoteForm from "./QuoteForm";
 import ImageForm from "./ImageForm";
 import GalleryForm from "./GalleryForm";
+import BodyForm from "./BodyForm";
 
 interface BlockDraft {
   baseHash: string;
@@ -64,7 +66,17 @@ export default function BlockEditSheet({
   onRemove,
   onClose,
 }: BlockEditSheetProps) {
-  const editable = isEditablePhoneBlockType(block.type);
+  // Editable types edit in-sheet; a body ("Text section") edits
+  // only when its doc passes the round-trip fidelity gate
+  // (multi-body plan) — otherwise it stays locked, never
+  // rewritten through TipTap normalization. Decided once at
+  // mount: the sheet is keyed per block and its data is a local
+  // transaction from here on.
+  const [editable] = useState(
+    () =>
+      isEditablePhoneBlockType(block.type) ||
+      (block.type === "body" && isRoundTripStable(bodyDocOf(block)))
+  );
   const [data, setData] = useState<Record<string, unknown>>(() =>
     cloneData(block.data)
   );
@@ -127,6 +139,31 @@ export default function BlockEditSheet({
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     };
   }, [data, draftKey, editable]);
+
+  // Synchronous stash on background/kill (multi-body plan): the
+  // debounced write above can lose the last keystrokes when the
+  // phone sleeps or the tab is killed — flush immediately.
+  useEffect(() => {
+    if (!editable) return;
+    const flush = () => {
+      if (dirtyRef.current) {
+        writeDraft(draftKey, {
+          baseHash: hashBlockData(initialRef.current),
+          data: dataRef.current,
+          ts: Date.now(),
+        } satisfies BlockDraft);
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [draftKey, editable]);
 
   const runPendingAction = () => {
     if (closedRef.current) return;
@@ -324,6 +361,7 @@ export default function BlockEditSheet({
               {block.type === "quote" && <QuoteForm {...formProps} />}
               {block.type === "image" && <ImageForm {...formProps} />}
               {block.type === "gallery" && <GalleryForm {...formProps} />}
+              {block.type === "body" && <BodyForm {...formProps} />}
               {busy && (
                 <p className="text-ui-secondary text-ui-muted mt-3">
                   Photos still uploading — Done unlocks when they finish.

@@ -4,10 +4,11 @@
 
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import BlockEditSheet from "./BlockEditSheet";
 import { writeDraft, readDraft, clearDraft } from "@/lib/drafts";
 import { hashBlockData } from "@/lib/blocks/block-hash";
+import { serializeBodyContent } from "@/lib/editor/body-content";
 import type { BlockData } from "@/types/blocks";
 
 vi.mock("@/lib/client/downscale-image", () => ({
@@ -15,6 +16,11 @@ vi.mock("@/lib/client/downscale-image", () => ({
 }));
 vi.mock("@/lib/client/upload-retry", () => ({
   fetchWithUploadRetry: vi.fn(() => new Promise(() => {})),
+}));
+// BodyForm hosts a real TipTap editor (needs a browser) — the
+// sheet tests only verify the gate wiring, so stub it.
+vi.mock("./BodyForm", () => ({
+  default: () => <div>body-form-stub</div>,
 }));
 
 const DRAFT_KEY = "post:1:block:q1";
@@ -210,5 +216,69 @@ describe("BlockEditSheet", () => {
     renderSheet(block);
     expect(screen.getByText("Picked up where you left off.")).toBeTruthy();
     clearDraft(DRAFT_KEY);
+  });
+});
+
+// ── Multi-body plan (2026-12-01): body sheet gate + pagehide stash ──
+
+const bodyBlock = (doc: unknown): BlockData =>
+  ({
+    id: "b2",
+    type: "body",
+    data: { tiptapJson: serializeBodyContent(JSON.stringify(doc)) },
+  }) as BlockData;
+
+const tableDoc = {
+  type: "doc",
+  content: [
+    {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableCell",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+const plainDoc = {
+  type: "doc",
+  content: [
+    { type: "paragraph", content: [{ type: "text", text: "Words" }] },
+  ],
+};
+
+describe("BlockEditSheet body gate", () => {
+  it("non-round-tripping body stays locked (no Done, Remove offered)", () => {
+    renderSheet(bodyBlock(tableDoc));
+    expect(screen.getByText("Extra text section · Edit on computer")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove this section" })).toBeTruthy();
+  });
+
+  it("round-tripping body opens the body editor", () => {
+    renderSheet(bodyBlock(plainDoc));
+    expect(screen.getByText("body-form-stub")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+  });
+
+  it("pagehide flushes the draft immediately (no debounce wait)", () => {
+    renderSheet(quoteBlock());
+    fireEvent.change(screen.getByLabelText("Quote"), {
+      target: { value: "typed then phone slept" },
+    });
+    // No 500ms wait — the synchronous flush must have written it.
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    const draft = readDraft<{ data: { text: string } }>(DRAFT_KEY);
+    expect(draft?.data.text).toBe("typed then phone slept");
   });
 });

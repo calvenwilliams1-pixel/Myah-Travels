@@ -39,6 +39,8 @@ interface PhotoLibraryPickerProps {
   /** Stay editors: show "Used before for this property" matches. */
   propertyName?: string;
   variant?: "desktop" | "mobile";
+  /** Stacking for the mobile sheet (default above editor sheets). */
+  zClass?: string;
 }
 
 export default function PhotoLibraryPicker({
@@ -49,6 +51,7 @@ export default function PhotoLibraryPicker({
   initialCategory = "all",
   propertyName,
   variant = "desktop",
+  zClass = "z-[60]",
 }: PhotoLibraryPickerProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -286,7 +289,7 @@ export default function PhotoLibraryPicker({
   if (variant === "mobile") {
     return (
       <div
-        className="fixed inset-0 z-[60] flex items-end justify-center bg-black/[0.36] animate-fade-in"
+        className={`fixed inset-0 ${zClass} flex items-end justify-center bg-black/[0.36] animate-fade-in`}
         role="dialog"
         aria-modal="true"
         onClick={requestClose}

@@ -24,18 +24,21 @@ import { photoUrl, photoVariantPath } from "@/lib/itinerary-photos-shared";
 import type { MobilePostDetail } from "@/lib/mobile-api/posts";
 import {
   buildPhonePreviewBlocks,
+  classifyBodyRoles,
   parseMobilePostContent,
   type TipTapDoc,
 } from "@/lib/posts/mobile-content";
 import type { BlockData } from "@/types/blocks";
 import type { PostPreviewSnapshot } from "./MobilePostPreviewOverlay";
 import BlockEditSheet from "./blocks/BlockEditSheet";
+import EditorToolbar from "./EditorToolbar";
 import { hashBlockData } from "@/lib/blocks/block-hash";
 import { blockPreview } from "@/lib/blocks/block-preview";
 import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
 import {
   EDITABLE_PHONE_BLOCK_TYPES,
   isEditablePhoneBlockType,
+  MAX_PHONE_BODY_BLOCKS,
   PHONE_SINGLETON_BLOCK_TYPES,
 } from "@/lib/blocks/limits";
 import {
@@ -46,14 +49,9 @@ import {
   ChevronUp,
   Heading2,
   Image as ImageIcon,
-  Link2,
-  List,
-  ListOrdered,
   Megaphone,
   MessageSquare,
-  Minus,
   Plus,
-  Quote,
   Scale,
   Star,
   Zap,
@@ -509,9 +507,14 @@ export default function MobilePostEditor({
   // against the server-acknowledged hashes (local-draft restore).
   const rebuildDirtyBlocks = useCallback((next: BlockData[]) => {
     dirtyBlocksRef.current.clear();
+    // The first body is owned by the inline doc path — never a
+    // blockPatch (one writer per block). Later bodies rebuild
+    // like the other sheet types (multi-body plan).
+    const firstBodyId = next.find((b) => b.type === "body")?.id;
     for (const b of next) {
       if (typeof b.id !== "string") continue;
-      if (!isEditablePhoneBlockType(b.type)) continue;
+      if (!isEditablePhoneBlockType(b.type) && b.type !== "body") continue;
+      if (b.id === firstBodyId) continue;
       const serverHash = serverBlockHashesRef.current.get(b.id);
       const h = hashBlockData(b.data);
       if (serverHash && serverHash !== h) {
@@ -1372,6 +1375,96 @@ export default function MobilePostEditor({
     }
   }
 
+  // Add a text section (multi-body plan). Unlike the other types,
+  // the sheet opens SYNCHRONOUSLY on tap with a client-generated
+  // id (mobile Chrome only raises the keyboard for focus inside
+  // the tap's activation window); the add request runs in
+  // parallel and the first patch queues behind its ack via the
+  // normal save engine. The server hash is pre-seeded with the
+  // registry default's hash so a Done before the ack still
+  // carries the right baseHash. On failure the placeholder is
+  // rolled back and the sheet closes — typed text stays in the
+  // sheet's localStorage draft (the stash).
+  async function addBodySection() {
+    if (busyAction || addingType) return;
+    const id = crypto.randomUUID();
+    const placeholder: BlockData = {
+      id,
+      type: "body",
+      data: { tiptapJson: "" },
+    };
+    serverBlockHashesRef.current.set(id, hashBlockData(placeholder.data));
+    setBlocks((prev) => (prev ? [...prev, placeholder] : prev));
+    setAddSheetOpen(false);
+    setSheetBlockId(id);
+    setAddingType("body");
+    setError(null);
+    const rollback = () => {
+      setBlocks((prev) => (prev ? prev.filter((b) => b.id !== id) : prev));
+      setSheetBlockId((cur) => (cur === id ? null : cur));
+      serverBlockHashesRef.current.delete(id);
+    };
+    try {
+      await doSave();
+      if (conflictRef.current) {
+        rollback();
+        setError("This post changed somewhere else. Sort that out first, then add sections.");
+        return;
+      }
+      const res = await fetch(`/api/m/posts/${postId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          expectedRevision: revisionRef.current,
+          addBlocks: [{ id, type: "body" }],
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.revision) {
+        revisionRef.current = data.revision;
+        setMoveToast(null);
+        if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
+        if (Array.isArray(data.lockedSections)) {
+          setLockedSections(data.lockedSections);
+        }
+        const added = Array.isArray(data.addedBlocks)
+          ? data.addedBlocks[0]
+          : null;
+        if (added?.block) {
+          const block = added.block as BlockData;
+          // Placeholder is already in place; swap in the server
+          // block only if it somehow differs (same id + default).
+          setBlocks((prev) =>
+            prev && !prev.some((b) => b.id === block.id)
+              ? [...prev, block]
+              : prev
+          );
+          if (typeof added.hash === "string") {
+            serverBlockHashesRef.current.set(block.id, added.hash);
+          }
+        }
+      } else if (res.status === 409 && data?.error?.code === "stale_edit") {
+        rollback();
+        conflictRef.current = true;
+        setConflict({
+          currentRevision: Number(data.error.fields?.currentRevision ?? 0),
+        });
+        setSaveState("review");
+      } else {
+        rollback();
+        setError(data?.error?.message ?? "Couldn't add that section. Try again.");
+      }
+    } catch {
+      rollback();
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setAddingType(null);
+    }
+  }
+
   // ------------------------------------------------------------------
   // Reorder (add-section plan, Slice 2)
   //
@@ -1613,6 +1706,11 @@ export default function MobilePostEditor({
       const titleIndex = blocks.findIndex((b) => b.type === "title");
       const heroIndex = blocks.findIndex((b) => b.type === "hero");
       const bodyIndex = blocks.findIndex((b) => b.type === "body");
+      // Per-body roles (multi-body plan): sheet-editable bodies
+      // open the body sheet; locked ones show the computer note.
+      const bodyRoles = new Map(
+        classifyBodyRoles(blocks).map((r) => [r.id, r.role])
+      );
       return blocks
         .map((block, i) => ({ block, i }))
         .filter(
@@ -1629,7 +1727,8 @@ export default function MobilePostEditor({
           removable: typeof block.id === "string",
           editable:
             typeof block.id === "string" &&
-            isEditablePhoneBlockType(block.type),
+            (isEditablePhoneBlockType(block.type) ||
+              bodyRoles.get(block.id) === "sheet"),
           preview: blockPreview(block),
           block,
         }));
@@ -1658,26 +1757,6 @@ export default function MobilePostEditor({
   const sheetBlock = sheetBlockId
     ? (blocks?.find((b) => b.id === sheetBlockId) ?? null)
     : null;
-
-  const toolBtn = (
-    label: React.ReactNode,
-    active: boolean,
-    onClick: () => void,
-    ariaLabel: string
-  ) => (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      aria-pressed={active}
-      onPointerDown={(e) => e.preventDefault()}
-      onClick={onClick}
-      className={`shrink-0 min-w-11 h-11 px-2 flex items-center justify-center rounded-ui-sm font-sans text-ui-secondary font-medium transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-        active ? "bg-primary text-[var(--color-on-primary)]" : "text-ui-text"
-      }`}
-    >
-      {label}
-    </button>
-  );
 
   return (
     <>
@@ -2028,57 +2107,18 @@ export default function MobilePostEditor({
         </button>
       </div>
 
-      {/* Keyboard-docked toolbar */}
+      {/* Keyboard-docked toolbar (shared with the body sheet) */}
       {editable && editor && (
         <div
           className="fixed inset-x-0 z-50 bg-surface border-t border-ui-border"
           style={{ bottom: toolbarBottom }}
         >
-          <div className="max-w-[640px] mx-auto flex items-center gap-1 px-2 py-1 overflow-x-auto">
-            {toolBtn("H2", editor.isActive("heading", { level: 2 }), () =>
-              editor.chain().focus().toggleHeading({ level: 2 }).run(), "Heading 2")}
-            {toolBtn("H3", editor.isActive("heading", { level: 3 }), () =>
-              editor.chain().focus().toggleHeading({ level: 3 }).run(), "Heading 3")}
-            {toolBtn(<span className="font-bold">B</span>, editor.isActive("bold"), () =>
-              editor.chain().focus().toggleBold().run(), "Bold")}
-            {toolBtn(<span className="italic">I</span>, editor.isActive("italic"), () =>
-              editor.chain().focus().toggleItalic().run(), "Italic")}
-            {toolBtn(
-              <Icon icon={Link2} size={20} />,
-              editor.isActive("link"),
-              () => setLinkOpen(true),
-              "Add link"
-            )}
-            {toolBtn(
-              <Icon icon={List} size={20} />,
-              editor.isActive("bulletList"),
-              () => editor.chain().focus().toggleBulletList().run(),
-              "Bullet list"
-            )}
-            {toolBtn(
-              <Icon icon={ListOrdered} size={20} />,
-              editor.isActive("orderedList"),
-              () => editor.chain().focus().toggleOrderedList().run(),
-              "Numbered list"
-            )}
-            {toolBtn(
-              <Icon icon={Quote} size={20} />,
-              editor.isActive("blockquote"),
-              () => editor.chain().focus().toggleBlockquote().run(),
-              "Quote"
-            )}
-            {toolBtn(
-              <Icon icon={ImageIcon} size={20} />,
-              false,
-              () => setImageSheetOpen(true),
-              "Add photo"
-            )}
-            {toolBtn(
-              <Icon icon={Minus} size={20} />,
-              false,
-              () => editor.chain().focus().setDivider().run(),
-              "Divider line"
-            )}
+          <div className="max-w-[640px] mx-auto">
+            <EditorToolbar
+              editor={editor}
+              onLink={() => setLinkOpen(true)}
+              onImage={() => setImageSheetOpen(true)}
+            />
           </div>
         </div>
       )}
@@ -2191,6 +2231,46 @@ export default function MobilePostEditor({
           }
         >
             <ul className="space-y-1 mb-3">
+              {/* Text section first (multi-body plan): the most-used
+                  block. At the body cap the row stays in place,
+                  disabled with "Limit reached" — nothing moves. */}
+              {(() => {
+                const bodyCount =
+                  blocks?.filter((b) => b.type === "body").length ?? 0;
+                const bodyCapped = bodyCount >= MAX_PHONE_BODY_BLOCKS;
+                const bodyDef = getBlockDefinition("body");
+                return (
+                  <li key="body">
+                    <button
+                      type="button"
+                      disabled={addingType !== null || bodyCapped}
+                      onClick={() => void addBodySection()}
+                      className="w-full text-left font-sans text-ui-secondary flex items-center gap-3 py-2 px-1 min-h-14 rounded-ui-sm transition duration-press active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                    >
+                      <Icon
+                        icon={AlignLeft}
+                        size={20}
+                        className="text-ui-subtle shrink-0"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium text-ui-text">
+                          Text section
+                        </span>
+                        <span className="block text-ui-caption text-ui-subtle">
+                          {bodyCapped
+                            ? "Limit reached"
+                            : (bodyDef?.description ?? "")}
+                        </span>
+                      </span>
+                      {addingType === "body" ? (
+                        <span className="text-ui-secondary text-ui-subtle shrink-0" role="status">
+                          Adding…
+                        </span>
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })()}
               {EDITABLE_PHONE_BLOCK_TYPES.map((type) => {
                 const def = getBlockDefinition(type);
                 const capped =
