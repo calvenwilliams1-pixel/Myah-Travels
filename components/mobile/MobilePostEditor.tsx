@@ -52,6 +52,7 @@ import {
   Megaphone,
   MessageSquare,
   Minus,
+  Plus,
   Quote,
   Scale,
   Star,
@@ -1938,7 +1939,7 @@ export default function MobilePostEditor({
                       onClick={() => setAddSheetOpen(true)}
                       className="w-full text-left font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] flex items-center gap-3 py-2 min-h-11 rounded-ui-sm transition duration-press active:bg-black/[0.04] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                     >
-                      <span className="text-ui-body leading-none" aria-hidden="true">+</span>
+                      <Icon icon={Plus} size={18} className="shrink-0" />
                       <span>Add a section</span>
                     </button>
                   </li>
