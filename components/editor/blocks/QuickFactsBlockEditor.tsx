@@ -2,6 +2,7 @@
 
 import React from "react";
 import { QuickFactsData } from "@/types/blocks";
+import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 
 interface QuickFactsBlockEditorProps {
   data: QuickFactsData;
@@ -9,7 +10,9 @@ interface QuickFactsBlockEditorProps {
 }
 
 export default function QuickFactsBlockEditor({ data, onChange }: QuickFactsBlockEditorProps) {
+  const atCap = data.facts.length >= BLOCK_LIMITS.quickFacts.uiRows;
   const addFact = () => {
+    if (atCap) return;
     onChange({ facts: [...data.facts, { label: "", value: "" }] });
   };
 
@@ -34,6 +37,7 @@ export default function QuickFactsBlockEditor({ data, onChange }: QuickFactsBloc
             value={fact.label}
             onChange={(e) => updateFact(i, "label", e.target.value)}
             placeholder="Label (e.g., Best Time)"
+            maxLength={BLOCK_LIMITS.quickFacts.label}
             className="flex-1 px-3 py-2 border border-gray-200 rounded text-sm"
           />
           <input
@@ -41,6 +45,7 @@ export default function QuickFactsBlockEditor({ data, onChange }: QuickFactsBloc
             value={fact.value}
             onChange={(e) => updateFact(i, "value", e.target.value)}
             placeholder="Value (e.g., Spring)"
+            maxLength={BLOCK_LIMITS.quickFacts.value}
             className="flex-1 px-3 py-2 border border-gray-200 rounded text-sm"
           />
           <button
@@ -53,10 +58,16 @@ export default function QuickFactsBlockEditor({ data, onChange }: QuickFactsBloc
       ))}
       <button
         onClick={addFact}
-        className="px-3 py-1 bg-gray-100 rounded text-xs hover:bg-gray-200"
+        disabled={atCap}
+        className="px-3 py-1 bg-gray-100 rounded text-xs hover:bg-gray-200 disabled:opacity-50"
       >
         + Add Fact
       </button>
+      {atCap && (
+        <p className="text-xs text-gray-500">
+          Up to {BLOCK_LIMITS.quickFacts.uiRows} rows.
+        </p>
+      )}
     </div>
   );
 }

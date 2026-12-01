@@ -2,6 +2,7 @@
 
 import React from "react";
 import { VerdictData } from "@/types/blocks";
+import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 
 interface VerdictBlockEditorProps {
   data: VerdictData;
@@ -27,6 +28,7 @@ export default function VerdictBlockEditor({ data, onChange }: VerdictBlockEdito
         value={data.text}
         onChange={(e) => onChange({ text: e.target.value })}
         placeholder="Final verdict..."
+        maxLength={BLOCK_LIMITS.verdict.text}
         className="w-full px-3 py-2 border border-gray-200 rounded text-sm min-h-[60px]"
       />
     </div>

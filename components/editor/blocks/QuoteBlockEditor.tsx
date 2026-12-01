@@ -2,6 +2,7 @@
 
 import React from "react";
 import { QuoteData } from "@/types/blocks";
+import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 
 interface QuoteBlockEditorProps {
   data: QuoteData;
@@ -15,6 +16,7 @@ export default function QuoteBlockEditor({ data, onChange }: QuoteBlockEditorPro
         value={data.text}
         onChange={(e) => onChange({ text: e.target.value })}
         placeholder="Quote text..."
+        maxLength={BLOCK_LIMITS.quote.text}
         className="w-full px-3 py-2 border border-gray-200 rounded text-sm min-h-[60px]"
       />
       <input
@@ -22,6 +24,7 @@ export default function QuoteBlockEditor({ data, onChange }: QuoteBlockEditorPro
         value={data.author}
         onChange={(e) => onChange({ author: e.target.value })}
         placeholder="Author"
+        maxLength={BLOCK_LIMITS.quote.author}
         className="w-full px-3 py-2 border border-gray-200 rounded text-sm"
       />
     </div>

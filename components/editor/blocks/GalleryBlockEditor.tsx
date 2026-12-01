@@ -9,6 +9,7 @@ import {
   GalleryGap,
   GalleryCaptionDisplay,
 } from "@/types/blocks";
+import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 import ImageSourcePicker from "../ImageSourcePicker";
 
 interface GalleryBlockEditorProps {
@@ -401,13 +402,20 @@ export default function GalleryBlockEditor({ data, onChange }: GalleryBlockEdito
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
 
+  const atCap = data.images.length >= BLOCK_LIMITS.gallery.uiPhotos;
+
   const addImage = () => {
+    if (atCap) return;
     onChange({ images: [...data.images, { url: "", caption: "" }] });
     setFocusedIndex(data.images.length);
   };
 
   const handleBulkUploaded = (urls: string[]) => {
-    const newImages = urls.map((url) => ({ url, caption: "" }));
+    // Shared cap (parity pass): bulk adds stop at the UI cap; photos
+    // already in the gallery beyond it stay (grandfathering).
+    const room = Math.max(0, BLOCK_LIMITS.gallery.uiPhotos - data.images.length);
+    const newImages = urls.slice(0, room).map((url) => ({ url, caption: "" }));
+    if (newImages.length === 0) return;
     onChange({ images: [...data.images, ...newImages] });
   };
 
@@ -512,6 +520,7 @@ export default function GalleryBlockEditor({ data, onChange }: GalleryBlockEdito
               value={img.caption}
               onChange={(e) => updateImage(i, "caption", e.target.value)}
               placeholder="Caption (optional)"
+              maxLength={BLOCK_LIMITS.gallery.caption}
               className="w-full px-3 py-2 border border-gray-200 rounded text-sm"
             />
           </div>
@@ -520,10 +529,16 @@ export default function GalleryBlockEditor({ data, onChange }: GalleryBlockEdito
       <button
         type="button"
         onClick={addImage}
-        className="px-3 py-2 bg-gray-100 rounded text-sm hover:bg-gray-200 w-full"
+        disabled={atCap}
+        className="px-3 py-2 bg-gray-100 rounded text-sm hover:bg-gray-200 w-full disabled:opacity-50"
       >
         + Add Image
       </button>
+      {atCap && (
+        <p className="text-xs text-gray-500">
+          Up to {BLOCK_LIMITS.gallery.uiPhotos} photos.
+        </p>
+      )}
     </div>
   );
 }

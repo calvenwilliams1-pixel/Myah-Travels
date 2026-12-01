@@ -4,7 +4,12 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 import React, { useState, useEffect } from "react";
 import { BlockData, BlockType } from "@/types/blocks";
-import { getBlockDefinition, getAllBlockDefinitions } from "@/lib/blocks/registry";
+import { getBlockDefinition, getAllBlockDefinitions, isBlockDataEmpty } from "@/lib/blocks/registry";
+import {
+  MAX_PHONE_BODY_BLOCKS,
+  MAX_PHONE_POST_BLOCKS,
+  PHONE_SINGLETON_BLOCK_TYPES,
+} from "@/lib/blocks/limits";
 import { getTemplateById as getStaticTemplateById, getAllTemplates as getStaticAllTemplates } from "@/lib/blocks/templates";
 import TitleBlockEditor from "./TitleBlockEditor";
 import BodyBlockEditor from "./BodyBlockEditor";
@@ -57,6 +62,15 @@ export default function BlockEditor({
 }: BlockEditorProps) {
   const [blocks, setBlocks] = useState<BlockData[]>(initialBlocks);
   const [templateId, setTemplateId] = useState(initialTemplateId);
+  // Blank start (parity pass, 2026-12-01): the select shows "Blank"
+  // while the saved templateId stays "story" — identical to a phone
+  // blank post, which seeds exactly [title, body].
+  const [startedBlank, setStartedBlank] = useState(false);
+  // Put back (parity pass): removed sections for this session, with
+  // the index they came from. Still-empty blocks never enrol.
+  const [removedBlocks, setRemovedBlocks] = useState<
+    { block: BlockData; index: number }[]
+  >([]);
   const [isInitialised, setIsInitialised] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const popup = usePreviewPopup();
@@ -106,7 +120,23 @@ export default function BlockEditor({
 
     setBlocks(newBlocks);
     setTemplateId(newTemplateId);
+    setStartedBlank(false);
+    setRemovedBlocks([]);
     onChange?.(newBlocks, newTemplateId);
+  };
+
+  /** Blank start: exactly [title, body], saved as a story post — the
+   * same shape the phone's Blank choice creates. */
+  const loadBlank = () => {
+    const newBlocks = [
+      getBlockDefinition("title").getDefaultData(),
+      getBlockDefinition("body").getDefaultData(),
+    ];
+    setBlocks(newBlocks);
+    setTemplateId("story");
+    setStartedBlank(true);
+    setRemovedBlocks([]);
+    onChange?.(newBlocks, "story");
   };
 
   /**
@@ -164,6 +194,10 @@ export default function BlockEditor({
       const confirmed = confirm("Switching templates will reset your content. Continue?");
       if (!confirmed) return;
     }
+    if (newTemplateId === "__blank__") {
+      loadBlank();
+      return;
+    }
     loadTemplate(newTemplateId);
   };
 
@@ -183,6 +217,19 @@ export default function BlockEditor({
   };
 
   const canAddBlock = (type: BlockType): boolean => {
+    // Shared caps (lib/blocks/limits.ts, adopted desktop-side in the
+    // parity pass): they gate ADD only — over-cap existing blocks
+    // stay editable and removable (grandfathering), same as the phone.
+    if (blocks.length >= MAX_PHONE_POST_BLOCKS) return false;
+    const currentCount = blocks.filter((b) => b.type === type).length;
+    if (
+      (PHONE_SINGLETON_BLOCK_TYPES as readonly string[]).includes(type) &&
+      currentCount >= 1
+    ) {
+      return false;
+    }
+    if (type === "body" && currentCount >= MAX_PHONE_BODY_BLOCKS) return false;
+
     const template = resolveTemplate(templateId);
     if (!template) return true;
 
@@ -193,7 +240,6 @@ export default function BlockEditor({
     const section = template.sections.find((s) => s.type === type);
     if (!section) return false;
 
-    const currentCount = blocks.filter((b) => b.type === type).length;
     return currentCount < section.maxCount;
   };
 
@@ -210,9 +256,24 @@ export default function BlockEditor({
   const handleRemoveBlock = (id: string) => {
     if (!canDeleteBlock(id)) return;
 
+    const index = blocks.findIndex((b) => b.id === id);
+    const removed = blocks[index];
     const updated = blocks.filter((b) => b.id !== id);
     setBlocks(updated);
     onChange?.(updated, templateId);
+    // Put back: a removed section with content can come back this
+    // session; still-empty blocks never enrol (phone rule).
+    if (removed && !isBlockDataEmpty(removed)) {
+      setRemovedBlocks((prev) => [...prev, { block: removed, index }]);
+    }
+  };
+
+  const handlePutBack = (entry: { block: BlockData; index: number }) => {
+    const updated = [...blocks];
+    updated.splice(Math.min(entry.index, updated.length), 0, entry.block);
+    setBlocks(updated);
+    onChange?.(updated, templateId);
+    setRemovedBlocks((prev) => prev.filter((e) => e.block.id !== entry.block.id));
   };
 
   const handleMoveBlock = (id: string, direction: "up" | "down") => {
@@ -336,10 +397,11 @@ export default function BlockEditor({
         </button>
         <label className="shrink-0 text-sm font-medium">Template:</label>
         <select
-          value={templateId}
+          value={startedBlank ? "__blank__" : templateId}
           onChange={(e) => handleTemplateChange(e.target.value)}
           className="min-w-0 flex-1 sm:flex-none px-3 py-2 border border-gray-300 rounded text-sm"
         >
+          <option value="__blank__">Blank</option>
           {listTemplates().map((t) => (
             <option key={t.id} value={t.id}>{t.name}</option>
           ))}
@@ -411,8 +473,15 @@ export default function BlockEditor({
             className="bg-white border border-gray-200 rounded-lg p-4"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-gray-500 font-medium">
-                {getBlockDefinition(block.type).icon} {getBlockDefinition(block.type).label}
+              <span className="text-xs text-gray-500 font-medium flex items-center gap-2">
+                <span>
+                  {getBlockDefinition(block.type).icon} {getBlockDefinition(block.type).label}
+                </span>
+                {isBlockDataEmpty(block) && (
+                  <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                    Empty
+                  </span>
+                )}
               </span>
               <div className="flex gap-2">
                 <button
@@ -463,6 +532,32 @@ export default function BlockEditor({
           </div>
         )}
       </div>
+
+      {removedBlocks.length > 0 && (
+        <div className="border border-dashed border-gray-300 rounded-lg p-3">
+          <p className="text-xs font-medium text-gray-500 mb-2">Removed sections</p>
+          <div className="space-y-1">
+            {removedBlocks.map((entry) => (
+              <div
+                key={entry.block.id}
+                className="flex items-center justify-between text-sm"
+              >
+                <span className="text-gray-600">
+                  {getBlockDefinition(entry.block.type).icon}{" "}
+                  {getBlockDefinition(entry.block.type).label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handlePutBack(entry)}
+                  className="text-primary hover:underline text-sm font-medium"
+                >
+                  Put back
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="relative">
         <button
