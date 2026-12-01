@@ -10,16 +10,25 @@ import React, {
 
 export type ToastVariant = "success" | "error" | "info";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface Toast {
   id: string;
   message: string;
   variant: ToastVariant;
   duration: number;
+  actions?: ToastAction[];
 }
 
 interface ToastContextValue {
   toasts: Toast[];
-  showToast: (message: string, options?: { variant?: ToastVariant; duration?: number }) => void;
+  showToast: (
+    message: string,
+    options?: { variant?: ToastVariant; duration?: number; actions?: ToastAction[] }
+  ) => void;
   dismissToast: (id: string) => void;
 }
 
@@ -46,6 +55,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         message,
         variant: options.variant ?? "info",
         duration: options.duration ?? 3000,
+        actions: options.actions,
       };
       setToasts((prev) => [...prev, toast]);
     },
@@ -126,6 +136,19 @@ function ToastItem({
     >
       <span className={`text-lg font-bold ${iconColor}`}>{style.icon}</span>
       <span className="text-sm text-gray-800 flex-1">{toast.message}</span>
+      {toast.actions?.map((action) => (
+        <button
+          key={action.label}
+          type="button"
+          onClick={() => {
+            action.onClick();
+            onDismiss(toast.id);
+          }}
+          className="text-sm font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap"
+        >
+          {action.label}
+        </button>
+      ))}
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}
