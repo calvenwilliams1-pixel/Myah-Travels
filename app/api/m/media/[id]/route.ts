@@ -8,7 +8,11 @@ import {
   requireIdempotencyKey,
   requireMobileAuth,
 } from "@/lib/mobile-api/http";
-import { parsePatchMedia, patchMediaComposite } from "@/lib/mobile-api/media";
+import {
+  getMediaWithUsage,
+  parsePatchMedia,
+  patchMediaComposite,
+} from "@/lib/mobile-api/media";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +32,28 @@ function checkPatchRateLimit(userId: number): void {
   }
   hits.push(now);
   patchHits.set(userId, hits);
+}
+
+/**
+ * Detail + usage for one saved photo (v1.1). Read-only, so mobile
+ * auth only (no origin check / idempotency key) — same as the
+ * list route. Usage = the full reference graph: what still shows
+ * this photo if it gets hidden.
+ */
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    await requireMobileAuth();
+    const id = Number(params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new MobileApiError(404, "media_not_found", "That photo is gone.");
+    }
+    return mobileJson(await getMediaWithUsage(id));
+  } catch (err) {
+    return mobileError(err);
+  }
 }
 
 /**

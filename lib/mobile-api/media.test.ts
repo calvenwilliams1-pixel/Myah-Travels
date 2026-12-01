@@ -10,11 +10,12 @@ import path from "path";
 import { NextRequest } from "next/server";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { activityLog, idempotencyKeys, media } from "@/drizzle/schema";
+import { activityLog, idempotencyKeys, media, posts } from "@/drizzle/schema";
 import { MobileApiError, withIdempotency } from "./index";
 import {
   cleanCaption,
   getMediaDetailTx,
+  getMediaWithUsage,
   parsePatchMedia,
   patchMediaComposite,
   type MobileMediaDetail,
@@ -37,6 +38,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mobile-media-"));
 process.env.UPLOADS_DIR = tmpRoot;
 
 const mediaIds: number[] = [];
+const postIds: number[] = [];
 const idemKeys: string[] = [];
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -82,6 +84,9 @@ function patch(id: number, body: unknown, userId = 2): MobileMediaDetail {
 }
 
 afterAll(async () => {
+  if (postIds.length) {
+    await db.delete(posts).where(inArray(posts.id, postIds));
+  }
   if (mediaIds.length) {
     await db.delete(activityLog).where(inArray(activityLog.entityId, mediaIds));
     await db.delete(media).where(inArray(media.id, mediaIds));
@@ -326,5 +331,96 @@ describe("withIdempotency replay at the composite level", () => {
     expect(() => run({ caption: "B" })).toThrowError(
       expect.objectContaining({ status: 409 })
     );
+  });
+});
+
+describe("getMediaWithUsage (v1.1)", () => {
+  it("unreferenced photo: count 0, detail present", async () => {
+    const id = await seedPhoto({ caption: "Lonely" });
+    const { media: detail, usage } = await getMediaWithUsage(id);
+    expect(detail.id).toBe(id);
+    expect(detail.label).toBe("Lonely");
+    expect(usage.count).toBe(0);
+    expect(usage.refs).toEqual([]);
+  });
+
+  it("counts a published post referencing the photo (variant form too)", async () => {
+    const id = await seedPhoto({});
+    const row = await db.select().from(media).where(eq(media.id, id)).get();
+    const [post] = await db
+      .insert(posts)
+      .values({
+        title: "Usage fixture",
+        slug: `usage-fixture-${uniq()}`,
+        status: "published",
+        content: JSON.stringify([
+          { type: "image", data: { url: `/api/uploads/${row!.filePath}` } },
+        ]),
+      })
+      .returning();
+    postIds.push(post.id);
+
+    const { usage } = await getMediaWithUsage(id);
+    expect(usage.count).toBe(1);
+    expect(usage.refs[0].kind).toBe("post");
+    expect(usage.refs[0].id).toBe(post.id);
+  });
+
+  it("soft-deleted posts do not count", async () => {
+    const id = await seedPhoto({});
+    const row = await db.select().from(media).where(eq(media.id, id)).get();
+    const [post] = await db
+      .insert(posts)
+      .values({
+        title: "Deleted usage fixture",
+        slug: `usage-deleted-${uniq()}`,
+        status: "published",
+        deletedAt: new Date().toISOString(),
+        content: JSON.stringify([
+          { type: "image", data: { url: `/api/uploads/${row!.filePath}` } },
+        ]),
+      })
+      .returning();
+    postIds.push(post.id);
+
+    const { usage } = await getMediaWithUsage(id);
+    expect(usage.count).toBe(0);
+  });
+
+  it("scope guard: brand rows and missing ids are 404", async () => {
+    const brandId = await seedPhoto({ folder: "brand" });
+    await expect(getMediaWithUsage(brandId)).rejects.toMatchObject({ status: 404 });
+    await expect(getMediaWithUsage(999999999)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("hidden rows still report usage", async () => {
+    const id = await seedPhoto({ deletedAt: new Date().toISOString() });
+    const { media: detail, usage } = await getMediaWithUsage(id);
+    expect(detail.hidden).toBe(true);
+    expect(usage.count).toBe(0);
+  });
+});
+
+describe("GET /api/m/media/[id] route (v1.1)", () => {
+  it("returns { media, usage } for a library photo", async () => {
+    const { GET } = await import("@/app/api/m/media/[id]/route");
+    const id = await seedPhoto({ caption: "Route usage" });
+    const res = await GET(new NextRequest(`http://localhost/api/m/media/${id}`), {
+      params: { id: String(id) },
+    });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.media.id).toBe(id);
+    expect(data.usage.count).toBe(0);
+    expect(Array.isArray(data.usage.refs)).toBe(true);
+  });
+
+  it("404s a non-library row", async () => {
+    const { GET } = await import("@/app/api/m/media/[id]/route");
+    const brandId = await seedPhoto({ folder: "brand" });
+    const res = await GET(new NextRequest(`http://localhost/api/m/media/${brandId}`), {
+      params: { id: String(brandId) },
+    });
+    expect(res.status).toBe(404);
   });
 });

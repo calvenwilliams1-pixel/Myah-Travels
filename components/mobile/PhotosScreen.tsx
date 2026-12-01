@@ -32,6 +32,8 @@ interface SheetState {
   detail: MobileMediaDetail;
   labelDraft: string;
   labelError: string | null;
+  /** Live reference count from GET /api/m/media/[id]; null = loading. */
+  usageCount: number | null;
 }
 
 async function patchPhoto(
@@ -171,7 +173,26 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
       detail: detailFromItem(item, view === "hidden"),
       labelDraft: item.label ?? "",
       labelError: null,
+      usageCount: null,
     });
+    // Usage line (v1.1): how many live places still show this
+    // photo. Best-effort — the sheet works without it.
+    void (async () => {
+      try {
+        const res = await fetch(`/api/m/media/${item.id}`);
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as {
+          usage?: { count?: number };
+        } | null;
+        const count = data?.usage?.count;
+        if (typeof count !== "number") return;
+        setSheet((prev) =>
+          prev && prev.detail.id === item.id ? { ...prev, usageCount: count } : prev
+        );
+      } catch {
+        /* offline — leave the line out */
+      }
+    })();
   }
 
   function chooseCategory(next: PhotoCategory | "all") {
@@ -531,6 +552,16 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                 </button>
               ))}
             </div>
+
+            {sheet.usageCount !== null && (
+              <p className="text-sm text-ui-muted mb-3">
+                {sheet.usageCount === 0
+                  ? "Not used yet."
+                  : `Used in ${sheet.usageCount} ${
+                      sheet.usageCount === 1 ? "place" : "places"
+                    }${sheet.detail.hidden ? "." : " — hiding only removes it from pickers."}`}
+              </p>
+            )}
 
             {sheet.detail.hidden ? (
               <button

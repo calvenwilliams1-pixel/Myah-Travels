@@ -17,7 +17,11 @@ import { db } from "@/lib/db";
 import { activityLog, media } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { parseStrict } from "./portals";
-import { libraryThumbPath } from "@/lib/media";
+import {
+  findMediaReferences,
+  libraryThumbPath,
+  type MediaReference,
+} from "@/lib/media";
 import {
   PHOTO_CATEGORY_SLUGS,
   PHOTO_FOLDER,
@@ -212,3 +216,30 @@ export function patchMediaComposite(
 }
 
 export { GENERIC as MEDIA_GENERIC };
+
+export interface MobileMediaUsage {
+  count: number;
+  refs: MediaReference[];
+}
+
+/**
+ * Detail + usage for the Photos sheet (v1.1). Read-only, so no
+ * transaction: scope-guard the row, then run the full reference
+ * graph. Usage counts every live reference (segments, stays,
+ * posts, portal covers, …) — it answers "what still shows this
+ * photo if I hide it?"
+ */
+export async function getMediaWithUsage(
+  id: number
+): Promise<{ media: MobileMediaDetail; usage: MobileMediaUsage }> {
+  const row = await db
+    .select()
+    .from(media)
+    .where(and(eq(media.id, id), eq(media.folder, PHOTO_FOLDER)))
+    .get();
+  if (!row) {
+    throw new MobileApiError(404, "media_not_found", "That photo is gone.");
+  }
+  const refs = await findMediaReferences(row.filePath);
+  return { media: mediaDetailPayload(row), usage: { count: refs.length, refs } };
+}
