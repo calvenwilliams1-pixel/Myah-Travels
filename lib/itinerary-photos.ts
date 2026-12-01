@@ -8,6 +8,7 @@ import {
   PHOTO_FOLDER,
   categoryForKind,
   cleanPhotoLabel,
+  isPhotoCategory,
   isValidPhotoPath,
   kindKeepsLabel,
   photoLargePath,
@@ -48,6 +49,8 @@ export class PhotoError extends Error {
 const ACCEPTED = new Set(["jpg", "jpeg", "png", "webp"]);
 
 export interface ProcessedPhoto {
+  /** Media row id (Photos screen opens the detail sheet on it). */
+  id: number;
   /** Relative stored path of the 1600px variant. */
   path: string;
   width: number;
@@ -60,6 +63,13 @@ export interface PhotoUploadContext {
   kind?: unknown;
   /** Current stay name / segment title text, for the auto-label. */
   label?: unknown;
+  /**
+   * Explicit library category (media build v1.2). When valid it
+   * wins over the kind mapping — the Photos screen's "Add photo"
+   * has no editor kind, and other callers may file directly.
+   * The route validates it; anything invalid falls back to kind.
+   */
+  category?: unknown;
 }
 
 export async function processItineraryPhoto(
@@ -152,11 +162,13 @@ export async function processItineraryPhoto(
     await fs.promises.rename(thumbTmp, thumbPath);
 
     const relPath = `${PHOTO_FOLDER}/${fullName}`;
-    const category = categoryForKind(context?.kind);
+    const category = isPhotoCategory(context?.category)
+      ? context.category
+      : categoryForKind(context?.kind);
     const caption = kindKeepsLabel(context?.kind)
       ? cleanPhotoLabel(context?.label)
       : null;
-    await addMediaRecord({
+    const [record] = await addMediaRecord({
       filePath: relPath,
       fileName: originalName || fullName,
       fileType: "image/webp",
@@ -169,6 +181,7 @@ export async function processItineraryPhoto(
 
     const outMeta = await sharp(full).metadata();
     return {
+      id: record?.id ?? 0,
       path: relPath,
       width: outMeta.width ?? 0,
       height: outMeta.height ?? 0,

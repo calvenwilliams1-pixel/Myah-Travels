@@ -424,3 +424,98 @@ describe("GET /api/m/media/[id] route (v1.1)", () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe("POST /api/m/itinerary-photos category override (v1.2)", () => {
+  // lib/itinerary-photos captures UPLOADS_DIR at import time, and
+  // this file's static graph already loads it (via lib/itineraries)
+  // before the env assignment above runs — so uploads land under
+  // the module's own root. Assert via resolvePhoto (same root)
+  // and unlink the files under both candidate roots afterwards.
+  let POST: typeof import("@/app/api/m/itinerary-photos/route").POST;
+  let resolvePhoto: typeof import("@/lib/itinerary-photos").resolvePhoto;
+  const uploadedPaths: string[] = [];
+  beforeAll(async () => {
+    ({ POST } = await import("@/app/api/m/itinerary-photos/route"));
+    ({ resolvePhoto } = await import("@/lib/itinerary-photos"));
+  });
+  afterAll(() => {
+    const roots = [tmpRoot, path.join(process.cwd(), "data", "uploads")];
+    for (const p of uploadedPaths) {
+      const variants = [
+        p,
+        p.replace(".webp", "-2400.webp"),
+        p.replace(".webp", "-1100.webp"),
+        p.replace(".webp", "-320.webp"),
+      ];
+      for (const root of roots) {
+        for (const v of variants) fs.rmSync(path.join(root, v), { force: true });
+      }
+    }
+  });
+
+  async function upload(fields: Record<string, string>) {
+    const sharp = (await import("sharp")).default;
+    const jpeg = await sharp({
+      create: { width: 64, height: 48, channels: 3, background: { r: 90, g: 60, b: 30 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const form = new FormData();
+    form.append("file", new File([new Uint8Array(jpeg)], "v12.jpg", { type: "image/jpeg" }));
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    const key = crypto.randomUUID();
+    idemKeys.push(key);
+    return POST(
+      new NextRequest("http://localhost/api/m/itinerary-photos", {
+        method: "POST",
+        headers: {
+          Origin: "https://mycaltravels.example.test",
+          "Idempotency-Key": key,
+        },
+        body: form,
+      })
+    );
+  }
+
+  it("explicit category beats the kind mapping; response carries the id", async () => {
+    const res = await upload({ kind: "segment:activity", category: "stays" });
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(typeof data.id).toBe("number");
+    expect(data.id).toBeGreaterThan(0);
+    mediaIds.push(data.id);
+    const row = await db.select().from(media).where(eq(media.id, data.id)).get();
+    // kind segment:activity would map to sights-activities.
+    expect(row!.category).toBe("stays");
+    uploadedPaths.push(row!.filePath);
+    expect(resolvePhoto(row!.filePath)).not.toBeNull();
+  });
+
+  it("unknown category is 422 and stores nothing", async () => {
+    const before = await db.select().from(media);
+    const res = await upload({ category: "hotels" });
+    expect(res.status).toBe(422);
+    const after = await db.select().from(media);
+    expect(after.length).toBe(before.length);
+  });
+
+  it("no category: kind mapping still decides; no kind: other", async () => {
+    const res1 = await upload({ kind: "stay", label: "V12 Hotel" });
+    expect(res1.status).toBe(201);
+    const d1 = await res1.json();
+    mediaIds.push(d1.id);
+    const row1 = await db.select().from(media).where(eq(media.id, d1.id)).get();
+    expect(row1!.category).toBe("stays");
+    expect(row1!.caption).toBe("V12 Hotel");
+    uploadedPaths.push(row1!.filePath);
+
+    const res2 = await upload({});
+    expect(res2.status).toBe(201);
+    const d2 = await res2.json();
+    mediaIds.push(d2.id);
+    const row2 = await db.select().from(media).where(eq(media.id, d2.id)).get();
+    expect(row2!.category).toBe("other");
+    expect(row2!.caption).toBeNull();
+    uploadedPaths.push(row2!.filePath);
+  });
+});

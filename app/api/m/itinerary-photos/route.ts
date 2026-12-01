@@ -12,6 +12,7 @@ import {
   requireMobileAuth,
 } from "@/lib/mobile-api/http";
 import { PhotoError, processItineraryPhoto } from "@/lib/itinerary-photos";
+import { isPhotoCategory } from "@/lib/itinerary-photos-shared";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,19 @@ export async function POST(req: NextRequest) {
     }
     const kind = form.get("kind");
     const label = form.get("label");
+    // Explicit library category (media build v1.2): validated
+    // here, bypasses the kind mapping downstream. Absent = the
+    // kind mapping decides, exactly as before.
+    const categoryRaw = form.get("category");
+    const category =
+      typeof categoryRaw === "string" && categoryRaw !== "" ? categoryRaw : null;
+    if (category !== null && !isPhotoCategory(category)) {
+      throw new MobileApiError(
+        422,
+        "validation_failed",
+        "Pick one of the photo groups."
+      );
+    }
 
     const bytes = Buffer.from(await file.arrayBuffer());
     const requestHash = createHash("sha256")
@@ -44,6 +58,7 @@ export async function POST(req: NextRequest) {
       .update(file.name)
       .update(typeof kind === "string" ? kind : "")
       .update(typeof label === "string" ? label : "")
+      .update(category ?? "")
       .digest("hex");
 
     const existing = await db
@@ -68,7 +83,11 @@ export async function POST(req: NextRequest) {
 
     let result;
     try {
-      result = await processItineraryPhoto(bytes, file.name, { kind, label });
+      result = await processItineraryPhoto(bytes, file.name, {
+        kind,
+        label,
+        category: category ?? undefined,
+      });
     } catch (err) {
       if (err instanceof PhotoError) {
         throw new MobileApiError(err.status, "validation_failed", err.message);

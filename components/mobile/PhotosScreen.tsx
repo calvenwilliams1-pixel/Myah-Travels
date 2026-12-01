@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, Image as ImageIcon, Search, X } from "lucide-react";
+import { Eye, EyeOff, Image as ImageIcon, ImagePlus, Search, X } from "lucide-react";
 import {
   PHOTO_CATEGORIES,
   photoUrl,
@@ -11,6 +11,7 @@ import {
 import type { LibraryPhotoItem, LibraryPhotoList } from "@/lib/media";
 import type { MobileMediaDetail } from "@/lib/mobile-api/media";
 import { mutationFetch } from "@/lib/client/pending-mutations";
+import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import { useToast } from "@/components/ui/toast/ToastProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
 
@@ -34,6 +35,12 @@ interface SheetState {
   labelError: string | null;
   /** Live reference count from GET /api/m/media/[id]; null = loading. */
   usageCount: number | null;
+  /**
+   * Just uploaded via "Add photo" (v1.2): group chips render
+   * unset until she taps one, even though the stored default
+   * group is already "other".
+   */
+  freshUpload: boolean;
 }
 
 async function patchPhoto(
@@ -100,6 +107,8 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -174,6 +183,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
       labelDraft: item.label ?? "",
       labelError: null,
       usageCount: null,
+      freshUpload: false,
     });
     // Usage line (v1.1): how many live places still show this
     // photo. Best-effort — the sheet works without it.
@@ -259,18 +269,109 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   }
 
   async function saveCategory(next: PhotoCategory) {
-    if (!sheet || busy || next === sheet.detail.category) return;
+    if (!sheet || busy) return;
+    if (next === sheet.detail.category) {
+      // Fresh upload: tapping the stored group just confirms it.
+      if (sheet.freshUpload) {
+        setSheet((prev) => (prev ? { ...prev, freshUpload: false } : prev));
+      }
+      return;
+    }
     setBusy(true);
     const outcome = await patchPhoto(sheet.detail.id, { category: next });
     setBusy(false);
     if (outcome.ok) {
       applyDetail(outcome.media);
+      setSheet((prev) => (prev ? { ...prev, freshUpload: false } : prev));
       // The grid filter may no longer include this photo.
       if (view === "main" && category !== "all" && next !== category) {
         setItems((prev) => prev.filter((i) => i.id !== outcome.media.id));
       }
     } else {
       showToast(outcome.message, { variant: "error" });
+    }
+  }
+
+  /**
+   * "Add photo" (v1.2): one file at a time through pipeline A
+   * (no kind, no category — she files it in the sheet that opens
+   * on the new photo, chips unset). Upload-retry helper so a
+   * sleeping phone resumes instead of losing the photo.
+   */
+  async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // same file can be picked again
+    if (!file || uploading) return;
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetchWithUploadRetry("/api/m/itinerary-photos", {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: form,
+      });
+      const data = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null;
+      if (!res.ok || typeof data?.id !== "number") {
+        const message =
+          (data?.error as { message?: string } | undefined)?.message ??
+          "Couldn't add that photo. Please try again.";
+        showToast(message, { variant: "error" });
+        return;
+      }
+      const newId = data.id;
+      // Authoritative detail + usage for the sheet.
+      let detail: MobileMediaDetail | null = null;
+      let usageCount: number | null = null;
+      try {
+        const detailRes = await fetch(`/api/m/media/${newId}`);
+        if (detailRes.ok) {
+          const payload = (await detailRes.json().catch(() => null)) as {
+            media?: MobileMediaDetail;
+            usage?: { count?: number };
+          } | null;
+          detail = payload?.media ?? null;
+          usageCount =
+            typeof payload?.usage?.count === "number" ? payload.usage.count : null;
+        }
+      } catch {
+        /* fall through to the minimal detail below */
+      }
+      if (!detail && typeof data.path === "string") {
+        detail = {
+          id: newId,
+          path: data.path,
+          thumbPath: data.path.replace(/\.webp$/, "-320.webp"),
+          previewPath: photoVariantPath(data.path),
+          alt: null,
+          label: null,
+          category: "other",
+          hidden: false,
+          uploadedAt: null,
+          fileName: file.name,
+        };
+      }
+      void fetchList({ category, q, cursor: null, hidden: false }, false);
+      if (detail) {
+        setSheet({
+          detail,
+          labelDraft: detail.label ?? "",
+          labelError: null,
+          usageCount,
+          freshUpload: true,
+        });
+      } else {
+        showToast("Photo added.", { variant: "success" });
+      }
+    } catch {
+      showToast("Couldn't add that photo. Check your connection and try again.", {
+        variant: "error",
+      });
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -338,6 +439,24 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         </div>
       ) : (
         <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            aria-label="Choose a photo to add"
+            onChange={(e) => void onPickFile(e)}
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full mb-3 rounded-ui bg-primary text-[var(--color-on-primary)] text-sm font-medium font-sans min-h-11 inline-flex items-center justify-center gap-2 transition duration-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+          >
+            <ImagePlus size={18} aria-hidden="true" />
+            {uploading ? "Adding…" : "Add photo"}
+          </button>
+
           <div className="flex items-center justify-between mb-2">
             <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 flex-1">
               <button
@@ -423,7 +542,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           <EmptyState
             icon={ImageIcon}
             title="No photos yet"
-            body="Photos you add to trips and posts will show up here."
+            body="Tap Add photo to put one here. Photos from trips and posts show up here too."
           />
         )
       ) : (
@@ -535,22 +654,26 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
 
             <p className="font-sans text-sm font-medium text-ui-text mb-1">Group</p>
             <div className="flex flex-wrap gap-1.5 mb-5" role="group" aria-label="Group">
-              {PHOTO_CATEGORIES.map((c) => (
-                <button
-                  key={c.slug}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={sheet.detail.category === c.slug}
-                  onClick={() => void saveCategory(c.slug)}
-                  className={`rounded-full px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
-                    sheet.detail.category === c.slug
-                      ? "bg-primary text-[var(--color-on-primary)]"
-                      : "border border-ui-border-strong bg-surface text-ui-text"
-                  }`}
-                >
-                  {c.label}
-                </button>
-              ))}
+              {PHOTO_CATEGORIES.map((c) => {
+                const selected =
+                  !sheet.freshUpload && sheet.detail.category === c.slug;
+                return (
+                  <button
+                    key={c.slug}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={selected}
+                    onClick={() => void saveCategory(c.slug)}
+                    className={`rounded-full px-3 min-h-11 font-sans text-sm font-medium transition duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
+                      selected
+                        ? "bg-primary text-[var(--color-on-primary)]"
+                        : "border border-ui-border-strong bg-surface text-ui-text"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
             </div>
 
             {sheet.usageCount !== null && (
