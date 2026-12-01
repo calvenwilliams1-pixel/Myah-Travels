@@ -14,12 +14,37 @@ interface Itinerary {
   createdAt: string;
 }
 
+interface WallItem {
+  id: number;
+  sourceType: string;
+  itineraryId: number | null;
+  isVisible?: boolean;
+}
+
+interface ViewState {
+  full: boolean;
+  glance: boolean;
+  today: boolean;
+}
+
+function viewStateFor(items: WallItem[], itineraryId: number): ViewState {
+  const mine = items.filter((i) => i.itineraryId === itineraryId);
+  const on = (sourceType: string) =>
+    mine.some((i) => i.sourceType === sourceType && i.isVisible !== false);
+  return {
+    full: on("itinerary"),
+    glance: on("itinerary_glance"),
+    today: on("itinerary_today"),
+  };
+}
+
 export default function ItineraryListPage() {
   const params = useParams();
   const router = useRouter();
   const portalId = Number(params.id);
 
   const [itineraries, setItineraries] = useState<Itinerary[]>([]);
+  const [wallItems, setWallItems] = useState<WallItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showNewForm, setShowNewForm] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -33,8 +58,15 @@ export default function ItineraryListPage() {
     setIsLoading(false);
   }
 
+  async function fetchWallItems() {
+    const res = await fetch(`/api/portal/${portalId}/items`);
+    const data = await res.json().catch(() => null);
+    if (Array.isArray(data?.items)) setWallItems(data.items);
+  }
+
   useEffect(() => {
     fetchItineraries();
+    fetchWallItems();
   }, [portalId]);
 
   async function handleCreate() {
@@ -81,6 +113,27 @@ export default function ItineraryListPage() {
       showToast(`Itinerary attached as ${labels[viewType]}`, {
         variant: "success",
       });
+      fetchWallItems();
+    }
+  }
+
+  async function handleToggleView(
+    id: number,
+    viewType: "glance" | "today",
+    on: boolean
+  ) {
+    const res = await fetch(`/api/itineraries/${id}/views`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ portalId, viewType, on }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success) {
+      const label = viewType === "glance" ? "At a Glance" : "Day by Day";
+      showToast(`${label} ${on ? "on" : "off"}`, { variant: "success" });
+      fetchWallItems();
+    } else {
+      showToast(data?.error ?? "Couldn't save. Try again.", { variant: "error" });
     }
   }
 
@@ -88,7 +141,14 @@ export default function ItineraryListPage() {
     <div className="space-y-6">
       <PortalTabs portalId={portalId} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-2xl font-semibold">Itineraries</h2>
+        <div>
+          <h2 className="text-2xl font-semibold">Itineraries</h2>
+          <p className="text-sm text-gray-500 mt-1">
+            Attaching an itinerary puts it on the client wall with At a Glance
+            and Day by Day on. Turn either off per trip if you don&apos;t want
+            it.
+          </p>
+        </div>
         <div className="flex flex-wrap gap-3">
           <a href={`/admin/portals/${portalId}`}>
             <Button variant="ghost" className="whitespace-nowrap">← Back to Portal</Button>
@@ -142,28 +202,48 @@ export default function ItineraryListPage() {
                     Created {new Date(itinerary.createdAt).toLocaleDateString()}
                   </p>
                 </div>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => handleAttach(itinerary.id, "full")}
-                  >
-                    Full
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => handleAttach(itinerary.id, "glance")}
-                  >
-                    Glance
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => handleAttach(itinerary.id, "today")}
-                  >
-                    Today
-                  </Button>
+                <div className="flex gap-2 items-center flex-wrap">
+                  {(() => {
+                    const views = viewStateFor(wallItems, itinerary.id);
+                    if (!views.full) {
+                      return (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => handleAttach(itinerary.id, "full")}
+                        >
+                          Attach to wall
+                        </Button>
+                      );
+                    }
+                    return (
+                      <>
+                        <span className="text-xs px-2 py-1 rounded-full bg-success/10 text-success font-medium">
+                          On wall
+                        </span>
+                        <Button
+                          size="sm"
+                          variant={views.glance ? "primary" : "secondary"}
+                          aria-pressed={views.glance}
+                          onClick={() =>
+                            handleToggleView(itinerary.id, "glance", !views.glance)
+                          }
+                        >
+                          At a Glance: {views.glance ? "On" : "Off"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={views.today ? "primary" : "secondary"}
+                          aria-pressed={views.today}
+                          onClick={() =>
+                            handleToggleView(itinerary.id, "today", !views.today)
+                          }
+                        >
+                          Day by Day: {views.today ? "On" : "Off"}
+                        </Button>
+                      </>
+                    );
+                  })()}
                   <Button
                     size="sm"
                     onClick={() =>

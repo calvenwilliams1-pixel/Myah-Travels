@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { portalItems } from "@/drizzle/schema";
 import { and, eq } from "drizzle-orm";
 import { getItineraryById } from "@/lib/itineraries";
+import { ensureItineraryViewAttached } from "@/lib/portal-items/itinerary-views";
 
 const VALID_VIEW_TYPES = ["full", "glance", "today"] as const;
 type ViewType = (typeof VALID_VIEW_TYPES)[number];
@@ -63,6 +64,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     itineraryId,
     position: nextPosition,
   }).returning();
+
+  // Default ON (parity fix slice C): attaching the full itinerary
+  // also attaches At a Glance + Day by Day. Myah can turn either
+  // off per portal from the toggles on desktop or phone.
+  if (viewType === "full") {
+    await ensureItineraryViewAttached(portalId, itineraryId, "glance");
+    await ensureItineraryViewAttached(portalId, itineraryId, "today");
+  }
 
   return NextResponse.json({ success: true, portalItemId: result[0].id });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

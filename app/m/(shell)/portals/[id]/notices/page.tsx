@@ -15,7 +15,7 @@ export default async function MobileNoticesPage({
   const portal = await getPortalById(Number(params.id));
   if (!portal || portal.deletedAt) notFound();
 
-  const { notices, memberCount } = await listNoticesForMobile(portal.id);
+  const { notices, memberCount, globalMemberCount } = await listNoticesForMobile(portal.id);
 
   return (
     <div>
@@ -28,6 +28,7 @@ export default async function MobileNoticesPage({
         portalId={portal.id}
         initialNotices={notices}
         memberCount={memberCount}
+        globalMemberCount={globalMemberCount}
       />
     </div>
   );

@@ -281,7 +281,7 @@ export async function updatePortalAction(formData: FormData) {
     name,
     departureDate: departureDate || undefined,
     returnDate: returnDate || undefined,
-    keepUntil: keepUntil || undefined,
+    keepUntil: keepUntil || null,
     heroTitle: heroTitle || undefined,
     heroSubtitle: heroSubtitle || undefined,
     heroImage: heroImage || undefined,

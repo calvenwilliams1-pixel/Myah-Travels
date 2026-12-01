@@ -16,7 +16,7 @@ export default async function MobileWallPage({
   const portal = await getPortalById(Number(params.id));
   if (!portal || portal.deletedAt) notFound();
 
-  const { items, library } = await listItemsForMobile(portal.id);
+  const { items, library, itineraryViews } = await listItemsForMobile(portal.id);
   const { notices } = await listNoticesForMobile(portal.id);
 
   return (
@@ -31,6 +31,7 @@ export default async function MobileWallPage({
         initialItems={items}
         initialLibrary={library}
         initialNoticeCount={notices.length}
+        initialItineraryViews={itineraryViews}
       />
     </div>
   );

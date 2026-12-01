@@ -23,6 +23,7 @@ import type { MemberCardData } from "@/components/mobile/MemberCard";
 import { resolvePersonIdsByEmails } from "@/lib/mobile-api/clients";
 import { Icon } from "@/components/ui/Icon";
 import { BackLink } from "@/components/ui/BackLink";
+import PortalManageSection, { RestorePortalButton } from "@/components/mobile/PortalManage";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,21 @@ export default async function MobilePortalDetailPage({
 }) {
   const portal = await getPortalById(Number(params.id));
   if (!portal) notFound();
+
+  // Deleted portals get a restore screen, not the full detail —
+  // nothing on them is editable until they're back.
+  if (portal.deletedAt) {
+    return (
+      <div>
+        <BackLink href="/m/portals">Portals</BackLink>
+        <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2">{portal.name}</h1>
+        <p className="text-ui-secondary text-ui-muted mb-4">
+          This portal was deleted. Clients can&apos;t open it.
+        </p>
+        <RestorePortalButton portalId={portal.id} />
+      </div>
+    );
+  }
 
   await purgeExpiredDocumentTombstones().catch(() => {});
   const [members, linkInfo, viewInfo, documents, removedDocs, notes, wallItems] =
@@ -83,6 +99,16 @@ export default async function MobilePortalDetailPage({
           : `${portal.departureDate || "—"} to ${portal.returnDate || "—"}`}
       </p>
 
+      {portal.isActive === false && (
+        <div className="rounded-ui bg-ui-warning-bg border border-ui-warning/30 px-3 py-3 mb-4">
+          <p className="text-ui-secondary text-ui-warning mb-2">
+            This portal is archived. Clients can&apos;t open it, and changes
+            are paused until you restore it.
+          </p>
+          <RestorePortalButton portalId={portal.id} />
+        </div>
+      )}
+
       {searchParams?.new && (
         <p className="rounded-ui bg-green-50 border border-green-200 text-green-900 text-ui-secondary px-3 py-2 mb-4">
           Portal ready. Add your first traveler below.
@@ -121,6 +147,12 @@ export default async function MobilePortalDetailPage({
       </div>
 
       <PeopleSection portalId={portal.id} members={cards} />
+
+      {portal.isActive !== false && (
+        <div className="mt-8">
+          <PortalManageSection portalId={portal.id} portalName={portal.name} />
+        </div>
+      )}
 
       <div className="mt-8">
         <DocumentsSection

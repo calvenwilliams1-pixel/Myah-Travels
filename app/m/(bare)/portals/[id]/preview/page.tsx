@@ -25,7 +25,7 @@ export default async function MobilePortalPreviewPage({
   if (!portal || portal.deletedAt) notFound();
 
   const items = await getPortalItemsWithContent(portal.id);
-  const notices = await getPortalNotices(portal.id);
+  const notices = await getPortalNotices(portal.id, { includeGlobal: true });
   const itemsWithDerived = await attachDerivedItems(items);
   const settings = await getAllSettings();
   const primary = settings.primary_color || "#4a7c59";

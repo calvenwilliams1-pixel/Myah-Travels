@@ -10,6 +10,7 @@ import {
   getMemberLinkInfo,
   getPortalById,
   getPortalMembers,
+  removePortalMember,
   sendMagicLinkToMember,
   unbanMember,
 } from "@/lib/portal";
@@ -187,6 +188,23 @@ export async function sendMemberComposite(
         : { lastSentAt: null, openedAt: null, hasLink: false },
     },
   };
+}
+
+/** Remove a traveller from this trip (parity fix slice C). Same
+ * semantics as the desktop Remove: soft-delete the member row,
+ * delete their sessions, revoke unused links. They can be added
+ * back later by email. */
+export async function removeMemberComposite(
+  portalId: number,
+  memberId: number
+): Promise<{ status: number; payload: unknown }> {
+  const members = await getPortalMembers(portalId);
+  const member = members.find((m) => m.id === memberId);
+  if (!member) {
+    throw new MobileApiError(404, "member_not_found", "That traveller could not be found.");
+  }
+  await removePortalMember(memberId);
+  return { status: 200, payload: { removed: true, memberId } };
 }
 
 export async function setMemberPausedComposite(

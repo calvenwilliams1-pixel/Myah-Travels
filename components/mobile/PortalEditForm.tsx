@@ -9,9 +9,10 @@ import type { MobilePortalDetail } from "@/lib/mobile-api/portals";
 import { mutationFetch } from "@/lib/client/pending-mutations";
 
 /**
- * Trip Details & Cover (phone). Name, dates and the hero — the purge
- * date (keepUntil) stays on the computer; here it only shows in
- * plain words so moving the return date earlier never surprises.
+ * Trip Details & Cover (phone). Name, dates, the keep-until date
+ * and the hero. The purge date shows in plain words so moving a
+ * date earlier never surprises; clearing keep-until goes back to
+ * the default (return date + 90 days).
  */
 
 const PRESET_SWATCH: Record<string, { className?: string; style?: React.CSSProperties; label: string }> = {
@@ -58,28 +59,27 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
   const [heroSubtitle, setHeroSubtitle] = useState(portal.heroSubtitle ?? "");
   const [heroImage, setHeroImage] = useState<string | null>(toPhotoValue(portal.heroImage));
   const [heroPreset, setHeroPreset] = useState(portal.heroPreset);
+  const [keepUntil, setKeepUntil] = useState(portal.keepUntil ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmEarlier, setConfirmEarlier] = useState(false);
   const keyRef = useRef(crypto.randomUUID());
 
-  // A keepUntil set on the computer wins over return+90; detect it so
-  // the read-only line stays honest when the return date changes.
-  const keepUntilOverride =
-    portal.purgeDate !== null &&
-    portal.returnDate !== null &&
-    portal.purgeDate !== addDays(portal.returnDate, 90);
-
-  const displayPurge = keepUntilOverride
-    ? portal.purgeDate
+  // The keep-until date wins over return+90; blank = the default.
+  const displayPurge = keepUntil
+    ? keepUntil
     : returnDate
       ? addDays(returnDate, 90)
       : portal.purgeDate;
 
   const movedEarlier =
-    returnDate !== "" &&
-    portal.returnDate !== null &&
-    returnDate < portal.returnDate;
+    (returnDate !== "" &&
+      portal.returnDate !== null &&
+      returnDate < portal.returnDate &&
+      !keepUntil) ||
+    (keepUntil !== "" &&
+      portal.purgeDate !== null &&
+      keepUntil < portal.purgeDate);
 
   function buildPatch(): Record<string, unknown> {
     const patch: Record<string, unknown> = {};
@@ -100,6 +100,9 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
       patch.heroImage = heroImage;
     }
     if (heroPreset !== portal.heroPreset) patch.heroPreset = heroPreset;
+    if ((keepUntil || null) !== portal.keepUntil) {
+      patch.keepUntil = keepUntil || null;
+    }
     return patch;
   }
 
@@ -174,13 +177,43 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
           />
         </div>
       </div>
-      <p className="text-ui-caption text-ui-muted mb-4">
-        {portal.isPromo
-          ? "This portal never expires."
-          : displayPurge
-            ? `Client access ends ${fmtDate(displayPurge)}${keepUntilOverride ? " (set on the computer)" : ""}.`
-            : "No end date yet — add a return date and client access will end 90 days after the trip."}
-      </p>
+      {!portal.isPromo && (
+        <div className="mb-4">
+          <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1">
+            Keep client access until
+          </label>
+          <input
+            type="date"
+            value={keepUntil}
+            onChange={(e) => {
+              setKeepUntil(e.target.value);
+              setConfirmEarlier(false);
+            }}
+            className={INPUT_CLASSES}
+          />
+          <p className="text-ui-caption text-ui-muted mt-1">
+            {keepUntil
+              ? `Client access ends ${fmtDate(keepUntil)}. Clear the date to use the default instead.`
+              : displayPurge
+                ? `Default: 90 days after the return date — access ends ${fmtDate(displayPurge)}. Pick a date to change it.`
+                : "No end date yet — add a return date and client access will end 90 days after the trip."}
+          </p>
+          {keepUntil && (
+            <button
+              type="button"
+              onClick={() => setKeepUntil("")}
+              className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Use the default instead
+            </button>
+          )}
+        </div>
+      )}
+      {portal.isPromo && (
+        <p className="text-ui-caption text-ui-muted mb-4">
+          This portal never expires.
+        </p>
+      )}
 
       <label className="block font-sans text-ui-secondary font-medium text-ui-text mb-1">
         Cover title

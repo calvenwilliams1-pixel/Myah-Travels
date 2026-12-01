@@ -8,7 +8,7 @@ import {
   portalDocuments,
   portalFaqs,
 } from "@/drizzle/schema";
-import { eq, and, isNull, isNotNull, desc, ne } from "drizzle-orm";
+import { eq, and, or, isNull, isNotNull, desc, ne } from "drizzle-orm";
 import crypto from "crypto";
 import { queueEmail, queueBulkEmails, isEmailSuppressed } from "@/lib/email";
 import { magicLinkEmail, portalNoticeEmail, globalAnnouncementEmail } from "@/lib/email/templates";
@@ -50,7 +50,15 @@ export async function getDeletedPortals() {
 
 export async function restorePortal(id: number) {
   return db.update(portals)
-    .set({ deletedAt: null, isActive: true })
+    .set({ deletedAt: null, isActive: true, archivedAt: null })
+    .where(eq(portals.id, id));
+}
+
+/** Bring an archived portal back (isActive=true). Session rows were
+ * kept at archive time, so members' existing cookies work again. */
+export async function unarchivePortal(id: number) {
+  return db.update(portals)
+    .set({ isActive: true, archivedAt: null })
     .where(eq(portals.id, id));
 }
 
@@ -145,8 +153,14 @@ export async function updatePortal(
 }
 
 export async function archivePortal(id: number) {
-  await db.delete(portalSessions).where(eq(portalSessions.portalId, id));
-  
+  // Session rows are deliberately KEPT (per-portal offline PWA,
+  // 2026-12-01): the portal page derives state=paused from
+  // isActive=false only when the session still resolves — deleting
+  // the rows here made archived portals read as "expired" to
+  // installed apps instead. Access is still cut off live: the
+  // portal page refuses inactive portals, and un-archiving lets the
+  // existing cookie work again (same philosophy as banMember).
+
   await db.update(portalMagicLinks)
     .set({ revokedAt: new Date().toISOString() })
     .where(and(eq(portalMagicLinks.portalId, id), isNull(portalMagicLinks.usedAt), isNull(portalMagicLinks.revokedAt)));
@@ -751,10 +765,20 @@ export function isNoticeExpired(
 
 export async function getPortalNotices(
   portalId: number,
-  options?: { includeExpired?: boolean }
+  options?: { includeExpired?: boolean; includeGlobal?: boolean }
 ) {
+  // Global announcements (parity fix slice C): a notice flagged
+  // isGlobalAnnouncement shows on EVERY portal's wall. Wall reads
+  // opt in with includeGlobal; the managers keep the default so a
+  // portal's notice list only ever shows its own notices.
+  const scope = options?.includeGlobal
+    ? or(
+        eq(portalNotices.portalId, portalId),
+        eq(portalNotices.isGlobalAnnouncement, true)
+      )
+    : eq(portalNotices.portalId, portalId);
   const rows = await db.select().from(portalNotices)
-    .where(and(eq(portalNotices.portalId, portalId), isNull(portalNotices.deletedAt)))
+    .where(and(scope, isNull(portalNotices.deletedAt)))
     .orderBy(desc(portalNotices.isPinned), desc(portalNotices.createdAt), desc(portalNotices.id));
   // Auto-expire (0044) is a read filter: expired notices vanish from
   // the client wall and previews, but the /m manager still lists

@@ -1,12 +1,13 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { portalMagicLinks, portalMembers, portals } from "@/drizzle/schema";
+import { portalMagicLinks, portalMembers, portalSessions, portals } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
 import { MobileApiError } from "./index";
 import {
   addMemberComposite,
   parseAddMember,
+  removeMemberComposite,
   sendMemberComposite,
   setMemberPausedComposite,
 } from "./people";
@@ -86,5 +87,42 @@ describe("people composites", () => {
     await expect(
       addMemberComposite(99999999, parseAddMember({ email: "x@example.com" }))
     ).rejects.toThrow(MobileApiError);
+  });
+});
+
+describe("remove member (slice C)", () => {
+  it("soft-deletes the member, ends sessions, revokes unused links", async () => {
+    const portal = await makePortal();
+    const res = await addMemberComposite(
+      portal.id,
+      parseAddMember({ name: "Gone Soon", email: `gone-${Date.now()}@example.com` })
+    );
+    const memberId = (res.payload as { member: { id: number } }).member.id;
+    const { hashToken } = await import("@/lib/portal");
+    await db.insert(portalSessions).values({
+      id: hashToken(`raw-${memberId}`),
+      portalId: portal.id,
+      memberId,
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    });
+    await db.insert(portalMagicLinks).values({
+      portalId: portal.id,
+      memberId,
+      token: hashToken(`tok-${memberId}`),
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    });
+
+    const out = await removeMemberComposite(portal.id, memberId);
+    expect(out.status).toBe(200);
+
+    const member = (await db.select().from(portalMembers).where(eq(portalMembers.id, memberId)))[0];
+    expect(member.deletedAt).not.toBeNull();
+    const sessions = await db.select().from(portalSessions).where(eq(portalSessions.memberId, memberId));
+    expect(sessions).toHaveLength(0);
+    const links = await db.select().from(portalMagicLinks).where(eq(portalMagicLinks.memberId, memberId));
+    expect(links[0].revokedAt).not.toBeNull();
+
+    // Gone from the portal's member list; removing again 404s.
+    await expect(removeMemberComposite(portal.id, memberId)).rejects.toThrow(MobileApiError);
   });
 });

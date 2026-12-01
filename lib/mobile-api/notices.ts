@@ -4,9 +4,10 @@
 // Posting one does NOT email anyone unless the phone explicitly
 // asks (emailTravellers) — the desktop-era createPortalNotice
 // emailed every member on every post, which is exactly the surprise
-// this surface must not repeat. Global announcements are
-// unreachable from the phone API: isGlobalAnnouncement is forced
-// false and the strict schema rejects the key outright.
+// this surface must not repeat. Global announcements (parity fix
+// slice C): isGlobalAnnouncement shows the notice on every trip's
+// wall; emailing still follows the emailTravellers opt-in, but the
+// recipients become every active traveller across all trips.
 //
 // Same write discipline as the other mobile composites: routes wrap
 // these in withIdempotency (one synchronous transaction). Email
@@ -15,16 +16,16 @@
 // per-notice dedupe keys (0043), so the notice row and its emails
 // commit atomically and a retry can never double-email.
 
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { emailQueue, portalNotices } from "@/drizzle/schema";
+import { emailQueue, portalMembers, portalNotices } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { assertPortalWritable, loadPortalTx, parseStrict } from "./portals";
 import { getPortalById, getPortalMembers, getPortalNotices, isNoticeExpired } from "@/lib/portal";
 import { isEmailSuppressed } from "@/lib/email";
 import { loadEmailIdentity } from "@/lib/wording";
-import { portalNoticeEmail } from "@/lib/email/templates";
+import { globalAnnouncementEmail, portalNoticeEmail } from "@/lib/email/templates";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type NoticeRow = typeof portalNotices.$inferSelect;
@@ -47,6 +48,8 @@ export interface MobileNotice {
   expiresAt: string | null;
   /** Urgent flag: emailed on first post + Important badge. */
   isUrgent: boolean;
+  /** Shows on every trip's wall, not just this portal's. */
+  isGlobalAnnouncement: boolean;
   /** True once expiresAt has passed — travellers no longer see it. */
   isExpired: boolean;
 }
@@ -60,6 +63,7 @@ function noticePayload(row: NoticeRow): MobileNotice {
     createdAt: row.createdAt ?? "",
     expiresAt: row.expiresAt ?? null,
     isUrgent: Boolean(row.isUrgent),
+    isGlobalAnnouncement: Boolean(row.isGlobalAnnouncement),
     isExpired: isNoticeExpired(row.expiresAt),
   };
 }
@@ -67,6 +71,9 @@ function noticePayload(row: NoticeRow): MobileNotice {
 export async function listNoticesForMobile(portalId: number): Promise<{
   notices: MobileNotice[];
   memberCount: number;
+  /** Distinct active traveller emails across ALL trips — the count
+   * behind the "Show on every trip" email toggle. */
+  globalMemberCount: number;
 }> {
   const portal = await getPortalById(portalId);
   if (!portal || portal.deletedAt) {
@@ -83,7 +90,33 @@ export async function listNoticesForMobile(portalId: number): Promise<{
     // The "email travellers" toggle counts only people who would
     // actually get the mail (active members).
     memberCount: members.filter((m) => m.status === "active").length,
+    globalMemberCount: (await globalRecipients()).length,
   };
+}
+
+/**
+ * Everyone a global announcement would email: active members of
+ * every portal who haven't opted out, deduped by email (one person
+ * on three trips gets one email). Paused/banned members are skipped
+ * — same rule as portal notices.
+ */
+async function globalRecipients(): Promise<
+  { memberId: number; name: string | null; email: string }[]
+> {
+  const all = await db
+    .select()
+    .from(portalMembers)
+    .where(isNull(portalMembers.deletedAt));
+  const seen = new Set<string>();
+  const out: { memberId: number; name: string | null; email: string }[] = [];
+  for (const m of all) {
+    if (m.status !== "active" || m.optOutGlobalAnnouncement) continue;
+    const key = m.email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ memberId: m.id, name: m.name, email: m.email });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------
@@ -100,6 +133,8 @@ export const createNoticeSchema = z
     expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
     // Urgent implies email on first post (attention copy).
     isUrgent: z.boolean().optional(),
+    // Show on every trip's wall (parity fix slice C).
+    isGlobalAnnouncement: z.boolean().optional(),
   })
   .strict();
 export type CreateNoticeInput = z.infer<typeof createNoticeSchema>;
@@ -116,6 +151,7 @@ export const patchNoticeSchema = z
     // null clears the auto-expire (back to Never).
     expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
     isUrgent: z.boolean().optional(),
+    isGlobalAnnouncement: z.boolean().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing to change." });
@@ -150,6 +186,25 @@ export async function prepareNoticeEmails(
   input: CreateNoticeInput
 ): Promise<PreparedNoticeEmail[]> {
   if (!input.emailTravellers && !input.isUrgent) return [];
+  // Global announcement: one email per traveller across all trips,
+  // global-announcement copy, opt-outs honoured.
+  if (input.isGlobalAnnouncement) {
+    const recipients = await globalRecipients();
+    if (recipients.length === 0) return [];
+    const identity = await loadEmailIdentity();
+    const prepared: PreparedNoticeEmail[] = [];
+    for (const r of recipients) {
+      if (await isEmailSuppressed(r.email)) continue;
+      const email = globalAnnouncementEmail(r.name, input.title, input.content, identity.siteName);
+      prepared.push({
+        memberId: r.memberId,
+        toEmail: r.email,
+        subject: email.subject,
+        body: email.html,
+      });
+    }
+    return prepared;
+  }
   const portal = await getPortalById(portalId);
   if (!portal || portal.deletedAt) {
     throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
@@ -222,9 +277,7 @@ export function createNoticeComposite(
       title: input.title,
       content: input.content,
       isPinned: input.isPinned ?? false,
-      // Global announcements are a desktop-only blast; the phone
-      // schema can't even name the field.
-      isGlobalAnnouncement: false,
+      isGlobalAnnouncement: input.isGlobalAnnouncement ?? false,
       expiresAt: input.expiresAt ?? null,
       isUrgent: input.isUrgent ?? false,
       createdAt: nowIso(),
@@ -270,6 +323,9 @@ export function patchNoticeComposite(
   if (input.isPinned !== undefined) patch.isPinned = input.isPinned;
   if (input.expiresAt !== undefined) patch.expiresAt = input.expiresAt;
   if (input.isUrgent !== undefined) patch.isUrgent = input.isUrgent;
+  if (input.isGlobalAnnouncement !== undefined) {
+    patch.isGlobalAnnouncement = input.isGlobalAnnouncement;
+  }
   tx.update(portalNotices).set(patch).where(eq(portalNotices.id, noticeId)).run();
   const updated = tx
     .select()

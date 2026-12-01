@@ -96,12 +96,12 @@ afterAll(async () => {
 });
 
 describe("notice schemas", () => {
-  it("rejects isGlobalAnnouncement outright (unreachable from the phone)", () => {
-    expectMobileError(
-      () => parseCreateNotice({ title: "Hi", content: "There", isGlobalAnnouncement: true }),
-      400,
-      "unknown_field"
-    );
+  it("accepts isGlobalAnnouncement on create and patch (slice C)", () => {
+    expect(
+      parseCreateNotice({ title: "Hi", content: "There", isGlobalAnnouncement: true })
+        .isGlobalAnnouncement
+    ).toBe(true);
+    expect(parsePatchNotice({ isGlobalAnnouncement: false }).isGlobalAnnouncement).toBe(false);
   });
 
   it("rejects unknown keys and empty patches", () => {
@@ -371,5 +371,99 @@ describe("lib createPortalNotice (desktop path)", () => {
     );
     expect(loud.emailsQueued).toBe(1);
     expect(await queuedForNotice(loud.notice.id)).toHaveLength(1);
+  });
+});
+
+describe("global announcements (slice C)", () => {
+  it("stores the flag and shows on other portals only with includeGlobal", async () => {
+    const home = await makePortal();
+    const other = await makePortal();
+    const res = tx((t) =>
+      createNoticeComposite(
+        t,
+        home.id,
+        parseCreateNotice({
+          title: `Global ${uniq()}`,
+          content: "For everyone",
+          isGlobalAnnouncement: true,
+        }),
+        []
+      )
+    );
+    const notice = (res.payload as { notice: { id: number; isGlobalAnnouncement: boolean } }).notice;
+    expect(notice.isGlobalAnnouncement).toBe(true);
+
+    // Default read (managers): only the home portal sees it.
+    expect((await getPortalNotices(home.id)).map((n) => n.id)).toContain(notice.id);
+    expect((await getPortalNotices(other.id)).map((n) => n.id)).not.toContain(notice.id);
+    // Wall read: every portal sees it.
+    expect(
+      (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id)
+    ).toContain(notice.id);
+  });
+
+  it("patch can turn a notice global and back", async () => {
+    const portal = await makePortal();
+    const res = tx((t) =>
+      createNoticeComposite(
+        t,
+        portal.id,
+        parseCreateNotice({ title: `Local ${uniq()}`, content: "x" }),
+        []
+      )
+    );
+    const noticeId = (res.payload as { notice: { id: number } }).notice.id;
+    const on = tx((t) =>
+      patchNoticeComposite(t, portal.id, noticeId, parsePatchNotice({ isGlobalAnnouncement: true }))
+    );
+    expect((on.payload as { notice: { isGlobalAnnouncement: boolean } }).notice.isGlobalAnnouncement).toBe(true);
+    const off = tx((t) =>
+      patchNoticeComposite(t, portal.id, noticeId, parsePatchNotice({ isGlobalAnnouncement: false }))
+    );
+    expect((off.payload as { notice: { isGlobalAnnouncement: boolean } }).notice.isGlobalAnnouncement).toBe(false);
+  });
+
+  it("global email prep dedupes by email, skips opt-outs and paused members", async () => {
+    const a = await makePortal();
+    const b = await makePortal();
+    const sharedEmail = `${uniq()}@example.test`;
+    const [person] = await db.insert(people).values({ email: sharedEmail, canonicalName: "Shared" }).returning();
+    peopleIds.push(person.id);
+    await db.insert(portalMembers).values({ portalId: a.id, email: sharedEmail, name: "Shared", personId: person.id });
+    await db.insert(portalMembers).values({ portalId: b.id, email: sharedEmail, name: "Shared", personId: person.id });
+    const optedOut = await makeMember(a.id, "Opted Out");
+    await db.update(portalMembers).set({ optOutGlobalAnnouncement: true }).where(eq(portalMembers.id, optedOut.id));
+    const paused = await makeMember(b.id, "Paused", "banned");
+
+    const emails = await prepareNoticeEmails(
+      a.id,
+      parseCreateNotice({
+        title: `Blast ${uniq()}`,
+        content: "hello all",
+        emailTravellers: true,
+        isGlobalAnnouncement: true,
+      })
+    );
+    const mine = emails.filter((e) => e.toEmail === sharedEmail);
+    expect(mine).toHaveLength(1);
+    expect(emails.map((e) => e.toEmail)).not.toContain(optedOut.email);
+    expect(emails.map((e) => e.toEmail)).not.toContain(paused.email);
+  });
+
+  it("global email stays off unless emailTravellers or urgent is set", async () => {
+    const portal = await makePortal();
+    await makeMember(portal.id, "Quiet");
+    const emails = await prepareNoticeEmails(
+      portal.id,
+      parseCreateNotice({ title: `Quiet global ${uniq()}`, content: "x", isGlobalAnnouncement: true })
+    );
+    expect(emails).toHaveLength(0);
+  });
+
+  it("list reports a global member count", async () => {
+    const portal = await makePortal();
+    await makeMember(portal.id, "Counted");
+    const { globalMemberCount } = await listNoticesForMobile(portal.id);
+    expect(globalMemberCount).toBeGreaterThanOrEqual(1);
   });
 });

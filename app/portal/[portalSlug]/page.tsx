@@ -124,7 +124,7 @@ export default async function PortalDashboardPage({ params }: { params: { portal
   });
 
   const items = await getPortalItemsWithContent(portal.id);
-  const notices = await getPortalNotices(portal.id);
+  const notices = await getPortalNotices(portal.id, { includeGlobal: true });
   const itemsWithDerived = await attachDerivedItems(items);
 
   const settings = await getAllSettings();

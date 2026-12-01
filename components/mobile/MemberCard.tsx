@@ -60,6 +60,7 @@ export default function MemberCard({
   const [error, setError] = useState<string | null>(null);
   const [confirmResend, setConfirmResend] = useState(false);
   const [confirmPause, setConfirmPause] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -121,6 +122,26 @@ export default function MemberCard({
         onChanged();
       } else {
         setError(data?.error?.message ?? "Couldn't do that. Try again.");
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeMember() {
+    setBusy(true);
+    setError(null);
+    setConfirmRemove(false);
+    try {
+      const { ok, data } = await post(
+        `/api/m/portals/${portalId}/members/${member.id}/remove`
+      );
+      if (ok) {
+        onChanged();
+      } else {
+        setError(data?.error?.message ?? "Couldn't remove them. Try again.");
       }
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
@@ -197,6 +218,31 @@ export default function MemberCard({
             </button>
           </div>
         </div>
+      ) : confirmRemove ? (
+        <div className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 px-3 py-2 mt-3">
+          <p className="text-ui-secondary text-red-900 mb-2">
+            Remove {displayName} from this trip? Their links stop working
+            right away and they lose access to this portal. You can add them
+            back later.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={removeMember}
+              className="rounded-ui bg-danger text-white text-ui-secondary font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Remove traveller
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmRemove(false)}
+              className="rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-text font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       ) : confirmPause ? (
         <div className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 px-3 py-2 mt-3">
           <p className="text-ui-secondary text-red-900 mb-2">
@@ -223,14 +269,24 @@ export default function MemberCard({
       ) : (
         <div className="flex gap-2 mt-3">
           {paused ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setPaused(false)}
-              className="rounded-ui bg-primary text-[var(--color-on-primary)] text-ui-secondary font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              Resume access
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPaused(false)}
+                className="rounded-ui bg-primary text-[var(--color-on-primary)] text-ui-secondary font-medium px-3 py-2 disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                Resume access
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmRemove(true)}
+                className="rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-danger disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                Remove
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -254,6 +310,14 @@ export default function MemberCard({
                 className="rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-text disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Pause
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmRemove(true)}
+                className="rounded-ui border border-ui-border-strong bg-surface text-ui-secondary font-medium px-3 py-2 text-ui-danger disabled:opacity-50 font-sans min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                Remove
               </button>
             </>
           )}

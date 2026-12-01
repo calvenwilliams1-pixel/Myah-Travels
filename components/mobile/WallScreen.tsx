@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  MobileItineraryViews,
   MobileLibraryPick,
   MobileWallItem,
 } from "@/lib/mobile-api/portals";
@@ -77,13 +78,17 @@ export default function WallScreen({
   initialItems,
   initialLibrary,
   initialNoticeCount,
+  initialItineraryViews = [],
 }: {
   portalId: number;
   initialItems: MobileWallItem[];
   initialLibrary: MobileLibraryPick[];
   initialNoticeCount: number;
+  initialItineraryViews?: MobileItineraryViews[];
 }) {
   const [items, setItems] = useState<MobileWallItem[]>(initialItems);
+  const [itineraryViews, setItineraryViews] =
+    useState<MobileItineraryViews[]>(initialItineraryViews);
   const [library, setLibrary] = useState<MobileLibraryPick[]>(initialLibrary);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQ, setPickerQ] = useState("");
@@ -145,9 +150,46 @@ export default function WallScreen({
       if (res.ok) {
         if (Array.isArray(data?.items)) setItems(data.items);
         if (Array.isArray(data?.library)) setLibrary(data.library);
+        if (Array.isArray(data?.itineraryViews)) {
+          setItineraryViews(data.itineraryViews);
+        }
       }
     } catch {
       // ignore
+    }
+  }
+
+  async function toggleItineraryView(
+    view: MobileItineraryViews,
+    viewType: "glance" | "today"
+  ) {
+    const next = !view[viewType];
+    setItineraryViews((prev) =>
+      prev.map((v) =>
+        v.itineraryId === view.itineraryId ? { ...v, [viewType]: next } : v
+      )
+    );
+    try {
+      const res = await mutationFetch(`/api/m/portals/${portalId}/itinerary-views`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          itineraryId: view.itineraryId,
+          viewType,
+          on: next,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setError(data?.error?.message ?? "Couldn't save. Try again.");
+        void refetch();
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+      void refetch();
     }
   }
 
@@ -396,6 +438,66 @@ export default function WallScreen({
         </span>
         <Icon icon={ChevronRight} size={18} className="text-ui-subtle" />
       </Link>
+
+      {itineraryViews.length > 0 && (
+        <div className="rounded-ui-lg bg-surface border border-ui-border p-3 mb-3 shadow-card">
+          <p className="font-sans font-medium text-ui-text mb-1">Trip summary views</p>
+          <p className="text-ui-caption text-ui-muted mb-3">
+            Extra views of the itinerary on the client wall. Both start on.
+          </p>
+          {itineraryViews.map((view) => (
+            <div key={view.itineraryId} className="mb-3 last:mb-0">
+              {itineraryViews.length > 1 && (
+                <p className="font-sans text-ui-secondary font-medium text-ui-text mb-2">
+                  {view.title}
+                </p>
+              )}
+              <div className="space-y-2">
+                {(
+                  [
+                    {
+                      key: "glance" as const,
+                      label: "At a Glance",
+                      hint: "A short trip summary beside the itinerary.",
+                    },
+                    {
+                      key: "today" as const,
+                      label: "Day by Day",
+                      hint: "Shows today's plan at the top of the wall.",
+                    },
+                  ]
+                ).map((row) => (
+                  <button
+                    key={row.key}
+                    type="button"
+                    onClick={() => void toggleItineraryView(view, row.key)}
+                    aria-pressed={view[row.key]}
+                    className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-ui-body text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                  >
+                    <span className="text-left">
+                      <span className="block font-sans text-ui-secondary font-medium text-ui-text">
+                        {row.label}
+                      </span>
+                      <span className="block text-ui-caption text-ui-muted">{row.hint}</span>
+                    </span>
+                    <span
+                      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                        view[row.key] ? "bg-primary" : "bg-gray-300"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow transition-all ${
+                          view[row.key] ? "left-[22px]" : "left-0.5"
+                        }`}
+                      />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="flex gap-2 mb-4">
         <button

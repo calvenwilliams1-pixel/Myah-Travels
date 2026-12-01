@@ -23,7 +23,7 @@ export default async function PortalNoticesPage({
   const portal = await getPortalById(Number(params.id));
   if (!portal || portal.deletedAt) notFound();
 
-  const { notices, memberCount } = await listNoticesForMobile(portal.id);
+  const { notices, memberCount, globalMemberCount } = await listNoticesForMobile(portal.id);
 
   return (
     <div className="space-y-6">
@@ -39,6 +39,7 @@ export default async function PortalNoticesPage({
           portalId={portal.id}
           initialNotices={notices}
           memberCount={memberCount}
+          globalMemberCount={globalMemberCount}
         />
       </Card>
     </div>

@@ -70,6 +70,7 @@ interface SheetState {
   isPinned: boolean;
   emailTravellers: boolean;
   isUrgent: boolean;
+  isGlobalAnnouncement: boolean;
   expiryPreset: ExpiryPreset;
   /** Posting time for edit mode — presets count from here. */
   createdAt: string | null;
@@ -83,10 +84,12 @@ export default function NoticesManager({
   portalId,
   initialNotices,
   memberCount,
+  globalMemberCount = 0,
 }: {
   portalId: number;
   initialNotices: MobileNotice[];
   memberCount: number;
+  globalMemberCount?: number;
 }) {
   const [notices, setNotices] = useState<MobileNotice[]>(initialNotices);
   const [newNoticeId, setNewNoticeId] = useState<number | null>(null);
@@ -129,6 +132,7 @@ export default function NoticesManager({
       isPinned: false,
       emailTravellers: false,
       isUrgent: false,
+      isGlobalAnnouncement: false,
       expiryPreset: "never",
       createdAt: null,
       currentExpiresAt: null,
@@ -146,6 +150,7 @@ export default function NoticesManager({
       isPinned: notice.isPinned,
       emailTravellers: false,
       isUrgent: notice.isUrgent,
+      isGlobalAnnouncement: notice.isGlobalAnnouncement,
       expiryPreset: presetForNotice(notice),
       createdAt: notice.createdAt,
       currentExpiresAt: notice.expiresAt,
@@ -185,6 +190,7 @@ export default function NoticesManager({
             isPinned: sheet.isPinned,
             emailTravellers: sheet.emailTravellers,
             isUrgent: sheet.isUrgent,
+            isGlobalAnnouncement: sheet.isGlobalAnnouncement,
             expiresAt: expiresAt ?? null,
           }
         : {
@@ -192,6 +198,7 @@ export default function NoticesManager({
             content: sheet.content,
             isPinned: sheet.isPinned,
             isUrgent: sheet.isUrgent,
+            isGlobalAnnouncement: sheet.isGlobalAnnouncement,
             ...(expiresAt !== undefined ? { expiresAt } : {}),
           };
       const res = await mutationFetch(url, {
@@ -326,6 +333,11 @@ export default function NoticesManager({
                 Pinned
               </Chip>
             )}
+            {notice.isGlobalAnnouncement && (
+              <Chip tone="brand" className="shrink-0">
+                Every trip
+              </Chip>
+            )}
             {notice.isUrgent && (
               <Chip tone="warning" dot className="shrink-0">
                 Important
@@ -391,7 +403,8 @@ export default function NoticesManager({
                 ? "Saving…"
                 : sheet.mode === "edit"
                   ? "Save changes"
-                  : sheet.emailTravellers && memberCount > 0
+                  : sheet.emailTravellers &&
+                      (sheet.isGlobalAnnouncement ? globalMemberCount : memberCount) > 0
                     ? "Post and email"
                     : "Post notice"}
             </button>
@@ -512,7 +525,37 @@ export default function NoticesManager({
                   : `It will come off the wall on ${fmtDate(sheetExpiresAt(sheet) ?? "")}.`}
             </p>
 
-            {sheet.mode === "create" && memberCount > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setSheet({ ...sheet, isGlobalAnnouncement: !sheet.isGlobalAnnouncement })
+              }
+              aria-pressed={sheet.isGlobalAnnouncement}
+              className="flex w-full items-center justify-between rounded-ui border border-ui-border-strong px-3 py-3 font-sans text-ui-body text-ui-text bg-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary mb-3"
+            >
+              <span className="text-left">
+                <span className="block font-sans text-ui-secondary font-medium text-ui-text">
+                  Show on every trip
+                </span>
+                <span className="block text-ui-caption text-ui-muted">
+                  This notice shows on every trip&apos;s wall, not just this one.
+                </span>
+              </span>
+              <span
+                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                  sheet.isGlobalAnnouncement ? "bg-primary" : "bg-gray-300"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow transition-all ${
+                    sheet.isGlobalAnnouncement ? "left-[22px]" : "left-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+
+            {sheet.mode === "create" &&
+              (sheet.isGlobalAnnouncement ? globalMemberCount : memberCount) > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -532,8 +575,9 @@ export default function NoticesManager({
                     Email travellers
                   </span>
                   <span className="block text-ui-caption text-ui-muted">
-                    This will email {memberCount}{" "}
-                    {memberCount === 1 ? "traveller" : "travellers"}.
+                    {sheet.isGlobalAnnouncement
+                      ? `This will email ${globalMemberCount} ${globalMemberCount === 1 ? "traveller" : "travellers"} across all trips.`
+                      : `This will email ${memberCount} ${memberCount === 1 ? "traveller" : "travellers"}.`}
                   </span>
                 </span>
                 <span

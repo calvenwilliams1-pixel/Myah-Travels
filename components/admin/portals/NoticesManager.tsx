@@ -62,6 +62,7 @@ interface FormState {
   isPinned: boolean;
   emailTravellers: boolean;
   isUrgent: boolean;
+  isGlobalAnnouncement: boolean;
   expiryPreset: ExpiryPreset;
   createdAt: string | null;
   currentExpiresAt: string | null;
@@ -109,10 +110,12 @@ export default function NoticesManager({
   portalId,
   initialNotices,
   memberCount,
+  globalMemberCount = 0,
 }: {
   portalId: number;
   initialNotices: MobileNotice[];
   memberCount: number;
+  globalMemberCount?: number;
 }) {
   const [notices, setNotices] = useState<MobileNotice[]>(initialNotices);
   const [form, setForm] = useState<FormState | null>(null);
@@ -140,6 +143,7 @@ export default function NoticesManager({
       isPinned: false,
       emailTravellers: false,
       isUrgent: false,
+      isGlobalAnnouncement: false,
       expiryPreset: "never",
       createdAt: null,
       currentExpiresAt: null,
@@ -157,6 +161,7 @@ export default function NoticesManager({
       isPinned: notice.isPinned,
       emailTravellers: false,
       isUrgent: notice.isUrgent,
+      isGlobalAnnouncement: notice.isGlobalAnnouncement,
       expiryPreset: presetForNotice(notice),
       createdAt: notice.createdAt,
       currentExpiresAt: notice.expiresAt,
@@ -195,6 +200,7 @@ export default function NoticesManager({
             isPinned: form.isPinned,
             emailTravellers: form.emailTravellers,
             isUrgent: form.isUrgent,
+            isGlobalAnnouncement: form.isGlobalAnnouncement,
             expiresAt: expiresAt ?? null,
           }
         : {
@@ -202,6 +208,7 @@ export default function NoticesManager({
             content: form.content,
             isPinned: form.isPinned,
             isUrgent: form.isUrgent,
+            isGlobalAnnouncement: form.isGlobalAnnouncement,
             ...(expiresAt !== undefined ? { expiresAt } : {}),
           };
       const res = await fetch(url, {
@@ -333,6 +340,11 @@ export default function NoticesManager({
                   Important
                 </span>
               )}
+              {notice.isGlobalAnnouncement && (
+                <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-medium">
+                  Every trip
+                </span>
+              )}
               <p className="flex-1 min-w-0 font-medium truncate">{notice.title}</p>
               <span className="text-xs text-gray-500 shrink-0">{fmtDate(notice.createdAt)}</span>
             </div>
@@ -456,10 +468,24 @@ export default function NoticesManager({
                 </p>
               </div>
 
-              {form.mode === "create" && memberCount > 0 && (
+              <Toggle
+                label="Show on every trip"
+                hint="This notice shows on every trip's wall, not just this one."
+                on={form.isGlobalAnnouncement}
+                onToggle={() =>
+                  setForm({ ...form, isGlobalAnnouncement: !form.isGlobalAnnouncement })
+                }
+              />
+
+              {form.mode === "create" &&
+                (form.isGlobalAnnouncement ? globalMemberCount : memberCount) > 0 && (
                 <Toggle
                   label="Email travellers"
-                  hint={`This will email ${memberCount} ${memberCount === 1 ? "traveller" : "travellers"}.`}
+                  hint={
+                    form.isGlobalAnnouncement
+                      ? `This will email ${globalMemberCount} ${globalMemberCount === 1 ? "traveller" : "travellers"} across all trips.`
+                      : `This will email ${memberCount} ${memberCount === 1 ? "traveller" : "travellers"}.`
+                  }
                   on={form.emailTravellers}
                   onToggle={() => {
                     const next = !form.emailTravellers;
@@ -485,7 +511,8 @@ export default function NoticesManager({
                   ? "Saving…"
                   : form.mode === "edit"
                     ? "Save changes"
-                    : form.emailTravellers && memberCount > 0
+                    : form.emailTravellers &&
+                        (form.isGlobalAnnouncement ? globalMemberCount : memberCount) > 0
                       ? "Post and email"
                       : "Post notice"}
               </Button>

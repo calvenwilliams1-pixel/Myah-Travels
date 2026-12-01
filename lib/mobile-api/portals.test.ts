@@ -19,10 +19,12 @@ import {
 } from "@/drizzle/schema";
 import { MobileApiError, undoTombstoneComposite, withIdempotency } from "./index";
 import {
+  archivePortalComposite,
   attachItemComposite,
   createNotepadComposite,
   createPortalComposite,
   deleteItemComposite,
+  deletePortalComposite,
   deleteNotepadComposite,
   listNotepadForMobile,
   listPortalsForMobile,
@@ -31,6 +33,7 @@ import {
   parseCreatePortal,
   parsePatchItem,
   parsePatchNotepad,
+  parseItineraryView,
   parsePatchPortal,
   parseReorderItems,
   patchItemComposite,
@@ -39,7 +42,13 @@ import {
   preparePersonLinksJson,
   reorderItemsComposite,
   restoreNotepadComposite,
+  restorePortalComposite,
+  setItineraryViewComposite,
 } from "./portals";
+import { createItinerary } from "@/lib/itineraries";
+import { getPortalSessionState } from "@/lib/portal";
+import { itineraries, portalSessions } from "@/drizzle/schema";
+import { hashToken } from "@/lib/portal";
 
 const portalIds: number[] = [];
 const peopleIds: number[] = [];
@@ -177,15 +186,38 @@ describe("portal create + list", () => {
 });
 
 describe("portal patch allowlist", () => {
-  it("rejects keepUntil, slug, isPromo, isActive with 400", () => {
+  it("rejects slug, isPromo, isActive with 400 (keepUntil allowed since slice C)", () => {
     for (const bad of [
-      { keepUntil: "2027-01-01" },
       { slug: "hacked" },
       { isPromo: true },
       { isActive: false },
     ]) {
       expectMobileError(() => parsePatchPortal(bad), 400, "unknown_field");
     }
+    expect(parsePatchPortal({ keepUntil: "2027-01-01" }).keepUntil).toBe("2027-01-01");
+    expect(parsePatchPortal({ keepUntil: null }).keepUntil).toBeNull();
+  });
+
+  it("keepUntil sets, clears back to the default, and drives purgeDate", async () => {
+    const portal = makePortal(undefined, {
+      departureDate: "2027-06-01",
+      returnDate: "2027-06-10",
+    });
+    tx((t) =>
+      patchPortalComposite(t, portal.id, parsePatchPortal({ keepUntil: "2027-12-25" }))
+    );
+    let row = (await db.select().from(portals).where(eq(portals.id, portal.id)))[0];
+    expect(row.keepUntil).toBe("2027-12-25");
+
+    const res = tx((t) =>
+      patchPortalComposite(t, portal.id, parsePatchPortal({ keepUntil: null }))
+    );
+    row = (await db.select().from(portals).where(eq(portals.id, portal.id)))[0];
+    expect(row.keepUntil).toBeNull();
+    const payload = res.payload as { portal: { purgeDate: string; keepUntil: string | null } };
+    expect(payload.portal.keepUntil).toBeNull();
+    // Default again: return + 90 days.
+    expect(payload.portal.purgeDate).toBe("2027-09-08");
   });
 
   it("partial patch leaves other fields alone and never touches slug", async () => {
@@ -518,5 +550,104 @@ describe("notes never reach clients", () => {
     };
     for (const root of roots) walk(root);
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("portal lifecycle composites (slice C)", () => {
+  it("archives, restores, deletes (soft) and restores again", async () => {
+    const portal = makePortal();
+    const arch = await archivePortalComposite(portal.id);
+    expect(arch.status).toBe(200);
+    let row = (await db.select().from(portals).where(eq(portals.id, portal.id)))[0];
+    expect(row.isActive).toBe(false);
+    expect(row.archivedAt).not.toBeNull();
+
+    // Archived portals show in their own list, not the active one.
+    const lists = await listPortalsForMobile();
+    expect(lists.portals.map((x) => x.id)).not.toContain(portal.id);
+    expect(lists.archived.map((x) => x.id)).toContain(portal.id);
+
+    await restorePortalComposite(portal.id);
+    row = (await db.select().from(portals).where(eq(portals.id, portal.id)))[0];
+    expect(row.isActive).toBe(true);
+    expect(row.archivedAt).toBeNull();
+
+    await deletePortalComposite(portal.id);
+    row = (await db.select().from(portals).where(eq(portals.id, portal.id)))[0];
+    expect(row.deletedAt).not.toBeNull();
+    const lists2 = await listPortalsForMobile();
+    expect(lists2.deleted.map((x) => x.id)).toContain(portal.id);
+
+    await restorePortalComposite(portal.id);
+    row = (await db.select().from(portals).where(eq(portals.id, portal.id)))[0];
+    expect(row.deletedAt).toBeNull();
+    expect(row.isActive).toBe(true);
+  });
+
+  it("archiving keeps session rows so installed apps read paused, not expired", async () => {
+    const portal = makePortal();
+    const { memberId } = await makeMember(portal.id, "Session Keeper");
+    const rawSession = `sess-${uniq()}`;
+    await db.insert(portalSessions).values({
+      id: hashToken(rawSession),
+      portalId: portal.id,
+      memberId,
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    });
+    await archivePortalComposite(portal.id);
+    const { state, session } = await getPortalSessionState(rawSession, { id: portal.id });
+    expect(session).toBeDefined();
+    expect(state).toBe("ok"); // page turns ok + inactive portal into paused
+    await db.delete(portalSessions).where(eq(portalSessions.portalId, portal.id));
+  });
+});
+
+describe("itinerary view toggles (slice C)", () => {
+  async function makeItinerary(portalId: number) {
+    const [itin] = await createItinerary(portalId, `Views ${uniq()}`);
+    return itin;
+  }
+
+  it("on attaches, off hides, on again unhides the same row", async () => {
+    const portal = makePortal();
+    const itin = await makeItinerary(portal.id);
+    const on = tx((t) =>
+      setItineraryViewComposite(t, portal.id, parseItineraryView({ itineraryId: itin.id, viewType: "glance", on: true }))
+    );
+    const itemId = (on.payload as { itemId: number }).itemId;
+    let row = (await db.select().from(portalItems).where(eq(portalItems.id, itemId)))[0];
+    expect(row.sourceType).toBe("itinerary_glance");
+    expect(row.isVisible).toBe(true);
+
+    tx((t) =>
+      setItineraryViewComposite(t, portal.id, parseItineraryView({ itineraryId: itin.id, viewType: "glance", on: false }))
+    );
+    row = (await db.select().from(portalItems).where(eq(portalItems.id, itemId)))[0];
+    expect(row.isVisible).toBe(false);
+
+    const onAgain = tx((t) =>
+      setItineraryViewComposite(t, portal.id, parseItineraryView({ itineraryId: itin.id, viewType: "glance", on: true }))
+    );
+    expect((onAgain.payload as { itemId: number }).itemId).toBe(itemId);
+    row = (await db.select().from(portalItems).where(eq(portalItems.id, itemId)))[0];
+    expect(row.isVisible).toBe(true);
+
+    await db.delete(portalItems).where(eq(portalItems.portalId, portal.id));
+    await db.delete(itineraries).where(eq(itineraries.id, itin.id));
+  });
+
+  it("refuses an itinerary from another portal (IDOR guard)", async () => {
+    const portal = makePortal();
+    const other = makePortal();
+    const itin = await makeItinerary(other.id);
+    expectMobileError(
+      () =>
+        tx((t) =>
+          setItineraryViewComposite(t, portal.id, parseItineraryView({ itineraryId: itin.id, viewType: "today", on: true }))
+        ),
+      404,
+      "itinerary_not_found"
+    );
+    await db.delete(itineraries).where(eq(itineraries.id, itin.id));
   });
 });

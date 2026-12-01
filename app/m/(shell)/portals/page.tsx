@@ -6,6 +6,8 @@ import NewPortalButton from "@/components/mobile/NewPortalButton";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconBadge } from "@/components/ui/IconBadge";
+import { RestorePortalButton } from "@/components/mobile/PortalManage";
+import { SectionHeader } from "@/components/ui/SectionHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,7 @@ function fmtAgo(iso: string | null): string {
 
 /** Portals hub: her active client trips, promo pinned first. */
 export default async function MobilePortalsPage() {
-  const { portals } = await listPortalsForMobile();
+  const { portals, archived, deleted } = await listPortalsForMobile();
 
   return (
     <div>
@@ -90,6 +92,59 @@ export default async function MobilePortalsPage() {
         </Link>
       ))}
       </div>
+
+      {archived.length > 0 && (
+        <div className="mt-8">
+          <SectionHeader>Archived ({archived.length})</SectionHeader>
+          <p className="text-ui-secondary text-ui-muted mb-3">
+            Clients can&apos;t open these. Open one to restore it.
+          </p>
+          {archived.map((portal) => (
+            <Link
+              key={portal.id}
+              href={`/m/portals/${portal.id}`}
+              className="block rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card opacity-80 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-sans font-medium text-ui-text">{portal.name}</p>
+                <Chip tone="neutral" className="shrink-0">
+                  Archived
+                </Chip>
+              </div>
+              <p className="text-ui-secondary text-ui-muted mt-1">
+                {portal.departureDate || portal.returnDate
+                  ? `${fmtDate(portal.departureDate) || "—"} to ${fmtDate(portal.returnDate) || "—"}`
+                  : "No dates"}
+              </p>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {deleted.length > 0 && (
+        <div className="mt-8">
+          <SectionHeader>Deleted ({deleted.length})</SectionHeader>
+          <p className="text-ui-secondary text-ui-muted mb-3">
+            Deleted portals can be brought back.
+          </p>
+          {deleted.map((portal) => (
+            <div
+              key={portal.id}
+              className="rounded-ui-lg bg-surface border border-ui-border p-4 mb-3 shadow-card opacity-80"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-sans font-medium text-ui-text">{portal.name}</p>
+                <RestorePortalButton portalId={portal.id} />
+              </div>
+              <p className="text-ui-secondary text-ui-muted mt-1">
+                {portal.departureDate || portal.returnDate
+                  ? `${fmtDate(portal.departureDate) || "—"} to ${fmtDate(portal.returnDate) || "—"}`
+                  : "No dates"}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

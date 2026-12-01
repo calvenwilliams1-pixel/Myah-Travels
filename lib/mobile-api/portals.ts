@@ -6,9 +6,11 @@
 // replay protection survives a PC restart mid-outbox).
 //
 // Rules that live here:
-//  - Portal PATCH is a STRICT allowlist (name/dates/hero only).
-//    keepUntil, slug, isPromo and isActive are unreachable from the
-//    phone API — unknown keys are rejected 400, never silently kept.
+//  - Portal PATCH is a STRICT allowlist (name/dates/hero/keepUntil).
+//    slug, isPromo and isActive are unreachable from the phone API —
+//    unknown keys are rejected 400, never silently kept. (keepUntil
+//    joined the allowlist in parity fix slice C; archive/restore/
+//    delete are their own POST composites below, not PATCH fields.)
 //  - Slug is generated once at create (same algorithm as
 //    lib/portal.createPortal) and never regenerated on rename.
 //  - Nested routes verify entry.portalId === params.id (the desktop
@@ -25,6 +27,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import {
   contentLibrary,
+  itineraries,
   mobileUndoTombstones,
   notepadEntries,
   portalItems,
@@ -33,10 +36,15 @@ import {
 import { MobileApiError } from "./index";
 import { TOMBSTONE_TTL_DAYS } from "./index";
 import {
+  archivePortal,
+  getDeletedPortals,
   getPortalById,
   getPortalDocuments,
   getPortalMembers,
   getPortals,
+  restorePortal,
+  softDeletePortal,
+  unarchivePortal,
 } from "@/lib/portal";
 import {
   getDistinctNotepadTags,
@@ -54,6 +62,10 @@ import { purgeExpiredPortalItemTombstones } from "./wall-upload";
 import { getLibraryItems } from "@/lib/content-library";
 import { getPortalActivitySummary } from "@/lib/tracking";
 import { computePurgeDate } from "@/lib/jobs/portal-purge";
+import {
+  VIEW_SOURCE_TYPE,
+  viewStateFromRows,
+} from "@/lib/portal-items/itinerary-views";
 import { PhotoPathSchema } from "@/lib/itinerary-photos-shared";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -90,7 +102,7 @@ export function parseStrict<T>(schema: z.ZodType<T>, body: unknown): T {
       (i) => i.code === "unrecognized_keys"
     );
     if (unknown) {
-      // A phone PATCH carrying keepUntil/slug/isPromo is a bug or an
+      // A phone PATCH carrying slug/isPromo/isActive is a bug or an
       // attack — reject loudly (400) instead of ignoring the field.
       throw new MobileApiError(400, "unknown_field", GENERIC);
     }
@@ -135,6 +147,8 @@ export interface MobilePortalDetail extends MobilePortalSummary {
   itemCount: number;
   /** Effective purge date (keepUntil ?? return + 90d), yyyy-mm-dd. */
   purgeDate: string | null;
+  /** The keep-until override itself (yyyy-mm-dd) or null = default. */
+  keepUntil: string | null;
 }
 
 function purgeDateFor(row: PortalRow): string | null {
@@ -170,6 +184,11 @@ function summaryPayload(
 
 export async function listPortalsForMobile(): Promise<{
   portals: MobilePortalSummary[];
+  /** Archived (isActive=false, not deleted) — shown in their own
+   * labelled section on the phone hub, with Restore. */
+  archived: MobilePortalSummary[];
+  /** Soft-deleted — restorable from the phone, like the desktop. */
+  deleted: MobilePortalSummary[];
 }> {
   const rows = await getPortals(); // active, not deleted, newest first
   const sorted = [...rows].sort((a, b) => {
@@ -194,7 +213,32 @@ export async function listPortalsForMobile(): Promise<{
       })
     );
   }
-  return { portals: portalsOut };
+  const summarize = async (list: PortalRow[]) => {
+    const out: MobilePortalSummary[] = [];
+    for (const row of list) {
+      const [members, notes, activity] = await Promise.all([
+        getPortalMembers(row.id),
+        getNotepadEntries(row.id),
+        getPortalActivitySummary(row.id),
+      ]);
+      out.push(
+        summaryPayload(row, {
+          memberCount: members.length,
+          noteCount: notes.length,
+          lastActivityAt: activity.lastActivityAt,
+        })
+      );
+    }
+    return out;
+  };
+  const allLive = await getPortals({ includeArchived: true });
+  const archivedRows = allLive.filter((r) => r.isActive === false);
+  const deletedRows = await getDeletedPortals();
+  return {
+    portals: portalsOut,
+    archived: await summarize(archivedRows),
+    deleted: await summarize(deletedRows),
+  };
 }
 
 export async function getPortalForMobile(id: number): Promise<MobilePortalDetail> {
@@ -222,6 +266,7 @@ export async function getPortalForMobile(id: number): Promise<MobilePortalDetail
     documentCount: docs.length,
     itemCount: items.length,
     purgeDate: purgeDateFor(row),
+    keepUntil: row.keepUntil ?? null,
   };
 }
 
@@ -269,6 +314,9 @@ export const patchPortalSchema = z
     heroSubtitle: z.string().trim().max(300).nullable().optional(),
     heroImage: PhotoPathSchema,
     heroPreset: z.enum(HERO_PRESETS).optional(),
+    // Keep-until override (parity fix slice C): null clears back to
+    // the default (return date + 90 days).
+    keepUntil: dateString.nullable().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -299,7 +347,7 @@ export function assertPortalWritable(row: PortalRow): void {
     throw new MobileApiError(
       409,
       "portal_archived",
-      "This portal is archived. Restore it on the computer first."
+      "This portal is archived. Restore it first."
     );
   }
 }
@@ -392,8 +440,8 @@ export function patchPortalComposite(
     );
   }
 
-  // Dirty fields only: undefined = keep, null = clear. Slug and
-  // keepUntil are not in the schema and can never be written here.
+  // Dirty fields only: undefined = keep, null = clear. Slug can
+  // never be written here.
   const patch: Partial<PortalRow> = {};
   if (input.name !== undefined) patch.name = input.name;
   if (input.departureDate !== undefined) patch.departureDate = input.departureDate;
@@ -408,6 +456,7 @@ export function patchPortalComposite(
   }
   if (input.heroImage !== undefined) patch.heroImage = input.heroImage;
   if (input.heroPreset !== undefined) patch.heroPreset = input.heroPreset;
+  if (input.keepUntil !== undefined) patch.keepUntil = input.keepUntil;
 
   if (Object.keys(patch).length > 0) {
     tx.update(portals).set(patch).where(eq(portals.id, id)).run();
@@ -427,9 +476,61 @@ export function patchPortalComposite(
         heroSubtitle: updated.heroSubtitle,
         heroPreset: updated.heroPreset ?? "brand",
         purgeDate: purgeDateFor(updated),
+        keepUntil: updated.keepUntil ?? null,
       },
     },
   };
+}
+
+// ---------------------------------------------------------------------
+// Archive / restore / delete (parity fix slice C)
+// ---------------------------------------------------------------------
+
+/**
+ * Portal lifecycle from the phone, mirroring the desktop exactly:
+ * archive = isActive=false (clients see the paused state; sessions
+ * are kept so the existing cookie works again after a restore),
+ * delete = soft-delete (restorable), restore = back to active.
+ * These wrap the async lib functions, so routes use
+ * withIdempotencyAsync like the member composites.
+ */
+export async function archivePortalComposite(
+  portalId: number
+): Promise<{ status: number; payload: unknown }> {
+  const portal = await getPortalById(portalId);
+  if (!portal || portal.deletedAt) {
+    throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
+  }
+  if (portal.isActive !== false) {
+    await archivePortal(portalId);
+  }
+  return { status: 200, payload: { archived: true, portalId } };
+}
+
+export async function restorePortalComposite(
+  portalId: number
+): Promise<{ status: number; payload: unknown }> {
+  const portal = await getPortalById(portalId);
+  if (!portal) {
+    throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
+  }
+  if (portal.deletedAt) {
+    await restorePortal(portalId);
+  } else if (portal.isActive === false) {
+    await unarchivePortal(portalId);
+  }
+  return { status: 200, payload: { restored: true, portalId } };
+}
+
+export async function deletePortalComposite(
+  portalId: number
+): Promise<{ status: number; payload: unknown }> {
+  const portal = await getPortalById(portalId);
+  if (!portal || portal.deletedAt) {
+    throw new MobileApiError(404, "portal_not_found", "That trip portal is gone.");
+  }
+  await softDeletePortal(portalId);
+  return { status: 200, payload: { deleted: true, portalId } };
 }
 
 // ---------------------------------------------------------------------
@@ -714,9 +815,20 @@ export interface MobileLibraryPick {
   attached: boolean;
 }
 
+export interface MobileItineraryViews {
+  itineraryId: number;
+  title: string;
+  /** At a Glance sidebar on/off (attached + visible). */
+  glance: boolean;
+  /** Day by Day banner on/off (attached + visible). */
+  today: boolean;
+}
+
 export async function listItemsForMobile(portalId: number): Promise<{
   items: MobileWallItem[];
   library: MobileLibraryPick[];
+  /** Toggle state per itinerary attached to this portal. */
+  itineraryViews: MobileItineraryViews[];
 }> {
   const portal = await getPortalById(portalId);
   if (!portal || portal.deletedAt) {
@@ -734,7 +846,21 @@ export async function listItemsForMobile(portalId: number): Promise<{
       .filter((i) => i.sourceType === "library" && i.contentLibraryId)
       .map((i) => i.contentLibraryId as number)
   );
+  // Toggle state for each itinerary with a full card on this wall.
+  const itineraryViews: MobileItineraryViews[] = [];
+  for (const full of withContent) {
+    if (full.sourceType !== "itinerary" || full.itineraryId == null) continue;
+    const rows = withContent.filter((i) => i.itineraryId === full.itineraryId);
+    const state = viewStateFromRows(rows as PortalItemRow[]);
+    itineraryViews.push({
+      itineraryId: full.itineraryId,
+      title: full.resolvedTitle,
+      glance: state.glance,
+      today: state.today,
+    });
+  }
   return {
+    itineraryViews,
     items: withContent.map((i) => ({
       id: i.id,
       sourceType: i.sourceType,
@@ -1027,4 +1153,100 @@ export function reorderItemsComposite(
       .run();
   }
   return { status: 200, payload: { itemIds: submitted } };
+}
+
+// ---------------------------------------------------------------------
+// Itinerary views (At a Glance / Day by Day toggles, slice C)
+// ---------------------------------------------------------------------
+
+export const itineraryViewSchema = z
+  .object({
+    itineraryId: z.number().int().positive(),
+    viewType: z.enum(["glance", "today"]),
+    on: z.boolean(),
+  })
+  .strict();
+export type ItineraryViewInput = z.infer<typeof itineraryViewSchema>;
+
+export function parseItineraryView(body: unknown): ItineraryViewInput {
+  return parseStrict(itineraryViewSchema, body);
+}
+
+/**
+ * Flip one derived itinerary view on/off inside the idempotency
+ * transaction. On = attach-or-unhide; off = hide (row kept, like the
+ * wall's own hide). The itinerary must belong to this portal.
+ */
+export function setItineraryViewComposite(
+  tx: Tx,
+  portalId: number,
+  input: ItineraryViewInput
+): { status: number; payload: unknown } {
+  const portal = loadPortalTx(tx, portalId);
+  assertPortalWritable(portal);
+  const itin = tx
+    .select()
+    .from(itineraries)
+    .where(eq(itineraries.id, input.itineraryId))
+    .get();
+  if (!itin || itin.portalId !== portalId || itin.deletedAt) {
+    throw new MobileApiError(404, "itinerary_not_found", "That itinerary is gone.");
+  }
+  const sourceType = VIEW_SOURCE_TYPE[input.viewType];
+  const existing = tx
+    .select()
+    .from(portalItems)
+    .where(
+      and(
+        eq(portalItems.portalId, portalId),
+        eq(portalItems.itineraryId, input.itineraryId),
+        eq(portalItems.sourceType, sourceType)
+      )
+    )
+    .limit(1)
+    .get();
+  let itemId: number | null = existing?.id ?? null;
+  if (input.on) {
+    if (existing) {
+      if (existing.isVisible === false) {
+        tx.update(portalItems)
+          .set({ isVisible: true })
+          .where(eq(portalItems.id, existing.id))
+          .run();
+      }
+    } else {
+      const all = tx
+        .select()
+        .from(portalItems)
+        .where(eq(portalItems.portalId, portalId))
+        .all();
+      const nextPosition =
+        all.length > 0 ? Math.max(...all.map((i) => i.position ?? 0)) + 1 : 0;
+      const row = tx
+        .insert(portalItems)
+        .values({
+          portalId,
+          sourceType,
+          itineraryId: input.itineraryId,
+          position: nextPosition,
+        })
+        .returning()
+        .get();
+      itemId = row.id;
+    }
+  } else if (existing && existing.isVisible !== false) {
+    tx.update(portalItems)
+      .set({ isVisible: false })
+      .where(eq(portalItems.id, existing.id))
+      .run();
+  }
+  return {
+    status: 200,
+    payload: {
+      itineraryId: input.itineraryId,
+      viewType: input.viewType,
+      on: input.on,
+      itemId,
+    },
+  };
 }
