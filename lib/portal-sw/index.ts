@@ -37,10 +37,19 @@ export interface PortalPrecacheJson {
 
 export type PortalStateAction = "update" | "keep-ribbon" | "purge" | "passthrough";
 
-/** Cache key for a URL: origin + pathname, query and hash stripped. */
+/**
+ * Cache key for a URL: origin + pathname, query and hash stripped.
+ * Relative URLs resolve against the current origin (the worker's own
+ * origin in the SW copy below) so precached pages land under the real
+ * origin keys offline navigations look up. The placeholder base only
+ * applies where no location exists (bare Node).
+ */
 export function stripQueryKey(url: string): string {
   try {
-    const parsed = new URL(url, "https://mct.invalid");
+    const parsed = new URL(
+      url,
+      (globalThis as any).location?.origin ?? "https://mct.invalid"
+    );
     return parsed.origin + parsed.pathname;
   } catch {
     return url.split("?")[0].split("#")[0];
@@ -177,7 +186,7 @@ export const PORTAL_SW_SOURCE: string = `// MyCalTravels portal offline service 
 
 function stripQueryKey(url) {
   try {
-    const parsed = new URL(url, "https://mct.invalid");
+    const parsed = new URL(url, self.location.origin);
     return parsed.origin + parsed.pathname;
   } catch {
     return url.split("?")[0].split("#")[0];
@@ -367,13 +376,27 @@ function main() {
   /** Fetch + store any missing snapshot assets, then the HTML last. */
   async function snapshotPage(cache, url, html) {
     const assets = extractAssetUrls(html);
+    const precache = extractPrecacheJson(html);
+    const perFileCap = precache?.caps?.perFile ?? 5242880;
+    const docKeys = new Set((precache?.documents || []).map((d) => stripQueryKey(d.url)));
     for (const asset of assets) {
       try {
         if (await cache.match(asset)) continue;
         const shared = await caches.open(SHARED_CACHE);
         if (await shared.match(asset)) continue;
+        const isUpload = asset.indexOf("/api/uploads/") === 0;
+        // Documents belong to the capped precache loop, never here:
+        // caching one here would bypass the per-file/per-portal caps.
+        if (isUpload && docKeys.has(stripQueryKey(asset))) continue;
         const res = await fetch(asset, { credentials: "same-origin" });
-        if (res.status === 200) await cache.put(asset, res);
+        if (res.status !== 200) continue;
+        if (isUpload) {
+          const len = res.headers.get("content-length");
+          let size = len ? Number(len) : NaN;
+          if (Number.isNaN(size)) size = (await res.clone().blob()).size;
+          if (size > perFileCap) continue;
+        }
+        await cache.put(asset, res);
       } catch {
         // Best-effort: one bad asset never blocks the page snapshot.
       }
@@ -483,15 +506,18 @@ function main() {
       }
     }
 
-    // Verify the essentials landed before claiming readiness.
-    const wallHit = await cache.match("/portal/" + slug);
+    // Verify the essentials landed before claiming readiness. Match by
+    // the same stripped keys snapshotPage put under, or relative URLs
+    // resolve differently and ready is never set.
+    const wallHit = await cache.match(stripQueryKey("/portal/" + slug));
     let itinerariesOk = true;
     for (const itin of precache.itineraries || []) {
-      if (!(await cache.match(itin.url))) itinerariesOk = false;
+      if (!(await cache.match(stripQueryKey(itin.url)))) itinerariesOk = false;
     }
+    const existing = await getRegistry(slug);
+    const pages = pageUrls.map((u) => stripQueryKey(u));
     if (wallHit && itinerariesOk) {
       const updatedAt = new Date().toISOString();
-      const existing = await getRegistry(slug);
       await setRegistry(slug, {
         portalId,
         purgeAfter: precache.purgeAfter ?? existing?.purgeAfter ?? null,
@@ -499,8 +525,13 @@ function main() {
         updatedAt,
         revision: existing?.revision ?? null,
         ready: true,
+        pages,
       });
       await notifyClients({ type: "mct-cache-ready", slug, updatedAt });
+    } else if (existing) {
+      // Keep the page list fresh so mct-status can tell "not ready yet"
+      // instead of falling back to a wall-only check.
+      await setRegistry(slug, { ...existing, pages });
     }
   }
 
@@ -534,6 +565,7 @@ function main() {
             updatedAt,
             revision: revision ?? existing?.revision ?? null,
             ready: existing?.ready,
+            pages: existing?.pages,
           });
           if (
             revision != null &&
@@ -563,6 +595,7 @@ function main() {
             updatedAt: existing?.updatedAt ?? null,
             revision: existing?.revision ?? null,
             ready: existing?.ready,
+            pages: existing?.pages,
           });
         }
         if (portalId != null && !Number.isNaN(portalId)) {
@@ -773,13 +806,33 @@ function main() {
           let ready = false;
           if (registry?.portalId != null) {
             const cache = await caches.open(contentCacheName(registry.portalId));
-            ready = !!(await cache.match("/portal/" + slug));
+            ready = !!(await cache.match(stripQueryKey("/portal/" + slug)));
+            // Ready means every precached page is present, not just the
+            // wall. Entries written before pages were stored fall back
+            // to the wall-only check.
+            if (ready && Array.isArray(registry.pages)) {
+              for (const pageKey of registry.pages) {
+                if (!(await cache.match(pageKey))) {
+                  ready = false;
+                  break;
+                }
+              }
+            }
+          }
+          let updatedAt = registry?.updatedAt ?? null;
+          if (ready && registry && !registry.ready) {
+            // Beacon recovery: the cache is complete but the ready flag
+            // (and its mct-cache-ready post) never landed. Set both now
+            // so the page fires the offline-ready beacon.
+            updatedAt = new Date().toISOString();
+            await setRegistry(slug, { ...registry, ready: true, updatedAt });
+            event.source?.postMessage({ type: "mct-cache-ready", slug, updatedAt });
           }
           event.source?.postMessage({
             type: "mct-status-reply",
             slug,
             ready,
-            updatedAt: registry?.updatedAt ?? null,
+            updatedAt,
             revision: registry?.revision ?? null,
             state: registry?.state ?? null,
           });

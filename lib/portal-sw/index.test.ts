@@ -36,6 +36,16 @@ describe("stripQueryKey", () => {
       "https://example.com/portal/trip/itinerary/7"
     );
   });
+
+  it("resolves relative URLs against the current origin", () => {
+    // jsdom's location is non-configurable, so assert against its own
+    // origin rather than a stub. The point: never the mct.invalid
+    // placeholder, which precached pages under unreachable keys.
+    const key = stripQueryKey("/portal/trip/itinerary/7?source=pwa#day-2");
+    expect(key).toBe(window.location.origin + "/portal/trip/itinerary/7");
+    expect(key).not.toContain("mct.invalid");
+    expect(stripQueryKey("/portal/trip")).toBe(window.location.origin + "/portal/trip");
+  });
 });
 
 describe("parsePortalSlug", () => {
@@ -238,6 +248,16 @@ describe("SW sources", () => {
     expect(PORTAL_SW_KILLSWITCH_SOURCE).toContain("unregister");
     expect(PORTAL_SW_KILLSWITCH_SOURCE).toContain("mct-portal-");
   });
+
+  it("worker resolves relative URLs against its own origin, never mct.invalid", () => {
+    expect(PORTAL_SW_SOURCE).toContain("self.location.origin");
+    expect(PORTAL_SW_SOURCE).not.toContain("mct.invalid");
+  });
+
+  it("precache verify matches pages by stripped key", () => {
+    expect(PORTAL_SW_SOURCE).toContain("cache.match(stripQueryKey(itin.url))");
+    expect(PORTAL_SW_SOURCE).toContain('cache.match(stripQueryKey("/portal/" + slug))');
+  });
 });
 
 describe("SW sources (shipped string)", () => {
@@ -261,6 +281,7 @@ describe("SW sources (shipped string)", () => {
       addEventListener: () => {},
       skipWaiting: async () => {},
       clients: { claim: async () => {}, matchAll: async () => [] },
+      location: { origin: "https://example.test" },
     };
     const factory = new Function(
       "self",
@@ -280,6 +301,12 @@ describe("SW sources (shipped string)", () => {
     expect(fns.stripQueryKey("https://example.com/portal/trip/itinerary/7")).toBe(
       "https://example.com/portal/trip/itinerary/7"
     );
+    // Relative URLs resolve against the worker's own origin (the stub
+    // self.location.origin), matching the keys offline navigations use.
+    expect(fns.stripQueryKey("/portal/trip/itinerary/7?source=pwa#day-2")).toBe(
+      "https://example.test/portal/trip/itinerary/7"
+    );
+    expect(fns.stripQueryKey("/portal/trip")).toBe("https://example.test/portal/trip");
 
     expect(fns.stateAction("ok", "1")).toBe("update");
     expect(fns.stateAction("ok", "0")).toBe("passthrough");
