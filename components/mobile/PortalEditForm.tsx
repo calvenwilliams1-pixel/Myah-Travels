@@ -211,7 +211,7 @@ export default function PortalEditForm({ portal }: { portal: MobilePortalDetail 
           onChange={(path) => setHeroImage(path)}
           uploadUrl="/api/m/itinerary-photos"
           uploadHeaders={{ "Idempotency-Key": crypto.randomUUID() }}
-          uploadKind="segment:other"
+          uploadKind="cover"
           libraryUrl="/api/m/media"
           pickerVariant="mobile"
           label="Cover photo"

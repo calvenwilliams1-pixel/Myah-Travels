@@ -125,6 +125,7 @@ export function normalizePhotoCategory(
 export const PHOTO_KINDS = [
   "welcome",
   "stay",
+  "cover",
   "segment:flight",
   "segment:meal",
   "segment:activity",
@@ -141,6 +142,8 @@ export function isPhotoKind(value: unknown): value is PhotoKind {
 const KIND_CATEGORY: Record<PhotoKind, PhotoCategory> = {
   welcome: "homepage",
   stay: "stays",
+  // A portal cover IS destination imagery (media build P1, 2026-11-30).
+  cover: "destinations",
   "segment:meal": "food-drink",
   "segment:activity": "sights-activities",
   "segment:flight": "transport",

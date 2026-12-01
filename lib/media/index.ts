@@ -1,5 +1,19 @@
 import { db } from "@/lib/db";
-import { media, posts, guides, reviews, settings, certifications } from "@/drizzle/schema";
+import {
+  media,
+  posts,
+  guides,
+  reviews,
+  settings,
+  certifications,
+  itinerarySegments,
+  itineraryStays,
+  portals,
+  portalItems,
+  contentLibrary,
+  portalDocuments,
+  clientAttachments,
+} from "@/drizzle/schema";
 import { eq, isNull, like, desc, and, or, lt, sql, isNotNull, notInArray, inArray } from "drizzle-orm";
 import {
   PHOTO_CATEGORIES,
@@ -8,6 +22,7 @@ import {
   isPhotoCategory,
   normalizePhotoCategory,
   normalizePropertyName,
+  photoLargePath,
   photoThumbPath,
   photoVariantPath,
   type PhotoCategory,
@@ -58,7 +73,9 @@ export async function saveFile(
 
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    const detectedType = await fileTypeFromBuffer(buffer);
+    // new Uint8Array(...) matches processItineraryPhoto: file-type's
+    // instanceof check rejects cross-realm Buffers (vitest/jsdom).
+    const detectedType = await fileTypeFromBuffer(new Uint8Array(buffer));
 
     if (!detectedType) {
       return { success: false, error: "Unrecognized file format" };
@@ -96,7 +113,11 @@ export async function saveFile(
     const fileName = `${timestamp}-${baseName}`;
 
     if (detectedType.mime.startsWith("image/")) {
+      // .rotate() bakes EXIF orientation in (portrait phone photos
+      // would otherwise render sideways) and, with no
+      // withMetadata(), the re-encode strips EXIF/GPS entirely.
       const optimized = await sharp(buffer)
+        .rotate()
         .resize(1920, 1920, { fit: "inside", withoutEnlargement: true })
         .webp({ quality: 80 })
         .toBuffer();
@@ -210,59 +231,222 @@ export async function updateMediaRecord(
   return db.update(media).set(updateData).where(eq(media.id, id)).returning();
 }
 
-export async function isMediaInUse(mediaId: number): Promise<{ used: boolean; locations: string[] }> {
-  const mediaRecord = await getMediaById(mediaId);
-  if (!mediaRecord) return { used: false, locations: [] };
+export interface MediaReference {
+  kind:
+    | "post"
+    | "guide"
+    | "review"
+    | "setting"
+    | "certification"
+    | "segment"
+    | "stay"
+    | "portal-cover"
+    | "portal-item"
+    | "library-item"
+    | "portal-document"
+    | "client-attachment";
+  id: number | null;
+  label: string;
+}
 
-  const locations: string[] = [];
-  const filePath = mediaRecord.filePath;
+/**
+ * Normalize any stored form of an uploads path to the relative
+ * base path: strips a leading `/api/uploads/` (or `/`) and any
+ * derived-variant suffix (`-2400`/`-1600`/`-1100`/`-320`).
+ */
+export function normalizeMediaPath(input: string): string {
+  let p = input.trim();
+  p = p.replace(/^\/api\/uploads\//, "");
+  p = p.replace(/^\//, "");
+  p = p.replace(/-(2400|1600|1100|320)(\.webp)$/, "$2");
+  return p;
+}
+
+/**
+ * Full reference graph for an uploads path (media build P1,
+ * 2026-11-30). Everything references media by path string, in
+ * several forms: relative base path, `/api/uploads/<path>`, and
+ * derived variants (`-1100` etc. — PHOTO_PATH_RE allows storing
+ * the -1100 form). Exact-match columns are checked against all
+ * forms; JSON/text columns (post content, settings values) get a
+ * substring match on the extension-less stem so any variant form
+ * matches. Soft-deleted posts/guides/reviews/certs/portals don't
+ * count (same rule isMediaInUse always had); restorable rows
+ * (library items, documents, attachments) count regardless of
+ * deletedAt — a hidden-but-restorable reference is still live.
+ */
+export async function findMediaReferences(filePath: string): Promise<MediaReference[]> {
+  const base = normalizeMediaPath(filePath);
+  const forms = [base, `/api/uploads/${base}`];
+  const variantForms = [
+    base,
+    photoVariantPath(base),
+    photoThumbPath(base),
+    photoLargePath(base),
+  ];
+  const stem = base.replace(/\.[^.]+$/, "");
+  const stemPattern = `%${escapeLikePattern(stem)}%`;
+
+  const refs: MediaReference[] = [];
 
   const postsWithMedia = await db
-    .select({ title: posts.title, featuredImage: posts.featuredImage })
+    .select({ id: posts.id, title: posts.title, featuredImage: posts.featuredImage })
     .from(posts)
-    .where(and(isNull(posts.deletedAt), or(like(posts.content, `%${filePath}%`), eq(posts.featuredImage, filePath))));
-  
+    .where(
+      and(
+        isNull(posts.deletedAt),
+        or(like(posts.content, stemPattern), inArray(posts.featuredImage, forms))
+      )
+    );
   for (const post of postsWithMedia) {
-    locations.push(post.featuredImage === filePath ? `Post (featured): ${post.title}` : `Post: ${post.title}`);
+    const featured =
+      post.featuredImage != null && normalizeMediaPath(post.featuredImage) === base;
+    refs.push({
+      kind: "post",
+      id: post.id,
+      label: featured ? `Post (featured): ${post.title}` : `Post: ${post.title}`,
+    });
   }
 
   const guidesWithMedia = await db
-    .select({ title: guides.title, headerImage: guides.headerImage })
+    .select({
+      id: guides.id,
+      title: guides.title,
+      headerImage: guides.headerImage,
+      featuredImage: guides.featuredImage,
+    })
     .from(guides)
-    .where(and(isNull(guides.deletedAt), or(like(guides.content, `%${filePath}%`), eq(guides.headerImage, filePath))));
-  
+    .where(
+      and(
+        isNull(guides.deletedAt),
+        or(
+          like(guides.content, stemPattern),
+          inArray(guides.headerImage, forms),
+          inArray(guides.featuredImage, forms)
+        )
+      )
+    );
   for (const guide of guidesWithMedia) {
-    locations.push(guide.headerImage === filePath ? `Guide (image): ${guide.title}` : `Guide: ${guide.title}`);
+    const isImage =
+      (guide.headerImage != null && normalizeMediaPath(guide.headerImage) === base) ||
+      (guide.featuredImage != null && normalizeMediaPath(guide.featuredImage) === base);
+    refs.push({
+      kind: "guide",
+      id: guide.id,
+      label: isImage ? `Guide (image): ${guide.title}` : `Guide: ${guide.title}`,
+    });
   }
 
   const reviewsWithMedia = await db
-    .select({ title: reviews.title, featuredImage: reviews.featuredImage })
+    .select({ id: reviews.id, title: reviews.title, featuredImage: reviews.featuredImage })
     .from(reviews)
-    .where(and(isNull(reviews.deletedAt), or(like(reviews.content, `%${filePath}%`), eq(reviews.featuredImage, filePath))));
-  
+    .where(
+      and(
+        isNull(reviews.deletedAt),
+        or(like(reviews.content, stemPattern), inArray(reviews.featuredImage, forms))
+      )
+    );
   for (const review of reviewsWithMedia) {
-    locations.push(review.featuredImage === filePath ? `Review (featured): ${review.title}` : `Review: ${review.title}`);
+    const featured =
+      review.featuredImage != null && normalizeMediaPath(review.featuredImage) === base;
+    refs.push({
+      kind: "review",
+      id: review.id,
+      label: featured ? `Review (featured): ${review.title}` : `Review: ${review.title}`,
+    });
   }
 
   const settingsWithMedia = await db
     .select()
     .from(settings)
-    .where(like(settings.value, `%${filePath}%`));
-  
+    .where(like(settings.value, stemPattern));
   for (const setting of settingsWithMedia) {
-    locations.push(`Setting: ${setting.key}`);
+    refs.push({ kind: "setting", id: null, label: `Setting: ${setting.key}` });
   }
 
   const certsWithMedia = await db
     .select()
     .from(certifications)
-    .where(and(isNull(certifications.deletedAt), eq(certifications.imagePath, filePath)));
-  
+    .where(
+      and(isNull(certifications.deletedAt), inArray(certifications.imagePath, forms))
+    );
   for (const cert of certsWithMedia) {
-    locations.push(`Certification: ${cert.title}`);
+    refs.push({ kind: "certification", id: cert.id, label: `Certification: ${cert.title}` });
   }
 
-  return { used: locations.length > 0, locations };
+  const segmentsWithMedia = await db
+    .select({ id: itinerarySegments.id, title: itinerarySegments.title })
+    .from(itinerarySegments)
+    .where(inArray(itinerarySegments.imagePath, variantForms));
+  for (const segment of segmentsWithMedia) {
+    refs.push({ kind: "segment", id: segment.id, label: `Trip segment: ${segment.title}` });
+  }
+
+  const staysWithMedia = await db
+    .select({ id: itineraryStays.id, hotelName: itineraryStays.hotelName })
+    .from(itineraryStays)
+    .where(inArray(itineraryStays.imagePath, variantForms));
+  for (const stay of staysWithMedia) {
+    refs.push({ kind: "stay", id: stay.id, label: `Stay: ${stay.hotelName}` });
+  }
+
+  const portalsWithMedia = await db
+    .select({ id: portals.id, name: portals.name })
+    .from(portals)
+    .where(and(isNull(portals.deletedAt), inArray(portals.heroImage, [...forms, ...variantForms])));
+  for (const portal of portalsWithMedia) {
+    refs.push({ kind: "portal-cover", id: portal.id, label: `Portal cover: ${portal.name}` });
+  }
+
+  const itemsWithMedia = await db
+    .select({ id: portalItems.id, title: portalItems.title })
+    .from(portalItems)
+    .where(inArray(portalItems.filePath, forms));
+  for (const item of itemsWithMedia) {
+    refs.push({
+      kind: "portal-item",
+      id: item.id,
+      label: `Portal wall item: ${item.title ?? `#${item.id}`}`,
+    });
+  }
+
+  const libraryWithMedia = await db
+    .select({ id: contentLibrary.id, title: contentLibrary.title })
+    .from(contentLibrary)
+    .where(inArray(contentLibrary.filePath, forms));
+  for (const item of libraryWithMedia) {
+    refs.push({ kind: "library-item", id: item.id, label: `Saved item: ${item.title}` });
+  }
+
+  const docsWithMedia = await db
+    .select({ id: portalDocuments.id, title: portalDocuments.title })
+    .from(portalDocuments)
+    .where(inArray(portalDocuments.filePath, forms));
+  for (const doc of docsWithMedia) {
+    refs.push({ kind: "portal-document", id: doc.id, label: `Portal document: ${doc.title}` });
+  }
+
+  const attachmentsWithMedia = await db
+    .select({ id: clientAttachments.id })
+    .from(clientAttachments)
+    .where(inArray(clientAttachments.filePath, forms));
+  for (const attachment of attachmentsWithMedia) {
+    refs.push({
+      kind: "client-attachment",
+      id: attachment.id,
+      label: `Client attachment #${attachment.id}`,
+    });
+  }
+
+  return refs;
+}
+
+export async function isMediaInUse(mediaId: number): Promise<{ used: boolean; locations: string[] }> {
+  const mediaRecord = await getMediaById(mediaId);
+  if (!mediaRecord) return { used: false, locations: [] };
+
+  const refs = await findMediaReferences(mediaRecord.filePath);
+  return { used: refs.length > 0, locations: refs.map((r) => r.label) };
 }
 
 export async function softDeleteMedia(id: number): Promise<{ success: boolean; error?: string }> {
@@ -285,6 +469,16 @@ export async function softDeleteMedia(id: number): Promise<{ success: boolean; e
 export async function hardDeleteMedia(id: number) {
   const mediaRecord = await getMediaById(id);
   if (!mediaRecord) return;
+
+  // INVARIANT (media build P1, 2026-11-30): hidden ≠ deletable
+  // file. Itinerary photos are referenced by live trips by path
+  // string and keep rendering after a hide — unlinking one would
+  // silently break client portals. Refuse outright.
+  if (mediaRecord.folder === PHOTO_FOLDER) {
+    throw new Error(
+      "Refusing to hard-delete an itinerary photo: hidden photos keep serving live trips."
+    );
+  }
 
   const fullPath = path.join(UPLOADS_DIR, mediaRecord.filePath);
   if (fs.existsSync(fullPath)) {
@@ -380,6 +574,7 @@ function escapeLikePattern(q: string): string {
 function toLibraryItem(row: {
   id: number;
   filePath: string;
+  fileName: string | null;
   altText: string | null;
   caption: string | null;
   category: string | null;
@@ -392,7 +587,11 @@ function toLibraryItem(row: {
     // Fall back to the 1100px variant when a 320 thumb is missing
     // (pre-0041 uploads before the backfill script runs).
     thumbPath: fs.existsSync(thumbAbs) ? thumbRel : photoVariantPath(row.filePath),
-    alt: row.altText,
+    // Alt derivation (media build Slice 0): the picker's alt flows
+    // into segment/stay imageAlt and reaches client views, so fill
+    // it from the label, then the original file name, when no
+    // explicit alt was ever set. Invisible when alt is already set.
+    alt: row.altText || row.caption || row.fileName || null,
     category: normalizePhotoCategory(row.category),
     label: row.caption,
   };
@@ -476,6 +675,7 @@ export async function listItineraryPhotos(opts: {
     .select({
       id: media.id,
       filePath: media.filePath,
+      fileName: media.fileName,
       altText: media.altText,
       caption: media.caption,
       category: media.category,
@@ -500,6 +700,7 @@ export async function listItineraryPhotos(opts: {
       .select({
         id: media.id,
         filePath: media.filePath,
+        fileName: media.fileName,
         altText: media.altText,
         caption: media.caption,
         category: media.category,
