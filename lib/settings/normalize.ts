@@ -194,9 +194,19 @@ export function normalizeSocialUrl(
     return { ok: false, error: label };
   }
 
-  // Handle form: "@name" or a bare "name" (no slash, no dot).
-  const handle = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
-  if (!trimmed.includes("/") && !handle.includes(".")) {
+  // Handle form: "@name" or a bare "name". A value is only
+  // treated as a URL when it carries a path or starts with a
+  // platform host — Instagram handles may contain dots, so a
+  // dotted handle must not be mistaken for a host.
+  const lower = trimmed.toLowerCase();
+  const looksLikeUrl =
+    trimmed.includes("/") ||
+    PLATFORM_HOSTS[platform].some(
+      (host) => lower === host || lower.startsWith(`${host}.`)
+    ) ||
+    lower.startsWith("youtu.be");
+  if (!looksLikeUrl) {
+    const handle = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
     if (!HANDLE_PATTERNS[platform].test(handle)) return { ok: false, error: label };
     const path = platform === "instagram" ? `/${handle}` : `/@${handle}`;
     return { ok: true, value: canonicalFor(platform, path) };

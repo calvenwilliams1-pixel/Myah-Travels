@@ -117,6 +117,17 @@ describe("normalizeSocialUrl — instagram", () => {
     }
   });
 
+  it("expands dotted handles (dots are legal in Instagram names)", () => {
+    expect(normalizeSocialUrl("instagram", "@smoke.test.handle")).toEqual({
+      ok: true,
+      value: "https://www.instagram.com/smoke.test.handle",
+    });
+    expect(normalizeSocialUrl("instagram", "smoke.test.handle")).toEqual({
+      ok: true,
+      value: "https://www.instagram.com/smoke.test.handle",
+    });
+  });
+
   it("clears on blank", () => {
     expect(normalizeSocialUrl("instagram", "")).toEqual({ ok: true, value: "" });
     expect(normalizeSocialUrl("instagram", "  ")).toEqual({ ok: true, value: "" });
