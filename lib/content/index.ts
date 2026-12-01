@@ -13,7 +13,7 @@ import {
   revisions,
   redirects,
 } from "@/drizzle/schema";
-import { eq, and, desc, isNull, isNotNull, sql } from "drizzle-orm";
+import { eq, and, desc, isNull, isNotNull, like, sql } from "drizzle-orm";
 
 // ============================================
 // SLUG GENERATION
@@ -319,10 +319,15 @@ export async function updatePostTags(postId: number, tagNames: string[]) {
 // POSTS
 // ============================================
 
+function escapeLike(q: string): string {
+  return q.replace(/[%_\\]/g, (c) => `\\${c}`);
+}
+
 export async function getPosts(options?: {
   status?: string;
   limit?: number;
   includeDeleted?: boolean;
+  q?: string;
 }) {
   const conditions = [];
   
@@ -332,6 +337,11 @@ export async function getPosts(options?: {
   
   if (options?.status) {
     conditions.push(eq(posts.status, options.status));
+  }
+
+  const q = options?.q?.trim();
+  if (q) {
+    conditions.push(like(posts.title, `%${escapeLike(q)}%`));
   }
   
   let query: any = db.select().from(posts);

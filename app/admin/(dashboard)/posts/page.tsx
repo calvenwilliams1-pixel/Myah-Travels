@@ -9,9 +9,10 @@ import { deletePostAction, restorePostAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function PostsPage({ searchParams }: { searchParams: { filter?: string } }) {
+export default async function PostsPage({ searchParams }: { searchParams: { filter?: string; q?: string } }) {
   const filter = searchParams.filter || "active";
-  const posts = await getPosts({ includeDeleted: filter === "deleted" || filter === "all" });
+  const q = (searchParams.q || "").trim();
+  const posts = await getPosts({ includeDeleted: filter === "deleted" || filter === "all", q });
 
   return (
     <div className="space-y-6">
@@ -19,9 +20,20 @@ export default async function PostsPage({ searchParams }: { searchParams: { filt
         <h2 className="text-2xl font-semibold">Blog Posts</h2>
         <div className="flex gap-3 items-center">
           <div className="flex gap-1">
-            <Link href="/admin/posts?filter=active" className={`px-3 py-1 rounded text-xs ${filter === "active" ? "bg-primary text-white" : "bg-gray-100"}`}>Active</Link>
-            <Link href="/admin/posts?filter=deleted" className={`px-3 py-1 rounded text-xs ${filter === "deleted" ? "bg-red-600 text-white" : "bg-gray-100"}`}>Deleted</Link>
+            <Link href={`/admin/posts?filter=active${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={`px-3 py-1 rounded text-xs ${filter === "active" ? "bg-primary text-white" : "bg-gray-100"}`}>Active</Link>
+            <Link href={`/admin/posts?filter=deleted${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={`px-3 py-1 rounded text-xs ${filter === "deleted" ? "bg-red-600 text-white" : "bg-gray-100"}`}>Deleted</Link>
           </div>
+          <form className="flex gap-2">
+            <input type="hidden" name="filter" value={filter} />
+            <input
+              type="text"
+              name="q"
+              defaultValue={q}
+              placeholder="Search by title..."
+              className="px-3 py-1.5 border border-gray-300 rounded text-sm"
+            />
+            <Button type="submit" variant="secondary" size="sm">Search</Button>
+          </form>
           <Link href="/admin/posts/new">
             <Button>+ New Post</Button>
           </Link>
@@ -85,7 +97,7 @@ export default async function PostsPage({ searchParams }: { searchParams: { filt
           ]}
           data={posts}
           keyExtractor={(post) => post.id}
-          emptyMessage="No posts yet. Create your first post!"
+          emptyMessage={q ? "No posts match that search." : "No posts yet. Create your first post!"}
         />
       </Card>
     </div>

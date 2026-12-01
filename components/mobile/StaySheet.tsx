@@ -24,6 +24,8 @@ export interface StayCardData {
   address: string | null;
   notes: string | null;
   mealPlan: string | null;
+  transfersIncluded: boolean | null;
+  transfersNote: string | null;
   cruiseLine: string | null;
   cabin: string | null;
   deck: string | null;
@@ -69,6 +71,8 @@ export default function StaySheet({
   const [checkIn, setCheckIn] = useState(stay?.checkInDate ?? defaultCheckIn);
   const [checkOut, setCheckOut] = useState(stay?.checkOutDate ?? "");
   const [mealPlan, setMealPlan] = useState(stay?.mealPlan ?? "");
+  const [transfers, setTransfers] = useState(stay?.transfersIncluded ?? false);
+  const [transfersNote, setTransfersNote] = useState(stay?.transfersNote ?? "");
   const [resortBrand, setResortBrand] = useState(stay?.resortBrand ?? "");
   const [cruiseLine, setCruiseLine] = useState(stay?.cruiseLine ?? "");
   const [cabin, setCabin] = useState(stay?.cabin ?? "");
@@ -162,6 +166,9 @@ export default function StaySheet({
         checkInDate: checkIn,
         checkOutDate: checkOut,
         mealPlan: mealPlan || null,
+        transfersIncluded: kind === "resort" ? transfers : null,
+        transfersNote:
+          kind === "resort" && transfers ? transfersNote.trim() || null : null,
         resortBrand: kind === "resort" ? resortBrand || null : null,
         cruiseLine: kind === "cruise" ? cruiseLine || null : null,
         cabin: kind === "cruise" ? cabin.trim() || null : null,
@@ -372,6 +379,34 @@ export default function StaySheet({
                 </button>
               ))}
             </div>
+            <label className={LABEL_CLASSES}>Transfers</label>
+            <div className="mb-3">
+              <button
+                type="button"
+                aria-pressed={transfers}
+                onClick={() => setTransfers((v) => !v)}
+                className={`rounded-full border px-4 min-h-11 inline-flex items-center font-sans text-ui-secondary transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  transfers
+                    ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                    : "border-ui-border-strong bg-canvas text-ui-text"
+                }`}
+              >
+                Airport transfers included
+              </button>
+            </div>
+            {transfers && (
+              <>
+                <label className={LABEL_CLASSES}>Transfer details</label>
+                <input
+                  type="text"
+                  value={transfersNote}
+                  onChange={(e) => setTransfersNote(e.target.value)}
+                  placeholder="Shared shuttle, meet at arrivals"
+                  className={`${INPUT_CLASSES} mb-3`}
+                  maxLength={200}
+                />
+              </>
+            )}
           </>
         )}
 

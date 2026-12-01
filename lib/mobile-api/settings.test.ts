@@ -87,6 +87,9 @@ describe("parseSettingsPatch", () => {
     expect(parseSettingsPatch("colours", { baseHash: "x", palette: "Coastal" })).toBeTruthy();
     expect(parseSettingsPatch("fonts", { baseHash: "x", pairing: "b" })).toBeTruthy();
     expect(parseSettingsPatch("links", { baseHash: "x", instagram: "@a" })).toBeTruthy();
+    expect(
+      parseSettingsPatch("links", { baseHash: "x", tiktok: "@a", facebook: "mycal.travels" })
+    ).toBeTruthy();
     expect(parseSettingsPatch("logo", { baseHash: "x", mediaId: null })).toBeTruthy();
     expect(
       parseSettingsPatch("portal", { baseHash: "x", portal_install_label: "Save my trip" })
@@ -103,7 +106,6 @@ describe("parseSettingsPatch", () => {
       ["colours", { baseHash: "x", primary_color: "#123456" }],
       ["colours", { baseHash: "x", palette: "Coastal", accent_color: "#123456" }],
       ["fonts", { baseHash: "x", font_family: "Inter" }],
-      ["links", { baseHash: "x", tiktok: "@a" }],
       ["logo", { baseHash: "x", logo_path: "/api/uploads/x.webp" }],
       ["logo", { baseHash: "x", mediaId: "3" }],
       ["logo", { baseHash: "x", mediaId: -1 }],
@@ -285,12 +287,27 @@ describe("links group", () => {
     expect(await rawOf("youtube_url")).toBe("https://youtube.com/@mycaltravels");
   });
 
-  it("clears a link on blank and never touches tiktok/facebook", async () => {
+  it("clears a link on blank and leaves unsent links alone", async () => {
     await setRaw({ tiktok_url: "https://www.tiktok.com/@mycal.travels", facebook_url: "" });
     const before = getSettingsGroupForMobile("links");
     patch("links", { baseHash: before.hash, instagram: "" });
     expect(await rawOf("instagram_url")).toBe("");
     expect(await rawOf("tiktok_url")).toBe("https://www.tiktok.com/@mycal.travels");
+  });
+
+  it("normalizes and stores tiktok + facebook like the desktop", async () => {
+    const before = getSettingsGroupForMobile("links");
+    const res = patch("links", {
+      baseHash: before.hash,
+      tiktok: "@mycal.travels",
+      facebook: "facebook.com/mycal.travels",
+    });
+    expect(res.status).toBe(200);
+    expect(await rawOf("tiktok_url")).toBe("https://www.tiktok.com/@mycal.travels");
+    expect(await rawOf("facebook_url")).toBe("https://www.facebook.com/mycal.travels");
+    const values = getSettingsGroupForMobile("links").values;
+    expect(values.tiktok).toBe("https://www.tiktok.com/@mycal.travels");
+    expect(values.facebook).toBe("https://www.facebook.com/mycal.travels");
   });
 
   it("400s on a javascript: link", async () => {

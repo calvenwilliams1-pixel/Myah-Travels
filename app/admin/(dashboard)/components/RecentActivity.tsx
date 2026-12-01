@@ -1,5 +1,6 @@
 import React from "react";
 import { getRecentActivity } from "@/lib/logging";
+import { formatActivityDetails } from "@/lib/logging/format";
 import { Card } from "@/components/ui/Card";
 
 export default async function RecentActivity() {
@@ -17,7 +18,7 @@ export default async function RecentActivity() {
               <span className="text-gray-500 flex-shrink-0">
                 {activity.createdAt ? new Date(activity.createdAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }) : "--"}
               </span>
-              <span className="truncate min-w-0">{activity.details || activity.actionType}</span>
+              <span className="truncate min-w-0">{formatActivityDetails(activity.details, activity.actionType, activity.entityType)}</span>
             </li>
           ))}
         </ul>

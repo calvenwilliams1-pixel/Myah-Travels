@@ -93,8 +93,8 @@ export default async function ItineraryLibraryPage({
         <div className="space-y-2">
           {rows.map((r) => (
             <Card key={r.id}>
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <div className="flex-1 min-w-0 basis-48">
                   <p className="font-medium">{r.title}</p>
                   <p className="text-sm text-gray-500">
                     {r.isArchived ? (
@@ -111,7 +111,7 @@ export default async function ItineraryLibraryPage({
                     )}
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Link
                     href={"/admin/itineraries/" + r.id + "/preview"}
                     target="_blank"

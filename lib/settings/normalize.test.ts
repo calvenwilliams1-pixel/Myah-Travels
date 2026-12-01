@@ -190,3 +190,76 @@ describe("normalizeSocialUrl — youtube", () => {
     }
   });
 });
+
+describe("normalizeSocialUrl — tiktok", () => {
+  it("keeps the prod value as a fixed point", () => {
+    expect(normalizeSocialUrl("tiktok", "https://www.tiktok.com/@mycal.travels")).toEqual({
+      ok: true,
+      value: "https://www.tiktok.com/@mycal.travels",
+    });
+  });
+
+  it("expands handles and bare hosts", () => {
+    for (const input of [
+      "@mycal.travels",
+      "mycal.travels",
+      "tiktok.com/@mycal.travels",
+      "www.tiktok.com/@mycal.travels/",
+      "https://www.tiktok.com/@mycal.travels?lang=en",
+    ]) {
+      expect(normalizeSocialUrl("tiktok", input)).toEqual({
+        ok: true,
+        value: "https://www.tiktok.com/@mycal.travels",
+      });
+    }
+  });
+
+  it("rejects video URLs, foreign hosts, and junk", () => {
+    for (const input of [
+      "https://www.tiktok.com/@mycal.travels/video/123456",
+      "https://www.tiktok.com/tag/travel",
+      "https://twitter.com/mycal.travels",
+      "javascript:alert(1)",
+      "not a link",
+      "@",
+      "@trailing.",
+    ]) {
+      expect(normalizeSocialUrl("tiktok", input).ok).toBe(false);
+    }
+  });
+});
+
+describe("normalizeSocialUrl — facebook", () => {
+  it("expands handles and bare hosts", () => {
+    for (const input of [
+      "mycal.travels",
+      "facebook.com/mycal.travels",
+      "www.facebook.com/mycal.travels/",
+      "https://www.facebook.com/mycal.travels?ref=share",
+      "https://fb.com/mycal.travels",
+    ]) {
+      expect(normalizeSocialUrl("facebook", input)).toEqual({
+        ok: true,
+        value: "https://www.facebook.com/mycal.travels",
+      });
+    }
+  });
+
+  it("clears on blank", () => {
+    expect(normalizeSocialUrl("facebook", "")).toEqual({ ok: true, value: "" });
+  });
+
+  it("rejects reserved paths, content URLs, and junk", () => {
+    for (const input of [
+      "https://www.facebook.com/profile.php?id=123",
+      "https://www.facebook.com/groups/123456",
+      "https://www.facebook.com/watch/?v=123",
+      "profile.php",
+      "https://twitter.com/mycal.travels",
+      "not a link",
+      "abc",
+    ]) {
+      expect(normalizeSocialUrl("facebook", input).ok).toBe(false);
+    }
+  });
+});

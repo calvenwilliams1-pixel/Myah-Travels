@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
 import { getDayById, createSegmentsBulk } from "@/lib/itineraries";
 import { BulkAddRequestSchema } from "@/lib/validation/itinerary";
-import { recordSegmentFields, recordLegFields } from "@/lib/suggestions/record";
+import { recordSegmentSave, recordLegFields } from "@/lib/suggestions/record";
 import { recordOperation, OPERATION_TYPES } from "@/lib/operations/record";
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
@@ -28,9 +28,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Fire-and-forget recording — never blocks the response
     for (let i = 0; i < parsed.data.segments.length; i++) {
       const s = parsed.data.segments[i];
-      void recordSegmentFields({
+      void recordSegmentSave(null, {
         title: s.title,
-        location: s.location,
+        location: s.location ?? null,
       });
       if (s.leg) {
         void recordLegFields({

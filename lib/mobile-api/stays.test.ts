@@ -81,6 +81,45 @@ describe("stays composites", () => {
     expect(stays[0].id).toBe(stay.id);
   });
 
+  it("stores resort transfers, toggles them off, and clears on kind switch", async () => {
+    const { itinerary } = await makeTrip();
+    const res = await createStayComposite(
+      itinerary.id,
+      parseStay({
+        kind: "resort",
+        hotelName: "Resort Test",
+        checkInDate: "2027-03-05",
+        checkOutDate: "2027-03-08",
+        mealPlan: "All-inclusive",
+        transfersIncluded: true,
+        transfersNote: "Shared shuttle",
+      })
+    );
+    expect(res.status).toBe(201);
+    const stay = (res.payload as { stay: { id: number; transfersIncluded: boolean | null; transfersNote: string | null } }).stay;
+    expect(stay.transfersIncluded).toBe(true);
+    expect(stay.transfersNote).toBe("Shared shuttle");
+
+    const off = await updateStayComposite(itinerary.id, stay.id, {
+      transfersIncluded: false,
+      transfersNote: null,
+    });
+    const offStay = (off.payload as { stay: { transfersIncluded: boolean | null; transfersNote: string | null } }).stay;
+    expect(offStay.transfersIncluded).toBe(false);
+    expect(offStay.transfersNote).toBeNull();
+
+    // Switching away from resort clears the fields (sheet sends null).
+    await updateStayComposite(itinerary.id, stay.id, { transfersIncluded: true, transfersNote: "Van" });
+    const switched = await updateStayComposite(itinerary.id, stay.id, {
+      kind: "hotel",
+      transfersIncluded: null,
+      transfersNote: null,
+    });
+    const switchedStay = (switched.payload as { stay: { kind: string; transfersIncluded: boolean | null } }).stay;
+    expect(switchedStay.kind).toBe("hotel");
+    expect(switchedStay.transfersIncluded).toBeNull();
+  });
+
   it("rejects check-out before check-in", () => {
     expect(() =>
       parseStay({

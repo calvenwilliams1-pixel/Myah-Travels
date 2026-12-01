@@ -131,32 +131,64 @@ export function hexEqual(a: string | null | undefined, b: string | null | undefi
 // reels, videos) are rejected — these are profile links.
 // ---------------------------------------------------------------------
 
-export type SocialPlatform = "instagram" | "youtube";
+export type SocialPlatform = "instagram" | "youtube" | "tiktok" | "facebook";
 
 const HANDLE_PATTERNS: Record<SocialPlatform, RegExp> = {
   instagram: /^[A-Za-z0-9._]{1,30}$/,
   youtube: /^[A-Za-z0-9._-]{3,30}$/,
+  tiktok: /^[A-Za-z0-9._]{2,24}$/,
+  facebook: /^[A-Za-z0-9.]{5,50}$/,
 };
 
 const PLATFORM_HOSTS: Record<SocialPlatform, string[]> = {
   instagram: ["instagram.com", "www.instagram.com"],
   youtube: ["youtube.com", "www.youtube.com", "m.youtube.com"],
+  tiktok: ["tiktok.com", "www.tiktok.com", "m.tiktok.com"],
+  facebook: ["facebook.com", "www.facebook.com", "m.facebook.com", "fb.com"],
 };
 
+const PLATFORM_LABELS: Record<SocialPlatform, string> = {
+  instagram: "That doesn't look like an Instagram link.",
+  youtube: "That doesn't look like a YouTube link.",
+  tiktok: "That doesn't look like a TikTok link.",
+  facebook: "That doesn't look like a Facebook link.",
+};
+
+/** Facebook path segments that are site pages, never usernames. */
+const FACEBOOK_RESERVED = new Set([
+  "profile.php", "pages", "groups", "watch", "events", "marketplace",
+  "login", "help", "settings", "notifications", "messages", "friends",
+  "photo", "photos", "videos", "reel", "reels", "stories", "sharer",
+  "dialog", "plugins", "ads", "business", "gaming", "fundraisers",
+  "jobs", "offers", "saved", "memories", "people", "public", "search",
+  "home.php", "index.php",
+]);
+
+function isValidHandle(platform: SocialPlatform, handle: string): boolean {
+  if (!HANDLE_PATTERNS[platform].test(handle)) return false;
+  // TikTok usernames can't end with a period.
+  if (platform === "tiktok" && handle.endsWith(".")) return false;
+  return true;
+}
+
 function canonicalFor(platform: SocialPlatform, path: string): string {
-  return platform === "instagram"
-    ? `https://www.instagram.com${path}`
-    : `https://youtube.com${path}`;
+  switch (platform) {
+    case "instagram":
+      return `https://www.instagram.com${path}`;
+    case "youtube":
+      return `https://youtube.com${path}`;
+    case "tiktok":
+      return `https://www.tiktok.com${path}`;
+    case "facebook":
+      return `https://www.facebook.com${path}`;
+  }
 }
 
 function validateProfilePath(
   platform: SocialPlatform,
   path: string
 ): NormalizeResult {
-  const label =
-    platform === "instagram"
-      ? "That doesn't look like an Instagram link."
-      : "That doesn't look like a YouTube link.";
+  const label = PLATFORM_LABELS[platform];
   const clean = path.replace(/\/+$/, "");
   const segments = clean.split("/").filter((s) => s !== "");
 
@@ -166,6 +198,27 @@ function validateProfilePath(
     if (segments.length !== 1 || !HANDLE_PATTERNS.instagram.test(segments[0])) {
       return { ok: false, error: label };
     }
+    return { ok: true, value: canonicalFor(platform, `/${segments[0]}`) };
+  }
+
+  if (platform === "tiktok") {
+    // Profile only: /@handle. This rejects /video/, /tag/, etc.
+    if (segments.length !== 1 || !segments[0].startsWith("@")) {
+      return { ok: false, error: label };
+    }
+    const handle = segments[0].slice(1);
+    if (!isValidHandle(platform, handle)) return { ok: false, error: label };
+    return { ok: true, value: canonicalFor(platform, `/@${handle}`) };
+  }
+
+  if (platform === "facebook") {
+    // Profile/page only: one segment, a valid username, never a
+    // reserved site path (profile.php, groups, watch, …).
+    if (segments.length !== 1) return { ok: false, error: label };
+    if (FACEBOOK_RESERVED.has(segments[0].toLowerCase())) {
+      return { ok: false, error: label };
+    }
+    if (!isValidHandle(platform, segments[0])) return { ok: false, error: label };
     return { ok: true, value: canonicalFor(platform, `/${segments[0]}`) };
   }
 
@@ -196,10 +249,7 @@ export function normalizeSocialUrl(
   platform: SocialPlatform,
   raw: string
 ): NormalizeResult {
-  const label =
-    platform === "instagram"
-      ? "That doesn't look like an Instagram link."
-      : "That doesn't look like a YouTube link.";
+  const label = PLATFORM_LABELS[platform];
   const trimmed = raw.trim();
   if (trimmed === "") return { ok: true, value: "" };
   if (codePointLength(trimmed) > SETTINGS_CAPS.social) {
@@ -222,8 +272,12 @@ export function normalizeSocialUrl(
     lower.startsWith("youtu.be");
   if (!looksLikeUrl) {
     const handle = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
-    if (!HANDLE_PATTERNS[platform].test(handle)) return { ok: false, error: label };
-    const path = platform === "instagram" ? `/${handle}` : `/@${handle}`;
+    if (!isValidHandle(platform, handle)) return { ok: false, error: label };
+    if (platform === "facebook" && FACEBOOK_RESERVED.has(handle.toLowerCase())) {
+      return { ok: false, error: label };
+    }
+    const path =
+      platform === "instagram" || platform === "facebook" ? `/${handle}` : `/@${handle}`;
     return { ok: true, value: canonicalFor(platform, path) };
   }
 

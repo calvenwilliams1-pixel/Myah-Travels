@@ -82,8 +82,7 @@ export async function saveSettingsAction(formData: FormData) {
   // settings API's caps and social-link canonicalization now apply
   // here too — but only to fields that actually changed, so an
   // untouched legacy value never blocks another field's save (the
-  // phone's changed-fields-only rule). TikTok/Facebook have no
-  // normalizer yet and stay as typed (trimmed).
+  // phone's changed-fields-only rule).
   const current = await getAllSettings();
   const normalizeIfChanged = (
     key: string,
@@ -102,9 +101,8 @@ export async function saveSettingsAction(formData: FormData) {
   normalizeIfChanged("portal_install_label", normalizePortalInstallLabel);
   normalizeIfChanged("instagram_url", (raw) => normalizeSocialUrl("instagram", raw));
   normalizeIfChanged("youtube_url", (raw) => normalizeSocialUrl("youtube", raw));
-  for (const key of ["tiktok_url", "facebook_url"]) {
-    if (settingsData[key] !== undefined) settingsData[key] = settingsData[key].trim();
-  }
+  normalizeIfChanged("tiktok_url", (raw) => normalizeSocialUrl("tiktok", raw));
+  normalizeIfChanged("facebook_url", (raw) => normalizeSocialUrl("facebook", raw));
 
   await setMultipleSettings(settingsData);
 

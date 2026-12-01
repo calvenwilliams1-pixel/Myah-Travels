@@ -114,20 +114,6 @@ export default async function SettingsPage({
         <Card>
           <h3 className="font-semibold mb-4">Typography</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="block text-sm font-medium text-gray-700">
-              Font Family
-              <select
-                name="font_family"
-                defaultValue={settings.font_family || "Inter"}
-                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg"
-              >
-                <option value="Inter">Inter</option>
-                <option value="Open Sans">Open Sans</option>
-                <option value="Roboto">Roboto</option>
-                <option value="Lato">Lato</option>
-                <option value="Source Sans Pro">Source Sans Pro</option>
-              </select>
-            </label>
             <Input
               label="Footer Text"
               name="footer_text"

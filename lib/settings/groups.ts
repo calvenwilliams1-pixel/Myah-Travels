@@ -14,7 +14,7 @@ export const SETTINGS_GROUPS = {
   identity: ["site_name", "tagline"],
   colours: ["primary_color", "accent_color"],
   fonts: ["font_pairing"],
-  links: ["instagram_url", "youtube_url", "footer_text"],
+  links: ["instagram_url", "youtube_url", "tiktok_url", "facebook_url", "footer_text"],
   logo: ["logo_path"],
   portal: ["portal_install_label"],
 } as const;

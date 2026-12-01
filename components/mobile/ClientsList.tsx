@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Users } from "lucide-react";
+import { Download, Users } from "lucide-react";
 import { INPUT_CLASSES } from "@/components/ui/Field";
 import { SkeletonList } from "@/components/ui/Skeleton";
 import { useDelayedLoading } from "@/lib/client/use-delayed-loading";
@@ -117,6 +117,18 @@ export default function ClientsList() {
         className={INPUT_CLASSES}
         aria-label="Search clients"
       />
+
+      <a
+        href="/api/clients/export"
+        download
+        className="mt-3 w-full rounded-ui border border-ui-border-strong bg-surface px-4 py-2 min-h-11 inline-flex items-center justify-center gap-2 font-sans text-ui-secondary font-medium text-ui-text transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+      >
+        <Download size={16} aria-hidden="true" />
+        Download client list (CSV)
+      </a>
+      <p className="font-sans text-ui-caption text-ui-muted mt-1">
+        Saves a spreadsheet of your client book to this phone.
+      </p>
 
       {error && <p className="font-sans text-ui-secondary text-ui-danger mt-3">{error}</p>}
 

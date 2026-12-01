@@ -74,6 +74,8 @@ export function toGroupView(
       return {
         instagram: raw.instagram_url ?? "",
         youtube: raw.youtube_url ?? "",
+        tiktok: raw.tiktok_url ?? "",
+        facebook: raw.facebook_url ?? "",
         footer_text: raw.footer_text ?? "",
       };
     case "logo":
@@ -123,12 +125,18 @@ export const settingsPatchSchemas = {
       baseHash,
       instagram: z.string().optional(),
       youtube: z.string().optional(),
+      tiktok: z.string().optional(),
+      facebook: z.string().optional(),
       footer_text: z.string().optional(),
     })
     .strict()
     .refine(
       (v) =>
-        v.instagram !== undefined || v.youtube !== undefined || v.footer_text !== undefined,
+        v.instagram !== undefined ||
+        v.youtube !== undefined ||
+        v.tiktok !== undefined ||
+        v.facebook !== undefined ||
+        v.footer_text !== undefined,
       { message: "Nothing to save." }
     ),
   logo: z
@@ -236,6 +244,16 @@ function buildWrites(
         const r = normalizeSocialUrl("youtube", v.youtube);
         if (!r.ok) fields.youtube = r.error;
         else writes.youtube_url = r.value;
+      }
+      if (v.tiktok !== undefined) {
+        const r = normalizeSocialUrl("tiktok", v.tiktok);
+        if (!r.ok) fields.tiktok = r.error;
+        else writes.tiktok_url = r.value;
+      }
+      if (v.facebook !== undefined) {
+        const r = normalizeSocialUrl("facebook", v.facebook);
+        if (!r.ok) fields.facebook = r.error;
+        else writes.facebook_url = r.value;
       }
       if (v.footer_text !== undefined) {
         const r = normalizeFooterText(v.footer_text);

@@ -61,6 +61,8 @@ export default async function MobileTripPage({
     address: s.address,
     notes: s.notes,
     mealPlan: s.mealPlan,
+    transfersIncluded: s.transfersIncluded,
+    transfersNote: s.transfersNote,
     cruiseLine: s.cruiseLine,
     cabin: s.cabin,
     deck: s.deck,

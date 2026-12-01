@@ -436,8 +436,8 @@ export interface StayData {
   disembarkPort?: string;
   resortBrand?: string;
   mealPlan?: string;
-  transfersIncluded?: boolean;
-  transfersNote?: string;
+  transfersIncluded?: boolean | null;
+  transfersNote?: string | null;
   portsList?: string;
   imagePath?: string | null;
   imageAlt?: string | null;

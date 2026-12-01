@@ -48,6 +48,8 @@ export const staySchema = z
     address: optStr(300),
     notes: optStr(2000),
     mealPlan: optStr(80),
+    transfersIncluded: z.boolean().nullable().optional(),
+    transfersNote: optStr(200),
     cruiseLine: optStr(120),
     cabin: optStr(80),
     deck: optStr(80),
@@ -106,6 +108,8 @@ export const patchStaySchema = z
     address: optStr(300),
     notes: optStr(2000),
     mealPlan: optStr(80),
+    transfersIncluded: z.boolean().nullable().optional(),
+    transfersNote: optStr(200),
     cruiseLine: optStr(120),
     cabin: optStr(80),
     deck: optStr(80),
@@ -164,6 +168,11 @@ function toStayData(input: Partial<StayInput>): Partial<StayData> {
   if (input.address !== undefined) out.address = clean(input.address);
   if (input.notes !== undefined) out.notes = clean(input.notes);
   if (input.mealPlan !== undefined) out.mealPlan = clean(input.mealPlan);
+  // Transfers keep null = clear (same as the photo fields below);
+  // the sheet sends null for non-resorts so switching kind away
+  // from resort clears them, like resortBrand.
+  if (input.transfersIncluded !== undefined) out.transfersIncluded = input.transfersIncluded;
+  if (input.transfersNote !== undefined) out.transfersNote = clean(input.transfersNote) ?? null;
   if (input.cruiseLine !== undefined) out.cruiseLine = clean(input.cruiseLine);
   if (input.cabin !== undefined) out.cabin = clean(input.cabin);
   if (input.deck !== undefined) out.deck = clean(input.deck);
