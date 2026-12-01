@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
-import { mutationFetch } from "@/components/mobile/posts/post-client";
+import { mutationFetch } from "@/lib/client/pending-mutations";
 import { useToast } from "@/components/ui/toast/ToastProvider";
 import type { SettingsGroup } from "@/lib/settings/groups";
 
