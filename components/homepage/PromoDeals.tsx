@@ -62,7 +62,7 @@ export default async function PromoDeals() {
             href={OFFERS_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm font-medium text-primary hover:underline"
+            className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
           >
             See all offers →
           </a>

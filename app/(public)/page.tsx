@@ -4,7 +4,8 @@ import WelcomeSection from "@/components/homepage/WelcomeSection";
 import PromoDeals from "@/components/homepage/PromoDeals";
 import { getFeedItems, getFeedTemplateFilters } from "@/lib/feed";
 import { getAllTagsWithCounts } from "@/lib/content";
-import { getAllSettings } from "@/lib/settings";
+import { buildMetadata } from "@/lib/seo";
+import { loadSiteSeo } from "@/lib/seo-server";
 
 export const dynamic = "force-dynamic";
 
@@ -41,11 +42,13 @@ function normaliseTags(raw: unknown): string[] {
 }
 
 export async function generateMetadata() {
-  const settings = await getAllSettings();
-  return {
-    title: settings.site_name || "MyCalTravels",
-    description: settings.tagline || "Travel can be big or small and I'm here to write it all",
-  };
+  const site = await loadSiteSeo();
+  return buildMetadata({
+    site,
+    title: site.siteName,
+    description: site.tagline,
+    path: "/",
+  });
 }
 
 export default async function HomePage({

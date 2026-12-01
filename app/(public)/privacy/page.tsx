@@ -9,6 +9,7 @@ export const revalidate = 3600;
 export const metadata = {
   title: "Privacy Policy | MyCalTravels",
   description: "Privacy policy for MyCalTravels.",
+  alternates: { canonical: "/privacy" },
 };
 
 export default async function PrivacyPage() {

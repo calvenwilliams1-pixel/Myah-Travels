@@ -26,7 +26,7 @@ export function TabBarItem({ href, label, icon, active }: TabBarItemProps) {
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`flex min-h-[52px] flex-col items-center justify-center gap-1 py-2 font-sans text-ui-caption font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+      className={`flex min-h-[52px] min-w-0 flex-col items-center justify-center gap-1 py-2 font-sans text-ui-caption font-medium transition duration-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
         active ? "text-[var(--color-primary-text)]" : "text-ui-muted"
       }`}
     >

@@ -30,11 +30,11 @@ export default async function Footer() {
 
           <div>
             <h4 className="font-medium text-gray-800 mb-2">Quick Links</h4>
-            <ul className="space-y-1 text-sm">
-              <li><Link href="/videos" className="text-gray-600 hover:text-[var(--color-primary)]">Videos</Link></li>
-              <li><Link href="/about" className="text-gray-600 hover:text-[var(--color-primary)]">About</Link></li>
-              <li><Link href="/privacy" className="text-gray-600 hover:text-[var(--color-primary)]">Privacy Policy</Link></li>
-              <li><Link href="/contact" className="text-gray-600 hover:text-[var(--color-primary)]">Contact</Link></li>
+            <ul className="text-sm">
+              <li><Link href="/videos" className="inline-flex min-h-11 items-center text-gray-600 hover:text-[var(--color-primary)]">Videos</Link></li>
+              <li><Link href="/about" className="inline-flex min-h-11 items-center text-gray-600 hover:text-[var(--color-primary)]">About</Link></li>
+              <li><Link href="/privacy" className="inline-flex min-h-11 items-center text-gray-600 hover:text-[var(--color-primary)]">Privacy Policy</Link></li>
+              <li><Link href="/contact" className="inline-flex min-h-11 items-center text-gray-600 hover:text-[var(--color-primary)]">Contact</Link></li>
             </ul>
           </div>
 
@@ -46,7 +46,7 @@ export default async function Footer() {
                   href={instagramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-gray-600 hover:text-pink-600 text-sm"
+                  className="inline-flex min-h-11 items-center text-gray-600 hover:text-pink-600 text-sm"
                   aria-label="Visit our Instagram page"
                 >
                   Instagram
@@ -57,7 +57,7 @@ export default async function Footer() {
                   href={youtubeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-gray-600 hover:text-red-600 text-sm"
+                  className="inline-flex min-h-11 items-center text-gray-600 hover:text-red-600 text-sm"
                   aria-label="Visit our YouTube channel"
                 >
                   YouTube
@@ -77,7 +77,7 @@ export default async function Footer() {
           )}
           <Link
             href="/admin/login"
-            className="inline-block mt-2 text-xs text-gray-500 hover:text-gray-700 transition-colors"
+            className="inline-flex min-h-11 items-center px-3 mt-2 text-xs text-gray-500 hover:text-gray-700 transition-colors"
             aria-label="Admin login"
           >
             Admin

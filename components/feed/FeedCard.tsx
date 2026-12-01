@@ -122,7 +122,7 @@ export default function FeedCard({
             <Link
               key={tag.id}
               href={`/?tags=${encodeURIComponent(tag.slug)}`}
-              className="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors"
+              className="inline-flex min-h-11 items-center text-xs px-3 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors"
             >
               #{tag.name}
             </Link>

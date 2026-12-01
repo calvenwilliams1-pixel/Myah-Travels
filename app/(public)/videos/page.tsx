@@ -10,6 +10,7 @@ export const revalidate = 3600;
 export const metadata = {
   title: "Videos | MyCalTravels",
   description: "Travel videos from Myah.",
+  alternates: { canonical: "/videos" },
 };
 
 export default async function VideosPage() {

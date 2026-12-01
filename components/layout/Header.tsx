@@ -16,7 +16,7 @@ export default function Header({ siteName = "MyCalTravels", logoPath }: HeaderPr
   return (
     <header className="bg-white border-b border-gray-200 sticky top-0 z-50">
       <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between relative">
-        <Link href="/" aria-label="Go to homepage" className="flex items-center gap-2">
+        <Link href="/" aria-label="Go to homepage" className="flex min-h-11 items-center gap-2">
           {logoSrc !== "" ? (
             <img
               src={logoSrc}

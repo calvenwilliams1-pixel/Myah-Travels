@@ -8,6 +8,7 @@ export const revalidate = 3600;
 export const metadata = {
   title: "Blog | MyCalTravels",
   description: "Travel tips, guides, and stories from Myah.",
+  alternates: { canonical: "/blog" },
 };
 
 export default async function BlogPage() {

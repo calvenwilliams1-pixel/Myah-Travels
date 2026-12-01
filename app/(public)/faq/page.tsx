@@ -9,6 +9,7 @@ export const revalidate = 3600;
 export const metadata = {
   title: "FAQ | MyCalTravels",
   description: "Frequently asked questions.",
+  alternates: { canonical: "/faq" },
 };
 
 export default async function FaqPage() {

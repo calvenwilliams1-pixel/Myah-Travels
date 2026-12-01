@@ -353,7 +353,7 @@ export default function WelcomeEditor({ initial }: { initial: MobileWelcome }) {
       )}
 
       {/* Live preview */}
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-y-2">
         <span className="font-sans text-ui-secondary font-semibold uppercase tracking-wide text-ui-muted">
           Preview{dirty ? " — not live yet" : ""}
         </span>

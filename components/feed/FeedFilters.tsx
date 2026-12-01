@@ -61,7 +61,7 @@ export default function FeedFilters({
           <button
             key={type.value}
             onClick={() => onTypeChange(type.value)}
-            className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
+            className={`inline-flex min-h-11 items-center px-4 py-2 rounded-full text-sm font-medium transition-colors ${
               selectedType === type.value
                 ? "bg-primary text-white"
                 : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
@@ -75,7 +75,7 @@ export default function FeedFilters({
           <select
             value={selectedSort}
             onChange={(e) => onSortChange(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
+            className="min-h-11 px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"
           >
             {SORT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -95,7 +95,7 @@ export default function FeedFilters({
               <button
                 key={tag.id}
                 onClick={() => toggleTag(tag.slug)}
-                className={`px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-11 items-center px-3 rounded-full text-xs font-medium transition-colors ${
                   isSelected
                     ? "bg-gray-800 text-white"
                     : "bg-gray-100 text-gray-600 hover:bg-gray-200"
@@ -108,7 +108,7 @@ export default function FeedFilters({
           {hasMoreTags && (
             <button
               onClick={() => setShowAllTags((v) => !v)}
-              className="text-xs text-primary hover:underline ml-1"
+              className="inline-flex min-h-11 items-center px-2 text-xs text-primary hover:underline ml-1"
             >
               {showAllTags ? "Show fewer" : `Show all ${availableTags.length}`}
             </button>
@@ -116,7 +116,7 @@ export default function FeedFilters({
           {selectedTags.length > 0 && (
             <button
               onClick={() => onTagsChange([])}
-              className="text-xs text-gray-500 hover:text-gray-700 underline ml-2"
+              className="inline-flex min-h-11 items-center px-2 text-xs text-gray-500 hover:text-gray-700 underline ml-2"
             >
               Clear tags
             </button>
