@@ -191,13 +191,13 @@ export default function PostsList() {
           }
         />
       ) : (
-        <ListGroup className="md:grid md:grid-cols-2 md:gap-px md:divide-y-0 md:bg-ui-border">
+        <ListGroup className="md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:overflow-visible md:border-0 md:bg-transparent md:shadow-none">
           {items.map((post) => (
             <ListRow
               key={post.id}
               href={`/m/posts/${post.id}`}
               chevron
-              className="md:bg-surface"
+              className="md:rounded-ui-lg md:border md:border-ui-border md:bg-surface md:shadow-card"
               leading={
                 post.thumb320 ? (
                   <PhotoTile src={post.thumb320} className="h-14 w-14 shrink-0" />
