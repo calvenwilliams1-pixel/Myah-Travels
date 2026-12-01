@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { INPUT_CLASSES } from "@/components/ui/Field";
+import { SkeletonList } from "@/components/ui/Skeleton";
+import { useDelayedLoading } from "@/lib/client/use-delayed-loading";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -30,6 +32,7 @@ export default function ClientsList() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedLoading(loading);
   const [error, setError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSeq = useRef(0);
@@ -87,7 +90,11 @@ export default function ClientsList() {
       {error && <p className="font-sans text-ui-secondary text-ui-danger mt-3">{error}</p>}
 
       {loading && items.length === 0 ? (
-        <p className="font-sans text-ui-secondary text-ui-muted mt-4">Loading…</p>
+        showSkeleton ? (
+          <div className="mt-4">
+            <SkeletonList />
+          </div>
+        ) : null
       ) : items.length === 0 ? (
         <EmptyState
           icon={Users}

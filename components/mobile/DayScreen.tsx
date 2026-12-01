@@ -313,7 +313,7 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
               type="button"
               onClick={() => setSheet({ segment: s })}
               className={`block w-full text-left bg-surface border rounded-ui p-3 shadow-card transition duration-press active:scale-[0.98] active:bg-black/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                s.id === highlightId ? "border-primary" : "border-ui-border"
+                s.id === highlightId ? "border-primary animate-new-item" : "border-ui-border"
               }`}
             >
               <div className="flex items-baseline gap-2">

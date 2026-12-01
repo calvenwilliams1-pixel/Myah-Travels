@@ -5,6 +5,9 @@ import Link from "next/link";
 import { PenLine, Plus } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { INPUT_CLASSES } from "@/components/ui/Field";
+import { SkeletonList } from "@/components/ui/Skeleton";
+import { PhotoTile } from "@/components/ui/PhotoTile";
+import { useDelayedLoading } from "@/lib/client/use-delayed-loading";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
 import { Chip } from "@/components/ui/Chip";
@@ -72,6 +75,7 @@ export default function PostsList() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedLoading(loading);
   const [error, setError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestSeq = useRef(0);
@@ -167,7 +171,9 @@ export default function PostsList() {
       )}
 
       {loading && items.length === 0 ? (
-        <p className="font-sans text-ui-secondary text-ui-muted">Loading…</p>
+        showSkeleton ? (
+          <SkeletonList />
+        ) : null
       ) : items.length === 0 && !error ? (
         <EmptyState
           icon={PenLine}
@@ -193,12 +199,7 @@ export default function PostsList() {
               chevron
               leading={
                 post.thumb320 ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- pre-sized variant
-                  <img
-                    src={post.thumb320}
-                    alt=""
-                    className="h-14 w-14 rounded-ui object-cover border border-ui-border shrink-0"
-                  />
+                  <PhotoTile src={post.thumb320} className="h-14 w-14 shrink-0" />
                 ) : (
                   <span
                     className="h-14 w-14 rounded-ui bg-black/[0.04] border border-ui-border shrink-0 flex items-center justify-center text-ui-subtle"

@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BedDouble, Palmtree, Ship, type LucideIcon } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import StaySheet, { type StayCardData } from "./StaySheet";
 import { Icon } from "@/components/ui/Icon";
 import { SectionHeader } from "@/components/ui/SectionHeader";
@@ -68,7 +69,7 @@ export default function StaysSection({
         Stays ({stays.length})
       </SectionHeader>
       {stays.length === 0 ? (
-        <p className="text-ui-secondary text-ui-muted">No stays yet. Add the hotel, resort, or ship.</p>
+        <EmptyState size="sm" icon={BedDouble} tone="sky" title="No stays yet" body="Add the hotel, resort, or ship." />
       ) : (
         <div className="space-y-2">
           {stays.map((s) => (

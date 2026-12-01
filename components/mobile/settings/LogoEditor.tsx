@@ -54,7 +54,7 @@ export function LogoEditor({
     setSavedLogoPath(String(values.logo_path ?? ""));
   };
 
-  const { saving, conflict, error, fields, save, useLatest, keepMine } =
+  const { saving, justSaved, conflict, error, fields, save, useLatest, keepMine } =
     useGroupSave("logo", initial, applyValues);
 
   const loadCandidates = useCallback(async () => {
@@ -230,7 +230,7 @@ export function LogoEditor({
 
       <div className="fixed bottom-24 inset-x-4 z-50 max-w-2xl mx-auto">
         <div className="flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface shadow-card px-4 py-3">
-          <Button onClick={onSave} disabled={!dirty || saving} className="min-h-11 flex-1">
+          <Button onClick={onSave} disabled={!dirty || saving} saved={justSaved} className="min-h-11 flex-1">
             {saving ? "Saving…" : selected === null ? "Use my name" : "Use this logo"}
           </Button>
           {dirty && !saving && <span className="text-ui-secondary text-ui-muted">Unsaved changes</span>}

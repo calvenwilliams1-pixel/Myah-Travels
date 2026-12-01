@@ -56,7 +56,7 @@ export function NameEditor({ initial }: { initial: GroupView }) {
     }
   };
 
-  const { saving, conflict, error, fields, save, useLatest, keepMine } =
+  const { saving, justSaved, conflict, error, fields, save, useLatest, keepMine } =
     useGroupSave("identity", initial, applyValues);
 
   // Draft net: restore an unsaved draft, keep it fresh as she types.
@@ -155,7 +155,7 @@ export function NameEditor({ initial }: { initial: GroupView }) {
           <Button
             onClick={onSave}
             disabled={!dirty || saving}
-            className="min-h-11 flex-1"
+            saved={justSaved} className="min-h-11 flex-1"
           >
             {saving ? "Saving…" : "Save"}
           </Button>

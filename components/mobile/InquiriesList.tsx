@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { INPUT_CLASSES } from "@/components/ui/Field";
+import { SkeletonList } from "@/components/ui/Skeleton";
+import { useDelayedLoading } from "@/lib/client/use-delayed-loading";
 import { Inbox, Paperclip } from "lucide-react";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -101,6 +103,7 @@ export default function InquiriesList() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedLoading(loading);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ inquiryId: number } | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -228,7 +231,11 @@ export default function InquiriesList() {
       {error && <p className="text-ui-secondary text-ui-danger mt-3">{error}</p>}
 
       {loading && items.length === 0 ? (
-        <p className="font-sans text-ui-secondary text-ui-muted mt-4">Loading…</p>
+        showSkeleton ? (
+          <div className="mt-4">
+            <SkeletonList />
+          </div>
+        ) : null
       ) : items.length === 0 ? (
         <div className="mt-4">
           {total === 0 && !q.trim() ? (

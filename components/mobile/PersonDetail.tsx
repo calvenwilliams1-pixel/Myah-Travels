@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, ChevronRight, Luggage } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, Luggage, NotebookPen } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import NoteSheet from "./NoteSheet";
 import { Icon } from "@/components/ui/Icon";
 import { SectionHeader } from "@/components/ui/SectionHeader";
@@ -364,9 +365,13 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
       <div>
         <SectionHeader className="mb-2">Trips</SectionHeader>
         {trips.length === 0 ? (
-          <p className="text-ui-secondary text-ui-muted">
-            No trips yet. Trips this person joins will show up here.
-          </p>
+          <EmptyState
+            size="sm"
+            icon={Luggage}
+            tone="amber"
+            title="No trips yet"
+            body="Trips this person joins will show up here."
+          />
         ) : (
           <div className="space-y-3">
             {trips.map((trip) =>
@@ -419,9 +424,12 @@ export default function PersonDetailScreen({ detail }: { detail: PersonDetail })
         </SectionHeader>
 
         {globalNotes.length === 0 && tripNoteCount === 0 ? (
-          <p className="text-ui-secondary text-ui-muted">
-            Nothing here yet. Add what you&apos;ll want to remember next time.
-          </p>
+          <EmptyState
+            size="sm"
+            icon={NotebookPen}
+            title="Nothing here yet"
+            body="Add what you'll want to remember next time."
+          />
         ) : (
           <div className="space-y-3">
             {globalNotes.map((n) => noteCard(n, "global"))}

@@ -89,6 +89,7 @@ export default function NoticesManager({
   memberCount: number;
 }) {
   const [notices, setNotices] = useState<MobileNotice[]>(initialNotices);
+  const [newNoticeId, setNewNoticeId] = useState<number | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [toast, setToast] = useState<{ noticeId: number; label: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -203,6 +204,11 @@ export default function NoticesManager({
       });
       const data = await res.json().catch(() => null);
       if (res.ok) {
+        const newId = (data?.notice as { id?: number } | undefined)?.id;
+        if (isCreate && typeof newId === "number") {
+          setNewNoticeId(newId);
+          setTimeout(() => setNewNoticeId(null), 1600);
+        }
         closeSheet();
         void refetch();
       } else {
@@ -312,7 +318,7 @@ export default function NoticesManager({
           key={notice.id}
           className={`rounded-ui-lg bg-surface border p-3 mb-2 shadow-card ${
             notice.isPinned ? "border-primary/40 border-l-4 border-l-primary" : "border-ui-border"
-          } ${notice.isExpired ? "opacity-70" : ""}`}
+          } ${notice.isExpired ? "opacity-70" : ""} ${notice.id === newNoticeId ? "animate-new-item" : ""}`}
         >
           <div className="flex items-baseline gap-2">
             {notice.isPinned && (

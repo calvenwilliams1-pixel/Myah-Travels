@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  FolderOpen,
   LayoutGrid,
   Megaphone,
   Paperclip,
@@ -29,6 +30,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Field, INPUT_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
 import { Sheet } from "@/components/ui/Sheet";
 import { CTA_DANGER, CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
+import { PrivacyPill } from "@/components/ui/PrivacyPill";
 
 /**
  * Wall Content (phone). Hide/show is the everyday action; remove
@@ -380,6 +382,7 @@ export default function WallScreen({
 
   return (
     <div>
+      <PrivacyPill variant="visible" />
       <Link
         href={`/m/portals/${portalId}/notices`}
         className="flex items-center justify-between rounded-ui-lg bg-surface border border-ui-border px-3 py-3 mb-3 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -536,10 +539,13 @@ export default function WallScreen({
               className={`${INPUT_CLASSES} mb-3`}
             />
             {filteredLibrary.length === 0 && (
-              <p className="text-ui-secondary text-ui-muted py-4 text-center">
-                Nothing saved yet. Add guides and files in Saved guides &amp; files,
-                and they&apos;ll show up here.
-              </p>
+              <EmptyState
+                size="sm"
+                icon={FolderOpen}
+                tone="amber"
+                title="Nothing saved yet"
+                body="Saved guides and files will show up here."
+              />
             )}
             {filteredLibrary.map((pick) => (
               <div

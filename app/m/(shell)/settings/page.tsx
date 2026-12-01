@@ -1,8 +1,7 @@
 import React from "react";
 import { Image as ImageIcon, Link2, Palette, Type, Type as TypeIcon } from "lucide-react";
-import { IconBadge } from "@/components/ui/IconBadge";
 import { ListGroup } from "@/components/ui/ListGroup";
-import { ListRow } from "@/components/ui/ListRow";
+import { SettingsRow } from "@/components/ui/SettingsRow";
 import { getSettingsGroupForMobile } from "@/lib/mobile-api/settings";
 import { resolveFontPairing } from "@/lib/theme/font-pairings";
 import { BackLink } from "@/components/ui/BackLink";
@@ -36,40 +35,35 @@ export default function MobileSettingsPage() {
       </h1>
       <p className="text-ui-secondary text-ui-muted mb-4">Name, colours, logo and links.</p>
       <ListGroup aria-label="Site settings">
-        <ListRow
+        <SettingsRow
           href="/m/settings/name"
+          icon={Type}
           title="Name and tagline"
-          subtitle={siteName || "Not set yet"}
-          leading={<IconBadge icon={Type} tone="brand" />}
-          chevron
+          value={siteName || "Not set yet"}
         />
-        <ListRow
+        <SettingsRow
           href="/m/settings/colours"
+          icon={Palette}
           title="Colours"
-          subtitle={palette === "custom" ? "Your colours" : palette}
-          leading={<IconBadge icon={Palette} tone="brand" />}
-          chevron
+          value={palette === "custom" ? "Your colours" : palette}
         />
-        <ListRow
+        <SettingsRow
           href="/m/settings/fonts"
+          icon={TypeIcon}
           title="Fonts"
-          subtitle={pairingName}
-          leading={<IconBadge icon={TypeIcon} tone="brand" />}
-          chevron
+          value={pairingName}
         />
-        <ListRow
+        <SettingsRow
           href="/m/settings/links"
+          icon={Link2}
           title="Links and footer"
-          subtitle={hasLinks ? "Instagram, YouTube" : "Not set yet"}
-          leading={<IconBadge icon={Link2} tone="brand" />}
-          chevron
+          value={hasLinks ? "Instagram, YouTube" : "Not set yet"}
         />
-        <ListRow
+        <SettingsRow
           href="/m/settings/logo"
+          icon={ImageIcon}
           title="Logo"
-          subtitle={hasLogo ? "Custom logo" : "Using your site name"}
-          leading={<IconBadge icon={ImageIcon} tone="brand" />}
-          chevron
+          value={hasLogo ? "Custom logo" : "Using your site name"}
         />
       </ListGroup>
     </div>

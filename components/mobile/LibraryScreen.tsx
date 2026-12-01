@@ -7,6 +7,7 @@ import {
   FileText,
   FolderOpen,
   Image as ImageIcon,
+  Luggage,
   Paperclip,
   PenLine,
   Plus,
@@ -150,6 +151,7 @@ export default function LibraryScreen({
   portals: PortalPick[];
 }) {
   const [items, setItems] = useState<MobileLibraryItem[]>(initialItems);
+  const [newItemId, setNewItemId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<Category | "all">("all");
   const [create, setCreate] = useState<CreateState | null>(null);
@@ -328,6 +330,8 @@ export default function LibraryScreen({
       if (res.ok && data?.item) {
         const item = data.item as MobileLibraryItem;
         setItems((prev) => [item, ...prev.filter((i) => i.id !== item.id)]);
+        setNewItemId(item.id);
+        setTimeout(() => setNewItemId(null), 1600);
         clearDraft();
         closeCreate();
         showToast({ kind: "saved", item });
@@ -655,6 +659,7 @@ export default function LibraryScreen({
               }
               chevron
               onPress={() => void openEdit(item)}
+              className={item.id === newItemId ? "animate-new-item" : ""}
             />
           ))}
         </ListGroup>
@@ -1002,9 +1007,13 @@ export default function LibraryScreen({
         >
           {errorBox}
             {portals.length === 0 && (
-              <p className="text-ui-secondary text-ui-muted py-4 text-center">
-                No trips yet. Create a portal first, then add this to it.
-              </p>
+              <EmptyState
+                size="sm"
+                icon={Luggage}
+                tone="amber"
+                title="No trips yet"
+                body="Create a portal first, then add this to it."
+              />
             )}
             {portals.map((portal) => {
               const already = tripPicker.portalIds.includes(portal.id);

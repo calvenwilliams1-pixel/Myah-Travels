@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import MemberCard, { type MemberCardData } from "./MemberCard";
 import AddTravellerSheet from "./AddTravellerSheet";
-import { Plus } from "lucide-react";
+import { Plus, Users } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 
@@ -35,7 +36,7 @@ export default function PeopleSection({
         Travellers ({members.length})
       </SectionHeader>
       {members.length === 0 ? (
-        <p className="text-ui-secondary text-ui-muted">No travellers yet. Add the first one.</p>
+        <EmptyState size="sm" icon={Users} tone="emerald" title="No travellers yet" body="Add the first one." />
       ) : (
         <div className="space-y-3">
           {members.map((m) => (

@@ -68,6 +68,9 @@ export function useGroupSave(
   const { showToast } = useToast();
   const [hash, setHash] = useState(initial.hash);
   const [saving, setSaving] = useState(false);
+  // UI round 2: brief "Saved" morph on the save button.
+  const [justSaved, setJustSaved] = useState(false);
+  const justSavedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [conflict, setConflict] = useState<GroupView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string> | null>(null);
@@ -85,6 +88,9 @@ export function useGroupSave(
         setHash(outcome.data.hash);
         setConflict(null);
         applyRef.current(outcome.data.values);
+        setJustSaved(true);
+        if (justSavedTimer.current) clearTimeout(justSavedTimer.current);
+        justSavedTimer.current = setTimeout(() => setJustSaved(false), 2000);
       } else if (outcome.kind === "conflict") {
         setConflict(outcome.latest);
       } else {
@@ -160,5 +166,5 @@ export function useGroupSave(
     setConflict(null);
   }, [conflict]);
 
-  return { hash, saving, conflict, error, fields, save, useLatest, keepMine };
+  return { hash, saving, justSaved, conflict, error, fields, save, useLatest, keepMine };
 }

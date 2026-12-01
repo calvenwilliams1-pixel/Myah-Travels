@@ -1,8 +1,7 @@
 import React from "react";
 import { Home, Images, Palette } from "lucide-react";
-import { IconBadge } from "@/components/ui/IconBadge";
 import { ListGroup } from "@/components/ui/ListGroup";
-import { ListRow } from "@/components/ui/ListRow";
+import { SettingsRow } from "@/components/ui/SettingsRow";
 import { BackLink } from "@/components/ui/BackLink";
 
 export const dynamic = "force-dynamic";
@@ -21,26 +20,23 @@ export default function MobileSiteHubPage() {
       </h1>
       <p className="text-ui-secondary text-ui-muted mb-4">How your website looks to visitors.</p>
       <ListGroup aria-label="Your site">
-        <ListRow
+        <SettingsRow
           href="/m/welcome"
+          icon={Home}
           title="Homepage welcome"
-          subtitle="Photo, words, and button on your homepage"
-          leading={<IconBadge icon={Home} tone="brand" />}
-          chevron
+          value="Photo, words, and button on your homepage"
         />
-        <ListRow
+        <SettingsRow
           href="/m/photos"
+          icon={Images}
           title="Photos"
-          subtitle="Photos you've added to trips and posts"
-          leading={<IconBadge icon={Images} tone="brand" />}
-          chevron
+          value="Photos you've added to trips and posts"
         />
-        <ListRow
+        <SettingsRow
           href="/m/settings"
+          icon={Palette}
           title="Site settings"
-          subtitle="Name, colours, logo and links"
-          leading={<IconBadge icon={Palette} tone="brand" />}
-          chevron
+          value="Name, colours, logo and links"
         />
       </ListGroup>
     </div>

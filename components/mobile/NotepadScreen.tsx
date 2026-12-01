@@ -10,6 +10,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { INPUT_CLASSES, LABEL_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
 import { Sheet } from "@/components/ui/Sheet";
 import { CTA_DANGER, CTA_PRIMARY } from "@/components/ui/cta-classes";
+import { PrivacyPill } from "@/components/ui/PrivacyPill";
 
 /**
  * Portal notes (phone). Quick-capture on top, tags opt-in, search
@@ -332,6 +333,7 @@ export default function NotepadScreen({
 
   return (
     <div>
+      <PrivacyPill variant="private" />
       {/* Quick capture */}
       <div className="rounded-ui-lg bg-surface border border-ui-border p-3 mb-4 shadow-card">
         <textarea
@@ -417,9 +419,6 @@ export default function NotepadScreen({
         >
           Save Note
         </button>
-        <p className="text-ui-caption text-ui-muted mt-2">
-          Notes are private — clients never see them.
-        </p>
       </div>
 
       {/* List header + search */}

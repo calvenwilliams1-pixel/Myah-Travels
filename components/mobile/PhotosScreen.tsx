@@ -17,6 +17,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, INPUT_CLASSES } from "@/components/ui/Field";
 import { Sheet } from "@/components/ui/Sheet";
 import { CTA_PRIMARY, CTA_SECONDARY } from "@/components/ui/cta-classes";
+import { SkeletonGrid } from "@/components/ui/Skeleton";
+import { PhotoTile } from "@/components/ui/PhotoTile";
+import { useDelayedLoading } from "@/lib/client/use-delayed-loading";
 
 /**
  * Photos (phone): every saved trip/post photo in one grid.
@@ -98,6 +101,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   const { showToast } = useToast();
   const [view, setView] = useState<View>("main");
   const [items, setItems] = useState<LibraryPhotoItem[]>(initial.items);
+  const [newPhotoId, setNewPhotoId] = useState<number | null>(null);
   const [categories, setCategories] = useState(initial.categories);
   const [nextCursor, setNextCursor] = useState<number | null>(initial.nextCursor);
   const [hiddenTotal, setHiddenTotal] = useState(initial.hiddenTotal);
@@ -105,6 +109,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   const [q, setQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const showSkeleton = useDelayedLoading(loading);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
@@ -325,6 +330,10 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         return;
       }
       const newId = data.id;
+      if (typeof newId === "number") {
+        setNewPhotoId(newId);
+        setTimeout(() => setNewPhotoId(null), 1600);
+      }
       // Authoritative detail + usage for the sheet.
       let detail: MobileMediaDetail | null = null;
       let usageCount: number | null = null;
@@ -529,7 +538,9 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
       {error && <p className="text-ui-danger text-ui-secondary mb-2">{error}</p>}
 
       {loading ? (
-        <p className="text-ui-secondary text-ui-muted py-8 text-center">Loading photos…</p>
+        showSkeleton ? (
+          <SkeletonGrid />
+        ) : null
       ) : items.length === 0 ? (
         isHiddenView ? (
           <EmptyState
@@ -538,9 +549,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             body="Photos you hide will wait here until you put them back."
           />
         ) : q ? (
-          <p className="text-ui-secondary text-ui-muted py-8 text-center">
-            No photos match that search.
-          </p>
+          <EmptyState icon={Search} title="No photos match that search" />
         ) : (
           <EmptyState
             icon={ImageIcon}
@@ -556,17 +565,10 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                 key={item.id}
                 type="button"
                 onClick={() => openSheet(item)}
-                className="text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-ui"
+                className={`text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-ui ${item.id === newPhotoId ? "animate-new-item" : ""}`}
                 title={item.label ?? undefined}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized library thumb */}
-                <img
-                  src={photoUrl(item.thumbPath)}
-                  alt={item.alt ?? ""}
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full aspect-square object-cover rounded-ui border border-ui-border group-hover:border-primary"
-                />
+                <PhotoTile src={photoUrl(item.thumbPath)} alt={item.alt ?? ""} />
                 {item.label && (
                   <span className="block text-ui-caption text-ui-muted truncate mt-1">
                     {item.label}

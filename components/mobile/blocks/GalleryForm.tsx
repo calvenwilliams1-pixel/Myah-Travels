@@ -15,6 +15,7 @@ import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import { photoUrl } from "@/lib/itinerary-photos-shared";
 import { BLOCK_LIMITS } from "@/lib/blocks/limits";
 import { Icon } from "@/components/ui/Icon";
+import { PhotoTile } from "@/components/ui/PhotoTile";
 
 interface GalleryItem {
   url: string;
@@ -113,12 +114,7 @@ export default function GalleryForm({
       <div className="grid grid-cols-2 gap-2">
         {images.map((img, i) => (
           <div key={i} className="border border-ui-border rounded-ui shadow-card overflow-hidden bg-surface">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={img.url}
-              alt={img.caption || ""}
-              className="w-full aspect-square object-cover bg-canvas"
-            />
+            <PhotoTile src={img.url} alt={img.caption || ""} className="aspect-square w-full rounded-none border-0" />
             <div className="flex items-center justify-between px-1 py-1">
               <button
                 type="button"

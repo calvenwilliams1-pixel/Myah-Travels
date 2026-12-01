@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
+import { PhotoCard } from "@/components/ui/PhotoCard";
 import { downscaleImageFile } from "@/lib/client/downscale-image";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import {
@@ -166,12 +167,11 @@ export default function PhotoField({
       />
       {showThumb ? (
         <div className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- editor thumbnail of a pre-sized variant */}
-          <img
+          <PhotoCard
             src={photoUrl(value)}
-            alt=""
+            ratio="3/2"
             onError={() => setThumbBroken(true)}
-            className="h-14 w-20 rounded-ui-sm object-cover border border-ui-border"
+            className="h-14 shrink-0"
           />
           <div className="flex gap-3 flex-wrap">
             <button

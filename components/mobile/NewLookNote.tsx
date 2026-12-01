@@ -23,6 +23,10 @@ const NOTES: { key: string; message: string }[] = [
     key: "mct:uiround2:drop1",
     message: "The app got a small tidy-up. Everything is in the same place.",
   },
+  {
+    key: "mct:uiround2:drop2",
+    message: "Lists and photos got a fresher look. Everything is in the same place.",
+  },
 ];
 
 export default function NewLookNote() {

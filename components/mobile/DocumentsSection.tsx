@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import { FileText, Minus, Plus } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import { useRouter } from "next/navigation";
 import { compressImage } from "./imageCompress";
@@ -181,7 +182,7 @@ export default function DocumentsSection({
       {error && <p className="text-ui-secondary text-ui-danger mb-2">{error}</p>}
 
       {documents.length === 0 ? (
-        <p className="text-ui-secondary text-ui-muted">No documents yet.</p>
+        <EmptyState size="sm" icon={FileText} tone="stone" title="No documents yet" body="Add confirmations and vouchers here." />
       ) : (
         <div className="space-y-2">
           {documents.map((d) => (

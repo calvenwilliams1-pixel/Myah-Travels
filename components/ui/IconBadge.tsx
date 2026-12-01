@@ -15,13 +15,15 @@ import { Icon } from "./Icon";
 
 export type IconBadgeTone = "brand" | "sky" | "emerald" | "amber" | "stone";
 
-const TONES: Record<IconBadgeTone, string> = {
+export const ICON_BADGE_TONES: Record<IconBadgeTone, string> = {
   brand: "bg-primary/10 text-[var(--color-primary-text)]",
   sky: "bg-sky-50 text-sky-700",
   emerald: "bg-emerald-50 text-emerald-700",
   amber: "bg-amber-50 text-amber-700",
   stone: "bg-stone-100 text-stone-700",
 };
+
+const TONES = ICON_BADGE_TONES;
 
 interface IconBadgeProps {
   icon: LucideIcon;
