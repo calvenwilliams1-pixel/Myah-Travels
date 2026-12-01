@@ -33,6 +33,9 @@ export async function GET(req: NextRequest) {
       // The welcome picker (?welcome=1) only offers photos that
       // are safe to make public — never client-trip photos.
       excludeReferenced: url.searchParams.get("welcome") === "1",
+      // The Photos screen's Hidden view (?hidden=1). Pickers never
+      // send this; the default listing is unchanged.
+      hiddenOnly: url.searchParams.get("hidden") === "1",
     });
     return mobileJson(result);
   } catch (err) {

@@ -565,10 +565,23 @@ export interface LibraryPhotoList {
   categories: { slug: PhotoCategory; label: string; count: number }[];
   total: number;
   propertyItems: LibraryPhotoItem[];
+  /** Hidden (soft-deleted) itinerary photos — drives the phone's
+   *  conditional "Hidden (N)" link. Additive; pickers ignore it. */
+  hiddenTotal: number;
 }
 
 function escapeLikePattern(q: string): string {
   return q.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
+
+/** Grid thumb for a library photo: -320 variant, -1100 fallback. */
+export function libraryThumbPath(filePath: string): string {
+  const thumbRel = photoThumbPath(filePath);
+  // Fall back to the 1100px variant when a 320 thumb is missing
+  // (pre-0041 uploads before the backfill script runs).
+  return fs.existsSync(path.join(UPLOADS_DIR, thumbRel))
+    ? thumbRel
+    : photoVariantPath(filePath);
 }
 
 function toLibraryItem(row: {
@@ -579,14 +592,10 @@ function toLibraryItem(row: {
   caption: string | null;
   category: string | null;
 }): LibraryPhotoItem {
-  const thumbRel = photoThumbPath(row.filePath);
-  const thumbAbs = path.join(UPLOADS_DIR, thumbRel);
   return {
     id: row.id,
     path: row.filePath,
-    // Fall back to the 1100px variant when a 320 thumb is missing
-    // (pre-0041 uploads before the backfill script runs).
-    thumbPath: fs.existsSync(thumbAbs) ? thumbRel : photoVariantPath(row.filePath),
+    thumbPath: libraryThumbPath(row.filePath),
     // Alt derivation (media build Slice 0): the picker's alt flows
     // into segment/stay imageAlt and reaches client views, so fill
     // it from the label, then the original file name, when no
@@ -616,9 +625,18 @@ export async function listItineraryPhotos(opts: {
    * portal-private photo must never be offered.
    */
   excludeReferenced?: boolean;
+  /**
+   * List hidden (soft-deleted) photos instead of live ones — the
+   * phone Photos screen's Hidden view. Default listing (pickers)
+   * is unchanged.
+   */
+  hiddenOnly?: boolean;
 }): Promise<LibraryPhotoList> {
   const limit = Math.min(Math.max(1, opts.limit ?? 24), 48);
-  const base = [eq(media.folder, PHOTO_FOLDER), isNull(media.deletedAt)];
+  const base = [
+    eq(media.folder, PHOTO_FOLDER),
+    opts.hiddenOnly ? isNotNull(media.deletedAt) : isNull(media.deletedAt),
+  ];
   if (opts.excludeReferenced) {
     base.push(
       sql`not exists (select 1 from itinerary_segments where image_path = ${media.filePath})`,
@@ -688,12 +706,18 @@ export async function listItineraryPhotos(opts: {
   const items = rows.map(toLibraryItem);
   const nextCursor = items.length === limit ? items[items.length - 1].id : null;
 
+  const [hiddenCountRow] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(media)
+    .where(and(eq(media.folder, PHOTO_FOLDER), isNotNull(media.deletedAt)));
+  const hiddenTotal = Number(hiddenCountRow?.count ?? 0);
+
   // "Used before for this property": stays-category photos whose
   // auto-label matches the property name (normalized). Broad LIKE on
   // the longest word, exact normalized match in JS.
   let propertyItems: LibraryPhotoItem[] = [];
   const normalizedProperty = normalizePropertyName(opts.property);
-  if (normalizedProperty) {
+  if (normalizedProperty && !opts.hiddenOnly) {
     const words = normalizedProperty.split(" ").filter((w) => w.length >= 3);
     const needle = words.sort((a, b) => b.length - a.length)[0] ?? normalizedProperty;
     const candidates = await db
@@ -722,7 +746,7 @@ export async function listItineraryPhotos(opts: {
       .map(toLibraryItem);
   }
 
-  return { items, nextCursor, categories, total, propertyItems };
+  return { items, nextCursor, categories, total, propertyItems, hiddenTotal };
 }
 
 /**

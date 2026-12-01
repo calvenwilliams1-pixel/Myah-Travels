@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { Home, Palette } from "lucide-react";
+import { Home, Images, Palette } from "lucide-react";
 import { IconBadge } from "@/components/ui/IconBadge";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { ListRow } from "@/components/ui/ListRow";
@@ -31,6 +31,13 @@ export default function MobileSiteHubPage() {
           title="Homepage welcome"
           subtitle="Photo, words, and button on your homepage"
           leading={<IconBadge icon={Home} tone="brand" />}
+          chevron
+        />
+        <ListRow
+          href="/m/photos"
+          title="Photos"
+          subtitle="Photos you've added to trips and posts"
+          leading={<IconBadge icon={Images} tone="brand" />}
           chevron
         />
         <ListRow

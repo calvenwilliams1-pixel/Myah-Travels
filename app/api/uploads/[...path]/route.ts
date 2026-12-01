@@ -76,7 +76,17 @@ export async function GET(
   // (portal documents, unreferenced uploads) stays gated behind Auth 1/2.
   if (!isAdmin && portalSessions.length === 0) {
     const needle = `/api/uploads/${rel}`;
-    const referenced = (col: unknown) => sql`instr(${col}, ${needle}) > 0`;
+    // Variants (-2400/-1100/-320) are derived from the stored base
+    // path, and public post markup references the BASE path in its
+    // srcSet — so a variant request must also match on the base
+    // needle, exactly as the portal tier below matches on base
+    // path. Without this, anonymous visitors got 401s for the
+    // -1100 variant of every public post photo (media build,
+    // 2026-11-30).
+    const baseRel = rel.replace(/-(2400|1100|320)\.webp$/, ".webp");
+    const baseNeedle = `/api/uploads/${baseRel}`;
+    const referenced = (col: unknown) =>
+      sql`(instr(${col}, ${needle}) > 0 OR instr(${col}, ${baseNeedle}) > 0)`;
     const [inPosts, inGuides, inReviews] = await Promise.all([
       db
         .select({ id: posts.id })
