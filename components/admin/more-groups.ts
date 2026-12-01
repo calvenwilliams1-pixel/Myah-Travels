@@ -35,6 +35,7 @@ export function getMoreGroups(showGuide: boolean): MoreGroup[] {
         { href: "/admin/portals", label: "Portals", hint: "Your trip portals" },
         { href: "/admin/clients", label: "Clients", hint: "Everyone you work with" },
         { href: "/admin/itineraries", label: "Itinerary Library", hint: "All your itineraries" },
+        { href: "/admin/bookings", label: "Booking Sheets", hint: "Copy-ready sheets for ClientLinq invoicing" },
       ],
     },
     {

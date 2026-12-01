@@ -7,6 +7,7 @@ import { and, isNull, eq, like, desc } from "drizzle-orm";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import UseAsTemplateButton from "@/components/admin/itineraries/UseAsTemplateButton";
+import NewBookingSheetButton from "@/components/admin/bookings/NewBookingSheetButton";
 
 export const dynamic = "force-dynamic";
 
@@ -123,6 +124,7 @@ export default async function ItineraryLibraryPage({
                     itineraryTitle={r.title}
                     portals={portalsList}
                   />
+                  <NewBookingSheetButton fromItineraryId={r.id} size="sm" />
                 </div>
               </div>
             </Card>
