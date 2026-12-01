@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/auth";
 import { saveFile, addMediaRecord, softDeleteMedia, updateMediaRecord } from "@/lib/media";
+import { PhotoError, processItineraryPhoto } from "@/lib/itinerary-photos";
 import { logActivity } from "@/lib/logging";
 
 export async function uploadMediaAction(formData: FormData) {
@@ -12,9 +13,41 @@ export async function uploadMediaAction(formData: FormData) {
   const folder = (formData.get("folder") as string) || "general";
   const altText = (formData.get("altText") as string) || "";
   const caption = (formData.get("caption") as string) || "";
+  const category = (formData.get("category") as string) || "other";
 
   if (!file) {
     throw new Error("No file provided");
+  }
+
+  // Add-photo parity (parity pass, 2026-12-01): images go through
+  // the same pipeline as the phone's Add photo — variants,
+  // library category, media row — so a desktop upload lands in
+  // the saved-photo library exactly like a phone one. Other files
+  // keep the plain save path.
+  if (file.type?.startsWith("image/")) {
+    let processed;
+    try {
+      const buffer = Buffer.from(await file.arrayBuffer());
+      processed = await processItineraryPhoto(buffer, file.name, { category });
+    } catch (err) {
+      if (err instanceof PhotoError) throw new Error(err.message);
+      throw err;
+    }
+    if (caption || altText) {
+      await updateMediaRecord(processed.id, {
+        ...(caption ? { caption } : {}),
+        ...(altText ? { altText } : {}),
+      });
+    }
+    await logActivity({
+      userId: Number(user.id),
+      actionType: "upload",
+      entityType: "media",
+      entityId: processed.id,
+      details: `Uploaded: ${file.name}`,
+    });
+    revalidatePath("/admin/media");
+    return;
   }
 
   const result = await saveFile(file, folder);

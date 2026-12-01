@@ -20,22 +20,22 @@ interface MediaLibraryPickerProps {
   onClose: () => void;
 }
 
-type Scope = "library" | "all";
-
+/**
+ * Pick an uploaded file for a post. The star/"Saved" library was
+ * retired in the parity pass (2026-12-01): nothing used it, and
+ * the photo library (categories + hashtags) is the organization
+ * system now. The is_library column stays; only the star UI went.
+ */
 export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPickerProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const [scope, setScope] = useState<Scope>("library");
   const [q, setQ] = useState("");
   const [items, setItems] = useState<MediaItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [savedTotal, setSavedTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [showHint, setShowHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pendingStars, setPendingStars] = useState<Set<number>>(new Set());
   const [initialized, setInitialized] = useState(false);
 
   useEffect(() => {
@@ -51,7 +51,7 @@ export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPi
   }, [onClose]);
 
   const fetchPage = useCallback(
-    async (params: { scope: Scope; q: string; offset: number }, append: boolean) => {
+    async (params: { q: string; offset: number }, append: boolean) => {
       if (abortRef.current) abortRef.current.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
@@ -62,7 +62,7 @@ export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPi
 
       try {
         const url = new URL("/api/media", window.location.origin);
-        url.searchParams.set("scope", params.scope);
+        url.searchParams.set("scope", "all");
         if (params.q) url.searchParams.set("q", params.q);
         url.searchParams.set("limit", "24");
         url.searchParams.set("offset", String(params.offset));
@@ -95,70 +95,19 @@ export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPi
     []
   );
 
-  const fetchSavedTotal = useCallback(async () => {
-    try {
-      const res = await fetch("/api/media?scope=library&limit=1&offset=0");
-      if (!res.ok) return 0;
-      const data = await res.json();
-      return data.total ?? 0;
-    } catch {
-      return 0;
-    }
-  }, []);
-
   useEffect(() => {
     if (initialized) return;
-    (async () => {
-      const saved = await fetchSavedTotal();
-      setSavedTotal(saved);
-      if (saved === 0) {
-        setScope("all");
-        setShowHint(true);
-        fetchPage({ scope: "all", q: "", offset: 0 }, false);
-      } else {
-        fetchPage({ scope: "library", q: "", offset: 0 }, false);
-      }
-      setInitialized(true);
-    })();
-  }, [initialized, fetchPage, fetchSavedTotal]);
+    fetchPage({ q: "", offset: 0 }, false);
+    setInitialized(true);
+  }, [initialized, fetchPage]);
 
   useEffect(() => {
     if (!initialized) return;
     const t = setTimeout(() => {
-      fetchPage({ scope, q, offset: 0 }, false);
+      fetchPage({ q, offset: 0 }, false);
     }, 300);
     return () => clearTimeout(t);
-  }, [q, scope, initialized, fetchPage]);
-
-  async function toggleStar(item: MediaItem) {
-    if (pendingStars.has(item.id)) return;
-    setPendingStars((prev) => new Set(prev).add(item.id));
-
-    const next = !item.isLibrary;
-    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, isLibrary: next } : i)));
-    setSavedTotal((prev) => prev + (next ? 1 : -1));
-
-    try {
-      const res = await fetch(`/api/media/${item.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isLibrary: next }),
-      });
-      if (!res.ok) {
-        setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, isLibrary: !next } : i)));
-        setSavedTotal((prev) => prev + (next ? -1 : 1));
-      }
-    } catch {
-      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, isLibrary: !next } : i)));
-      setSavedTotal((prev) => prev + (next ? -1 : 1));
-    } finally {
-      setPendingStars((prev) => {
-        const s = new Set(prev);
-        s.delete(item.id);
-        return s;
-      });
-    }
-  }
+  }, [q, initialized, fetchPage]);
 
   function handleBackdropClick(e: React.MouseEvent<HTMLDialogElement>) {
     if (e.target === dialogRef.current) {
@@ -172,7 +121,7 @@ export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPi
   }
 
   function handleLoadMore() {
-    fetchPage({ scope, q, offset: items.length }, true);
+    fetchPage({ q, offset: items.length }, true);
   }
 
   const hasMore = items.length < total;
@@ -186,27 +135,7 @@ export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPi
     >
       <div className="flex flex-col max-h-[85vh]">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setScope("library")}
-              className={`text-sm px-3 py-1 rounded ${
-                scope === "library" ? "bg-primary text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-              }`}
-            >
-              Saved
-            </button>
-            <button
-              type="button"
-              onClick={() => setScope("all")}
-              className={`text-sm px-3 py-1 rounded ${
-                scope === "all" ? "bg-primary text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-              }`}
-            >
-              All uploads
-            </button>
-            <span className="ml-2 text-xs text-gray-500">{savedTotal} saved</span>
-          </div>
+          <span className="text-sm font-medium text-gray-800">Your uploads</span>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
@@ -227,27 +156,17 @@ export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPi
           />
         </div>
 
-        {showHint && scope === "all" && savedTotal === 0 && (
-          <div className="px-4 py-2 bg-blue-50 text-xs text-blue-700 border-b border-blue-100">
-            Nothing saved yet — star files here to save them to your library.
-          </div>
-        )}
-
         <div className="flex-1 overflow-y-auto p-4">
           {loading ? (
             <p className="text-sm text-gray-500 text-center py-8">Loading…</p>
           ) : error ? (
             <p className="text-sm text-red-600 text-center py-8">{error}</p>
           ) : items.length === 0 ? (
-            <p className="text-sm text-gray-500 text-center py-8">
-              {scope === "library" ? "Nothing saved yet." : "No files match."}
-            </p>
+            <p className="text-sm text-gray-500 text-center py-8">No files match.</p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {items.map((item) => {
                 const url = buildPublicUrl(item.filePath);
-                const starred = item.isLibrary;
-                const pending = pendingStars.has(item.id);
                 return (
                   <div key={item.id} className="relative group">
                     <button
@@ -266,18 +185,6 @@ export default function MediaLibraryPicker({ onSelect, onClose }: MediaLibraryPi
                           (e.currentTarget as HTMLImageElement).style.display = "none";
                         }}
                       />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleStar(item)}
-                      disabled={pending}
-                      aria-pressed={starred}
-                      aria-label={`${starred ? "Remove" : "Save"} ${item.fileName} ${starred ? "from" : "to"} library`}
-                      className={`absolute top-1 right-1 text-lg leading-none px-1 rounded ${
-                        starred ? "text-yellow-500" : "text-gray-400 hover:text-yellow-500"
-                      } ${pending ? "opacity-50" : ""}`}
-                    >
-                      {starred ? "★" : "☆"}
                     </button>
                     <p className="text-[10px] text-gray-500 truncate mt-1" title={item.fileName || ""}>
                       {item.fileName || "—"}

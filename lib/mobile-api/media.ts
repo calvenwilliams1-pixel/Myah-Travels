@@ -125,7 +125,8 @@ export function cleanCaption(value: string | null): string | null {
   return cleaned === "" ? null : cleaned;
 }
 
-function cleanAltText(value: string | null): string | null {
+/** Exported for the desktop media PATCH (parity pass, 2026-12-01). */
+export function cleanAltText(value: string | null): string | null {
   if (value === null) return null;
   const cleaned = value
     .normalize("NFC")

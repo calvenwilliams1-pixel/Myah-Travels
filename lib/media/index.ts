@@ -175,6 +175,20 @@ export async function getAllMedia() {
     .orderBy(desc(media.uploadedAt));
 }
 
+/**
+ * Hidden photos for the desktop Hidden view (parity pass,
+ * 2026-12-01): itinerary photos hidden from the library picker
+ * (deletedAt set). Same scope as the phone's hidden state —
+ * desktop-deleted general files stay out of sight, as before.
+ */
+export async function getHiddenMedia() {
+  return db
+    .select()
+    .from(media)
+    .where(and(eq(media.folder, PHOTO_FOLDER), isNotNull(media.deletedAt)))
+    .orderBy(desc(media.uploadedAt));
+}
+
 export async function getUnfiledMedia() {
   return db
     .select()
