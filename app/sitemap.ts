@@ -6,7 +6,10 @@ import { siteBaseUrl } from "@/lib/seo";
 
 // Bug hunt C2 (2026-12-01): public pages + published posts only.
 // /guides and /reviews redirect to "/" (retired Nov 23) and /search is
-// a query page, so none of them belong here.
+// a query page, so none of them belong here. Dynamic so a newly
+// published post appears without a rebuild.
+export const dynamic = "force-dynamic";
+
 const STATIC_PATHS = ["/", "/about", "/blog", "/videos", "/faq", "/privacy", "/contact"];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
