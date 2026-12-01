@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { canBeFull, resolveDisplayMode } from "@/lib/portal-items/display-mode";
 
 interface PortalItem {
   id: number;
@@ -10,6 +11,7 @@ interface PortalItem {
   resolvedCategory: string | null;
   position: number;
   isVisible?: boolean;
+  displayMode?: string | null;
 }
 
 interface PortalItemsListProps {
@@ -62,6 +64,24 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
     );
     if (!res.ok) {
       console.error("Failed to update visibility", await res.text());
+      return;
+    }
+    onChanged();
+  }
+
+  // "How it appears" (parity pass, 2026-12-01): same words and rules
+  // as the phone wall sheet — PDFs are card-only.
+  async function updateDisplayMode(itemId: number, displayMode: "card" | "full") {
+    const res = await fetch(`/api/portal/${portalId}/items/${itemId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: JSON.stringify({ displayMode }),
+    });
+    if (!res.ok) {
+      console.error("Failed to update display mode", await res.text());
       return;
     }
     onChanged();
@@ -123,6 +143,44 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
             />
             Visible
           </label>
+
+          <div className="flex flex-col gap-0.5">
+            <label className="text-xs text-gray-600" htmlFor={`display-mode-${item.id}`}>
+              How it appears
+            </label>
+            <select
+              id={`display-mode-${item.id}`}
+              value={resolveDisplayMode({
+                sourceType: item.sourceType,
+                type: item.resolvedType,
+                displayMode: item.displayMode,
+              })}
+              disabled={
+                !canBeFull({
+                  sourceType: item.sourceType,
+                  type: item.resolvedType,
+                  displayMode: item.displayMode,
+                })
+              }
+              onChange={(e) =>
+                updateDisplayMode(item.id, e.target.value as "card" | "full")
+              }
+              className="text-xs rounded border border-gray-300 px-1.5 py-1 bg-white disabled:opacity-50"
+              title={
+                item.resolvedType === "pdf"
+                  ? "PDFs open in the document viewer."
+                  : undefined
+              }
+            >
+              <option value="card">Card — travellers tap to open</option>
+              <option value="full">Full — visible on the wall</option>
+            </select>
+            {item.resolvedType === "pdf" && (
+              <span className="text-[11px] text-gray-500">
+                PDFs open in the document viewer.
+              </span>
+            )}
+          </div>
 
           <button
             onClick={() => removeItem(item.id)}

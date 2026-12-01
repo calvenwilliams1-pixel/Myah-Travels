@@ -8,15 +8,17 @@ vi.mock("next/navigation", () => ({
 
 import PortalTabs from "@/components/admin/portals/PortalTabs";
 
-// R3 pins: the strip holds exactly the four portal sections, each
-// linking to the screen that already lived at that URL.
+// R3 pins: the strip holds the portal sections, each linking to the
+// screen that lives at that URL. Parity pass 2026-12-01 added the
+// Notices section (desktop twin of the /m notices manager).
 describe("PortalTabs (R3)", () => {
-  it("renders the four tabs with their existing destinations", () => {
+  it("renders the five tabs with their destinations", () => {
     render(<PortalTabs portalId={7} />);
     const links = screen.getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Members", "/admin/portals/7"],
       ["Wall", "/admin/portals/7/edit"],
+      ["Notices", "/admin/portals/7/notices"],
       ["Itinerary", "/admin/portals/7/itinerary"],
       ["Notepad", "/admin/portals/7/notepad"],
     ]);

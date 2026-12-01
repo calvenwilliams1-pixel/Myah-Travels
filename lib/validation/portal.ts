@@ -23,6 +23,10 @@ export const AddPortalSpecificItemSchema = z.object({
   category: z.enum(CATEGORIES).optional(),
   filePath: z.string().optional(),
   textContent: z.string().optional(),
+  // Card vs full on the client wall (parity pass, 2026-12-01);
+  // addPortalSpecificItem defaults per type when omitted, and the
+  // shared resolver forces PDFs to card at read time regardless.
+  displayMode: z.enum(["card", "full"]).optional(),
 });
 
 export const ReorderItemsSchema = z.object({

@@ -9,6 +9,7 @@ import DateInput from "@/components/ui/DateInput";
 import HeroEditor from "@/components/admin/portals/HeroEditor";
 import PortalTabs from "@/components/admin/portals/PortalTabs";
 import PortalItemsList from "@/components/admin/portals/PortalItemsList";
+import PortalDocumentsSection from "@/components/admin/portals/PortalDocumentsSection";
 import AttachLibraryModal from "@/components/admin/portals/AttachLibraryModal";
 import PortalSpecificItemModal from "@/components/admin/portals/PortalSpecificItemModal";
 import { updatePortalAction } from "../../actions";
@@ -20,6 +21,8 @@ interface PortalItem {
   resolvedType: string;
   resolvedCategory: string | null;
   position: number;
+  isVisible?: boolean;
+  displayMode?: string | null;
 }
 
 export default function PortalEditPage() {
@@ -171,6 +174,10 @@ export default function PortalEditPage() {
         ) : (
           <PortalItemsList portalId={portalId} items={items} onChanged={fetchItems} />
         )}
+      </Card>
+
+      <Card>
+        <PortalDocumentsSection portalId={portalId} />
       </Card>
 
       {showAttachModal && (

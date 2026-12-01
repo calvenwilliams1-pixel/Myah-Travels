@@ -21,6 +21,7 @@ export default function PortalTabs({ portalId }: { portalId: number }) {
   const tabs = [
     { href: base, label: "Members", active: pathname === base },
     { href: `${base}/edit`, label: "Wall", active: pathname === `${base}/edit` },
+    { href: `${base}/notices`, label: "Notices", active: pathname === `${base}/notices` },
     { href: `${base}/itinerary`, label: "Itinerary", active: pathname === `${base}/itinerary` },
     { href: `${base}/notepad`, label: "Notepad", active: pathname === `${base}/notepad` },
   ];
