@@ -56,6 +56,10 @@ export const staySchema = z
     embarkPort: optStr(120),
     disembarkPort: optStr(120),
     resortBrand: optStr(120),
+    // Port list from a pasted cruise confirmation (slice D): the
+    // phone carries it through so the desktop "Lay out sailing
+    // days" step still finds it. No phone UI edits it directly.
+    portsList: optStr(4000),
     imagePath: PhotoPathSchema,
     imageAlt: PhotoAltSchema,
     sugg: suggSchema,
@@ -116,6 +120,7 @@ export const patchStaySchema = z
     embarkPort: optStr(120),
     disembarkPort: optStr(120),
     resortBrand: optStr(120),
+    portsList: optStr(4000),
     imagePath: PhotoPathSchema,
     imageAlt: PhotoAltSchema,
     sugg: suggSchema,
@@ -179,6 +184,7 @@ function toStayData(input: Partial<StayInput>): Partial<StayData> {
   if (input.embarkPort !== undefined) out.embarkPort = clean(input.embarkPort);
   if (input.disembarkPort !== undefined) out.disembarkPort = clean(input.disembarkPort);
   if (input.resortBrand !== undefined) out.resortBrand = clean(input.resortBrand);
+  if (input.portsList !== undefined) out.portsList = clean(input.portsList);
   // Photo fields keep null = clear (clean() would drop it to undefined).
   if (input.imagePath !== undefined) out.imagePath = input.imagePath ?? null;
   if (input.imageAlt !== undefined) out.imageAlt = input.imageAlt ?? null;

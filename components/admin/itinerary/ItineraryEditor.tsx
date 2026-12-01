@@ -230,6 +230,52 @@ export default function ItineraryEditor({
     fetchItinerary();
   }
 
+  // Section reorder (parity fix slice D): same writer as /m.
+  async function moveSection(sectionId: number, direction: "up" | "down") {
+    if (!itinerary) return;
+    const ids = itinerary.sections.map((s) => s.id);
+    const idx = ids.indexOf(sectionId);
+    const swap = direction === "up" ? idx - 1 : idx + 1;
+    if (idx < 0 || swap < 0 || swap >= ids.length) return;
+    const next = [...ids];
+    [next[idx], next[swap]] = [next[swap], next[idx]];
+    await fetch(`/api/itineraries/${itineraryId}/sections/order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderedIds: next }),
+    });
+    fetchItinerary();
+  }
+
+  // Recently removed (parity fix slice D): desktop mirror of the
+  // phone's tombstone restore — same list, same 7-day window.
+  const [removed, setRemoved] = useState<
+    Array<{ tombstoneId: number; kind: string; label: string; removedAt: string | null }>
+  >([]);
+
+  async function fetchRemoved() {
+    try {
+      const res = await fetch(`/api/itineraries/${itineraryId}/removed`);
+      if (res.ok) {
+        const data = await res.json();
+        setRemoved(data.removed ?? []);
+      }
+    } catch {}
+  }
+
+  useEffect(() => {
+    fetchRemoved();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itineraryId, itinerary?.sections]);
+
+  async function restoreRemoved(tombstoneId: number) {
+    await fetch(`/api/itineraries/${itineraryId}/removed/${tombstoneId}/restore`, {
+      method: "POST",
+    });
+    fetchItinerary();
+    fetchRemoved();
+  }
+
   if (isLoading) return <p className="text-gray-500">Loading...</p>;
   if (!itinerary) return <p className="text-gray-500">Itinerary not found.</p>;
 
@@ -373,6 +419,36 @@ export default function ItineraryEditor({
       {/* Trip checks — advisory accuracy warnings, never blocking */}
       <TripChecksPanel sections={itinerary.sections} />
 
+      {/* Recently removed — 7-day restore, same as the phone */}
+      {removed.length > 0 && (
+        <Card>
+          <h3 className="font-medium text-sm text-gray-700 mb-2">
+            Recently removed ({removed.length})
+          </h3>
+          <p className="text-xs text-gray-500 mb-3">
+            Removed items can be brought back for 7 days.
+          </p>
+          <div className="space-y-2">
+            {removed.map((r) => (
+              <div
+                key={r.tombstoneId}
+                className="flex items-center justify-between border border-gray-100 rounded-lg px-3 py-2"
+              >
+                <span className="text-sm">
+                  {r.label}
+                  <span className="text-xs text-gray-400 ml-2">
+                    {r.kind === "stay" ? "Stay" : "Plan item"}
+                  </span>
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => restoreRemoved(r.tombstoneId)}>
+                  Restore
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {/* Sections */}
       {itinerary.sections.length === 0 ? (
         <Card>
@@ -381,13 +457,16 @@ export default function ItineraryEditor({
           </p>
         </Card>
       ) : (
-        itinerary.sections.map((section) => (
+        itinerary.sections.map((section, idx) => (
           <SectionEditor
             key={section.id}
             section={section}
             portalBounds={portalBounds}
             onChanged={fetchItinerary}
             onDelete={() => deleteSection(section.id)}
+            index={idx}
+            total={itinerary.sections.length}
+            onMove={(dir) => moveSection(section.id, dir)}
           />
         ))
       )}

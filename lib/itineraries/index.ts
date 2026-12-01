@@ -168,6 +168,35 @@ export async function deleteSection(id: number) {
   return db.delete(itinerarySections).where(eq(itinerarySections.id, id));
 }
 
+/**
+ * Apply an explicit section order (parity fix slice D, 2026-12-01).
+ * Accepts the full ordered id list for one itinerary; writes gapped
+ * positions (increments of 1000) in one transaction, mirroring
+ * reorderSegments. Returns null when the list doesn't match the
+ * itinerary's sections exactly (stale client).
+ */
+export async function reorderSections(itineraryId: number, orderedSectionIds: number[]) {
+  const existing = await getSectionsForItinerary(itineraryId);
+  const existingIds = new Set(existing.map((s) => s.id));
+  const orderedSet = new Set(orderedSectionIds);
+  if (
+    orderedSet.size !== existingIds.size ||
+    ![...orderedSet].every((id) => existingIds.has(id))
+  ) {
+    return null;
+  }
+  // Synchronous transaction callback (see reorderSegments comment).
+  db.transaction((tx) => {
+    orderedSectionIds.forEach((id, idx) => {
+      tx.update(itinerarySections)
+        .set({ position: (idx + 1) * 1000 })
+        .where(eq(itinerarySections.id, id))
+        .run();
+    });
+  });
+  return { ok: true };
+}
+
 // ============================================
 // DAYS
 // ============================================

@@ -3,8 +3,21 @@ import { z } from "zod";
 import { updateItinerary } from "@/lib/itineraries";
 import { mobileError, mobileJson, requireMobileAuth } from "@/lib/mobile-api/http";
 import { isThemePackId, serializeThemeArt } from "@/lib/theme/packs";
+import { isFontPairingId } from "@/lib/theme/font-pairings";
+import { PALETTES } from "@/lib/theme/palettes";
 
 export const dynamic = "force-dynamic";
+
+const PALETTE_NAMES = PALETTES.map((p) => p.name);
+
+function isValidTimezone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const ThemePatchSchema = z.object({
   themePack: z
@@ -23,6 +36,24 @@ const ThemePatchSchema = z.object({
       }
     })
     .refine((v) => v !== null, { message: "Invalid theme art" })
+    .nullable()
+    .optional(),
+  // Parity fix slice D: the desktop editor's per-itinerary colour
+  // preset, font pairing and trip timezone, mirrored to /m. Same
+  // stored fields, same validation as the desktop schemas.
+  themePreset: z
+    .string()
+    .refine((v) => PALETTE_NAMES.includes(v), { message: "Unknown colour set" })
+    .nullable()
+    .optional(),
+  fontPairing: z
+    .string()
+    .refine((v) => isFontPairingId(v), { message: "Unknown font pairing" })
+    .nullable()
+    .optional(),
+  timezone: z
+    .string()
+    .refine(isValidTimezone, { message: "Pick a timezone from the list." })
     .nullable()
     .optional(),
 });

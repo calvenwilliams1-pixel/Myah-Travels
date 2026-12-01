@@ -12,6 +12,9 @@ import { Sheet } from "@/components/ui/Sheet";
 import { CTA_DANGER, CTA_PRIMARY } from "@/components/ui/cta-classes";
 import SuggestionList, { type SuggestionItem } from "@/components/mobile/SuggestionList";
 import { filterAndRank } from "@/lib/client/suggestion-rank";
+import SnippetSheet from "@/components/mobile/SnippetSheet";
+import BookingPasteSheet from "@/components/mobile/BookingPasteSheet";
+import type { ParsedBooking } from "@/lib/suggestions/parseBooking";
 
 export interface SavedSegmentResult {
   segment: MobileSegment & { date: string; dayId: number };
@@ -100,6 +103,8 @@ export interface SegmentSheetProps {
   onSaved: (result: SavedSegmentResult) => void;
   onRemoved: (segment: MobileSegment, tombstoneId: number | null) => void;
   onReordered: (dayId: number, dayOrder: number[], orderMode: string) => void;
+  /** After a duplicate lands (slice D) — parent refetches. */
+  onDuplicated?: () => void;
 }
 
 export default function SegmentSheet({
@@ -113,6 +118,7 @@ export default function SegmentSheet({
   onSaved,
   onRemoved,
   onReordered,
+  onDuplicated,
 }: SegmentSheetProps) {
   const editing = !!segment;
   const draftKey = editing ? editDraftKey(segment.id) : createDraftKey(itineraryId, day.date);
@@ -153,6 +159,9 @@ export default function SegmentSheet({
   const [pickedTitle, setPickedTitle] = useState<string | null>(null);
   const [pickedLocation, setPickedLocation] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
+  const [showSnippets, setShowSnippets] = useState(false);
+  const [showPaste, setShowPaste] = useState(false);
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
   const keyRef = useRef(existing?.idempotencyKey ?? crypto.randomUUID());
 
   // Suggestion memory, prefetched once at open; filtered + ranked
@@ -386,6 +395,53 @@ export default function SegmentSheet({
     }
   }
 
+  async function duplicate() {
+    if (!segment) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api(
+        `/api/m/itineraries/${itineraryId}/segments/${segment.id}/duplicate`,
+        {
+          method: "POST",
+          headers: { "Idempotency-Key": crypto.randomUUID() },
+        }
+      );
+      if (res.ok) {
+        clearDraft();
+        onDuplicated?.();
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (res.status === 401) setSessionExpired(true);
+      else setError(data?.error?.message ?? "Couldn't duplicate it. Try again.");
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Paste-a-booking apply (slice D): same parser as desktop; the
+  // phone form takes the phone-visible fields (name, times,
+  // route). Flight-leg detail stays desktop-edited, as before.
+  function applyBooking(b: ParsedBooking, source: string) {
+    if (source === "cruise" || source === "hotel-generic") {
+      setPasteNote("That looks like a stay booking — add it under Stays, where Paste a booking fills the stay form.");
+      return;
+    }
+    setPasteNote(null);
+    const route =
+      b.origin && b.destination ? `${b.origin} to ${b.destination}` : "";
+    if (b.flightNumber || route) {
+      setTitle([b.flightNumber, route].filter(Boolean).join(" "));
+    }
+    if (b.departureAt) setStartTime(b.departureAt.slice(11, 16));
+    if (b.arrivalAt) setEndTime(b.arrivalAt.slice(11, 16));
+    if (route) setLocation(route);
+    setShowMore(true);
+  }
+
   async function sortByTimeAgain() {
     if (day.dayId === null) return;
     setBusy(true);
@@ -443,6 +499,16 @@ export default function SegmentSheet({
               <button
                 type="button"
                 disabled={busy || !online}
+                onClick={duplicate}
+                className="w-full rounded-ui border border-ui-border-strong bg-surface text-ui-text font-medium py-3 font-sans min-h-11 transition duration-press active:scale-[0.98] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Duplicate this item
+              </button>
+            )}
+            {editing && (
+              <button
+                type="button"
+                disabled={busy || !online}
                 onClick={remove}
                 className={CTA_DANGER}
               >
@@ -470,6 +536,21 @@ export default function SegmentSheet({
             </button>
           ))}
         </div>
+
+        {type === "travel" && (
+          <div className="mb-3">
+            <button
+              type="button"
+              onClick={() => setShowPaste(true)}
+              className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Paste a booking instead
+            </button>
+            {pasteNote && (
+              <p className="font-sans text-ui-caption text-ui-muted mt-1">{pasteNote}</p>
+            )}
+          </div>
+        )}
 
         {!editing && CHIPS[type]?.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-3">
@@ -579,7 +660,16 @@ export default function SegmentSheet({
                 setPickedLocation(item.label);
               }}
             />
-            <label className={LABEL_CLASSES}>Note</label>
+            <div className="flex items-center justify-between">
+              <label className={LABEL_CLASSES}>Note</label>
+              <button
+                type="button"
+                onClick={() => setShowSnippets(true)}
+                className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Insert saved note
+              </button>
+            </div>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -653,6 +743,25 @@ export default function SegmentSheet({
           <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
             Not saved yet. {error}
           </p>
+        )}
+
+        {showSnippets && (
+          <SnippetSheet
+            zClass="z-[60]"
+            onClose={() => setShowSnippets(false)}
+            onInsert={(content) => {
+              setDescription((cur) => (cur ? cur + "\n" + content : content));
+              setShowMore(true);
+            }}
+          />
+        )}
+
+        {showPaste && (
+          <BookingPasteSheet
+            zClass="z-[60]"
+            onClose={() => setShowPaste(false)}
+            onApply={applyBooking}
+          />
         )}
 
         {sessionExpired ? (

@@ -187,6 +187,42 @@ export async function recordStaySave(
   await safe(tasks);
 }
 
+export interface SectionRecordValues {
+  title?: string | null;
+  baseCity?: string | null;
+}
+
+/**
+ * Change-only section recording (parity fix slice D, 2026-12-01):
+ * same allowlist discipline as recordStaySave/recordSegmentSave —
+ * title and base city only, recorded after the write commits, and
+ * a recording failure never fails the save (safe()).
+ */
+export async function recordSectionSave(
+  oldV: SectionRecordValues | null,
+  newV: SectionRecordValues
+): Promise<void> {
+  const tasks: Promise<void>[] = [];
+  const pairs: [string, string | null, string | null][] = [
+    [
+      FIELD_KEYS.SECTION_TITLE,
+      normOrNull(oldV?.title, normalizeFreeform),
+      normOrNull(newV.title, normalizeFreeform),
+    ],
+    [
+      FIELD_KEYS.SECTION_BASE_CITY,
+      normOrNull(oldV?.baseCity, normalizeFreeform),
+      normOrNull(newV.baseCity, normalizeFreeform),
+    ],
+  ];
+  for (const [fieldKey, oldValue, newValue] of pairs) {
+    if (newValue === oldValue) continue;
+    if (newValue) tasks.push(upsertFieldValue({ fieldKey, value: newValue }));
+    if (oldValue) tasks.push(decrementFieldValue(fieldKey, oldValue));
+  }
+  await safe(tasks);
+}
+
 export async function recordSegmentSave(
   oldV: SegmentRecordValues | null,
   newV: SegmentRecordValues

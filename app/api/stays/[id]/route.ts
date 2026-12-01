@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
-import { updateStay, deleteStay, getStayById } from "@/lib/itineraries";
+import { updateStay, getStayById, getSectionById } from "@/lib/itineraries";
 import { recordStaySave } from "@/lib/suggestions/record";
+import { db } from "@/lib/db";
+import { itineraryStays } from "@/drizzle/schema";
+import { eq } from "drizzle-orm";
+import { snapshotStayTombstoneTx } from "@/lib/mobile-api";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) { try {
   await requireAuth();
@@ -34,6 +38,17 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-  await deleteStay(id);
-  return NextResponse.json({ success: true });
+  // Parity fix slice D: snapshot a tombstone first (same 7-day
+  // restore as the phone), atomically with the delete.
+  const stay = await getStayById(id);
+  if (!stay) return NextResponse.json({ success: true, tombstoneId: null });
+  const section = await getSectionById(stay.sectionId);
+  const tombstoneId = db.transaction((tx) => {
+    const tid = section
+      ? snapshotStayTombstoneTx(tx, section.itineraryId, stay)
+      : null;
+    tx.delete(itineraryStays).where(eq(itineraryStays.id, id)).run();
+    return tid;
+  });
+  return NextResponse.json({ success: true, tombstoneId });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

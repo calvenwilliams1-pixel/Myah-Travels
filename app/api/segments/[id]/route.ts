@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
-import { updateSegment, deleteSegment, getSegmentById } from "@/lib/itineraries";
+import { updateSegment, getSegmentById, getDayById, getSectionById } from "@/lib/itineraries";
 import { recordSegmentSave } from "@/lib/suggestions/record";
+import { db } from "@/lib/db";
+import { itinerarySegments } from "@/drizzle/schema";
+import { eq } from "drizzle-orm";
+import { snapshotSegmentTombstoneTx } from "@/lib/mobile-api";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) { try {
   await requireAuth();
@@ -29,6 +33,19 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-  await deleteSegment(id);
-  return NextResponse.json({ success: true });
+  // Parity fix slice D: desktop deletes snapshot a tombstone first
+  // (same 7-day restore as the phone). The snapshot and the delete
+  // land in one transaction so a failure never loses the item.
+  const segment = await getSegmentById(id);
+  if (!segment) return NextResponse.json({ success: true, tombstoneId: null });
+  const day = await getDayById(segment.dayId);
+  const section = day ? await getSectionById(day.sectionId) : null;
+  const tombstoneId = db.transaction((tx) => {
+    const tid = section
+      ? snapshotSegmentTombstoneTx(tx, section.itineraryId, segment)
+      : null;
+    tx.delete(itinerarySegments).where(eq(itinerarySegments.id, id)).run();
+    return tid;
+  });
+  return NextResponse.json({ success: true, tombstoneId });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, like, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   itineraries,
@@ -385,14 +385,29 @@ export interface TripOverview {
   portalId: number | null;
   portalName: string | null;
   revision: number;
+  isArchived: boolean;
   /** True when the itinerary changed after a client last viewed it. */
   updatedSinceView: boolean;
   /** ISO timestamp of the most recent client view, if any. */
   lastViewedAt: string | null;
 }
 
+export interface TripsOverviewFilter {
+  /** Title search (desktop Itinerary Library parity). */
+  q?: string;
+  filter?: "all" | "live" | "archived";
+}
+
 /** Itinerary list for the companion app's Trips tab. */
-export async function getTripsOverview(): Promise<TripOverview[]> {
+export async function getTripsOverview(
+  opts: TripsOverviewFilter = {}
+): Promise<TripOverview[]> {
+  const conditions: Parameters<typeof and>[0][] = [isNull(itineraries.deletedAt)];
+  if (opts.filter === "live") conditions.push(eq(itineraries.isArchived, false));
+  if (opts.filter === "archived") conditions.push(eq(itineraries.isArchived, true));
+  const q = (opts.q ?? "").trim();
+  if (q) conditions.push(like(itineraries.title, "%" + q + "%"));
+
   const rows = await db
     .select({
       id: itineraries.id,
@@ -400,9 +415,11 @@ export async function getTripsOverview(): Promise<TripOverview[]> {
       portalId: itineraries.portalId,
       portalName: portals.name,
       revision: itineraries.revision,
+      isArchived: itineraries.isArchived,
     })
     .from(itineraries)
     .leftJoin(portals, eq(itineraries.portalId, portals.id))
+    .where(and(...conditions))
     .orderBy(desc(itineraries.id));
 
   const itinViews = await db
@@ -429,6 +446,7 @@ export async function getTripsOverview(): Promise<TripOverview[]> {
       portalId: r.portalId,
       portalName: r.portalName,
       revision: r.revision,
+      isArchived: r.isArchived,
       updatedSinceView,
       lastViewedAt,
     };

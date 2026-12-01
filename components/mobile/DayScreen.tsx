@@ -12,9 +12,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { MobileDay, MobileItineraryPayload, MobileSegment } from "@/lib/mobile-api";
+import type { TripChecks } from "@/lib/itineraries/checks";
 import SegmentSheet, { readDraft, type SavedSegmentResult } from "./SegmentSheet";
+import BulkAddSheet from "./BulkAddSheet";
+import CopyFromTripSheet from "./CopyFromTripSheet";
 import { Icon } from "@/components/ui/Icon";
 import { EmptyState } from "@/components/ui/EmptyState";
+
+export type DayScreenPayload = MobileItineraryPayload & { checks?: TripChecks | null };
 
 const TYPE_LABELS: Record<string, string> = {
   activity: "Activity",
@@ -59,9 +64,13 @@ function todayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
-export default function DayScreen({ initial }: { initial: MobileItineraryPayload }) {
+export default function DayScreen({ initial }: { initial: DayScreenPayload }) {
   const itineraryId = initial.itinerary.id;
   const [days, setDays] = useState<MobileDay[]>(initial.days);
+  const [sections, setSections] = useState(initial.sections ?? []);
+  const [checks, setChecks] = useState<TripChecks | null>(initial.checks ?? null);
+  const [showBulk, setShowBulk] = useState(false);
+  const [showCopy, setShowCopy] = useState(false);
   const [revision, setRevision] = useState(initial.itinerary.revision);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     let last: string | null = null;
@@ -116,8 +125,10 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
         return;
       }
       if (res.ok) {
-        const data = (await res.json()) as MobileItineraryPayload;
+        const data = (await res.json()) as DayScreenPayload;
         setDays(data.days);
+        setSections(data.sections ?? []);
+        setChecks(data.checks ?? null);
         setRevision(data.itinerary.revision);
       }
     } catch {}
@@ -269,8 +280,46 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
     return <EmptyState icon={CalendarPlus} title="This trip has no days yet." />;
   }
 
+  const selectedSection = selectedDay.sectionId
+    ? sections.find((s) => s.id === selectedDay.sectionId)
+    : undefined;
+
   return (
     <div>
+      {/* Trip checks — advisory only, never blocks saving (slice D) */}
+      {checks && (checks.warnings.length > 0 || checks.nights.length > 0) && (
+        <div
+          className={`rounded-ui border px-3 py-2 mb-3 ${
+            checks.warnings.length === 0
+              ? "bg-ui-success-bg border-ui-success/30"
+              : "bg-ui-warning-bg border-ui-warning/30"
+          }`}
+        >
+          <p
+            className={`font-sans text-ui-secondary font-medium ${
+              checks.warnings.length === 0 ? "text-ui-success" : "text-ui-warning"
+            }`}
+          >
+            {checks.warnings.length === 0
+              ? `Trip checks passed — ${checks.accountedNights} of ${checks.totalNights} nights have a stay.`
+              : "Worth a look before this goes to the client — nothing here blocks saving:"}
+          </p>
+          {checks.warnings.length > 0 && (
+            <ul className="mt-1 space-y-1 font-sans text-ui-caption text-ui-warning list-disc pl-4">
+              {checks.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          )}
+          {checks.nights.length > 0 && (
+            <p className="mt-1 font-sans text-ui-caption text-ui-muted">
+              Nights with a stay:{" "}
+              {checks.nights.map((n) => `${n.sectionTitle} ${n.accounted}/${n.total}`).join(" · ")}
+            </p>
+          )}
+        </div>
+      )}
+
       <div
         ref={stripRef}
         className="flex gap-2 overflow-x-auto pb-2 -mx-4 px-4"
@@ -298,6 +347,12 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
 
       {selectedDay.title && (
         <h2 className="font-sans text-ui-row font-semibold  text-ui-text mt-2">{selectedDay.title}</h2>
+      )}
+      {selectedSection && (
+        <p className="font-sans text-ui-caption text-ui-muted mt-1">
+          Part of: {selectedSection.title}
+          {selectedSection.baseCity ? ` · ${selectedSection.baseCity}` : ""}
+        </p>
       )}
       {selectedDay.orderMode === "manual" && selectedDay.segments.length > 0 && (
         <p className="text-ui-caption text-ui-muted mt-1">This day is in your order.</p>
@@ -344,6 +399,23 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
         + Add
       </button>
 
+      <div className="grid grid-cols-2 gap-2 mt-2">
+        <button
+          type="button"
+          onClick={() => setShowBulk(true)}
+          className="rounded-ui border border-ui-border-strong bg-surface px-3 py-2 font-sans text-ui-secondary font-medium text-ui-text min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          Add several at once
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowCopy(true)}
+          className="rounded-ui border border-ui-border-strong bg-surface px-3 py-2 font-sans text-ui-secondary font-medium text-ui-text min-h-11 transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          Copy from another trip
+        </button>
+      </div>
+
       {draftRestored && sheet && (
         <p className="text-ui-caption text-ui-muted mt-2">Welcome back — your entry is still here.</p>
       )}
@@ -379,6 +451,32 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
         </div>
       )}
 
+      {showBulk && (
+        <BulkAddSheet
+          itineraryId={itineraryId}
+          date={selectedDay.date}
+          dateLabel={fmtDayLabel(selectedDay.date)}
+          onClose={() => setShowBulk(false)}
+          onSaved={() => {
+            setShowBulk(false);
+            refetch();
+          }}
+        />
+      )}
+
+      {showCopy && (
+        <CopyFromTripSheet
+          itineraryId={itineraryId}
+          date={selectedDay.date}
+          dateLabel={fmtDayLabel(selectedDay.date)}
+          onClose={() => setShowCopy(false)}
+          onCopied={() => {
+            setShowCopy(false);
+            refetch();
+          }}
+        />
+      )}
+
       {sheet && (
         <SegmentSheet
           itineraryId={itineraryId}
@@ -394,6 +492,10 @@ export default function DayScreen({ initial }: { initial: MobileItineraryPayload
           onSaved={handleSaved}
           onRemoved={handleRemoved}
           onReordered={handleReordered}
+          onDuplicated={() => {
+            setSheet(null);
+            refetch();
+          }}
         />
       )}
 

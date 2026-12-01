@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { MobileApiError } from "@/lib/mobile-api";
 import { withIdempotencyAsync } from "@/lib/mobile-api/people";
 import { createTripComposite, parseCreateTrip } from "@/lib/mobile-api/trips";
+import { getTripsOverview } from "@/lib/tracking";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -12,6 +13,17 @@ import {
 } from "@/lib/mobile-api/http";
 
 export const dynamic = "force-dynamic";
+
+/** Trip list for pickers (copy-from, use-as-template). */
+export async function GET() {
+  try {
+    await requireMobileAuth();
+    const trips = await getTripsOverview();
+    return mobileJson({ trips });
+  } catch (err) {
+    return mobileError(err);
+  }
+}
 
 /** Create a whole trip (portal + itinerary + first section). */
 export async function POST(req: NextRequest) {

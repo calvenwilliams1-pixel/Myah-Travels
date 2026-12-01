@@ -20,6 +20,10 @@ interface SectionEditorProps {
   portalBounds: PortalBounds;
   onChanged: () => void;
   onDelete: () => void;
+  /** Section reorder (parity fix slice D): position in the list. */
+  index?: number;
+  total?: number;
+  onMove?: (direction: "up" | "down") => void;
 }
 
 export default function SectionEditor({
@@ -27,6 +31,9 @@ export default function SectionEditor({
   portalBounds,
   onChanged,
   onDelete,
+  index = 0,
+  total = 1,
+  onMove,
 }: SectionEditorProps) {
   const [showAddStay, setShowAddStay] = useState(false);
   const [showAddDay, setShowAddDay] = useState(false);
@@ -53,14 +60,38 @@ export default function SectionEditor({
             placeholder="Section title"
           />
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onDelete}
-          className="text-red-500 shrink-0"
-        >
-          Delete Section
-        </Button>
+        <div className="flex items-center gap-1 shrink-0">
+          {onMove && total > 1 && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onMove("up")}
+                disabled={index === 0}
+                title="Move section up"
+              >
+                Move up
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onMove("down")}
+                disabled={index === total - 1}
+                title="Move section down"
+              >
+                Move down
+              </Button>
+            </>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onDelete}
+            className="text-red-500"
+          >
+            Delete Section
+          </Button>
+        </div>
       </div>
 
       {/* Base city */}

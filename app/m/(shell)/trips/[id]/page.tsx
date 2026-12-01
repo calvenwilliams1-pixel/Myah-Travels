@@ -15,6 +15,8 @@ import {
 } from "@/lib/mobile-api/documents";
 import DayScreen from "@/components/mobile/DayScreen";
 import LookSection from "@/components/mobile/LookSection";
+import SectionsSection from "@/components/mobile/SectionsSection";
+import { getTripChecksForMobile } from "@/lib/mobile-api/itinerary-tools";
 import { themePacksEnabled } from "@/lib/theme/packs";
 import StaysSection from "@/components/mobile/StaysSection";
 import PeopleSection from "@/components/mobile/PeopleSection";
@@ -43,6 +45,9 @@ export default async function MobileTripPage({
     if (err instanceof MobileApiError && err.status === 404) notFound();
     throw err;
   }
+  // Advisory trip checks for the first paint (slice D); the day
+  // screen refreshes them with every refetch.
+  const checks = await getTripChecksForMobile(itineraryId).catch(() => null);
 
   const itinerary = await getItineraryById(itineraryId);
   const portalId = itinerary?.portalId ?? null;
@@ -123,6 +128,7 @@ export default async function MobileTripPage({
       >
         {[
           ["#plan", "Plan"],
+          ["#parts", "Parts"],
           ["#stays", "Stays"],
           ...(portalId !== null
             ? [
@@ -130,7 +136,7 @@ export default async function MobileTripPage({
                 ["#documents", "Documents"],
               ]
             : []),
-          ...(themePacksEnabled() ? [["#look", "Look"]] : []),
+          ["#look", "Look"],
         ].map(([href, label]) => (
           <a
             key={href}
@@ -151,7 +157,11 @@ export default async function MobileTripPage({
       </nav>
 
       <section id="plan" className="scroll-mt-28">
-        <DayScreen initial={payload} />
+        <DayScreen initial={{ ...payload, checks }} />
+      </section>
+
+      <section id="parts" className="scroll-mt-28 mt-12">
+        <SectionsSection itineraryId={itineraryId} />
       </section>
 
       <section id="stays" className="scroll-mt-28 mt-12">
@@ -180,15 +190,17 @@ export default async function MobileTripPage({
         </>
       )}
 
-      {themePacksEnabled() && (
-        <section id="look" className="scroll-mt-28 mt-12">
-          <LookSection
-            itineraryId={itineraryId}
-            themePack={itinerary?.themePack ?? null}
-            themeArt={itinerary?.themeArt ?? null}
-          />
-        </section>
-      )}
+      <section id="look" className="scroll-mt-28 mt-12">
+        <LookSection
+          itineraryId={itineraryId}
+          themePack={itinerary?.themePack ?? null}
+          themeArt={itinerary?.themeArt ?? null}
+          themePreset={itinerary?.themePreset ?? null}
+          fontPairing={itinerary?.fontPairing ?? null}
+          timezone={itinerary?.timezone ?? null}
+          packsEnabled={themePacksEnabled()}
+        />
+      </section>
     </div>
   );
 }

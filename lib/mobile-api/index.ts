@@ -502,6 +502,55 @@ function purgeExpiredTombstones(tx: Tx): void {
   );
 }
 
+/**
+ * Snapshot a segment + its legs into a tombstone (shared with the
+ * desktop delete route since parity fix slice D, so both surfaces
+ * offer the same 7-day restore). Caller deletes the row after.
+ */
+export function snapshotSegmentTombstoneTx(
+  tx: Tx,
+  itineraryId: number,
+  segment: SegmentRow
+): number {
+  const legs = tx
+    .select()
+    .from(itineraryTravelLegs)
+    .where(eq(itineraryTravelLegs.segmentId, segment.id))
+    .all();
+  const tombstone = tx
+    .insert(mobileUndoTombstones)
+    .values({
+      kind: "segment",
+      itineraryId,
+      label: segment.title,
+      payloadJson: JSON.stringify({ segment, legs }),
+      expiresAt: tombstoneExpiry(),
+    })
+    .returning()
+    .get();
+  return tombstone.id;
+}
+
+/** Snapshot a stay into a tombstone (desktop parity, slice D). */
+export function snapshotStayTombstoneTx(
+  tx: Tx,
+  itineraryId: number,
+  stay: typeof itineraryStays.$inferSelect
+): number {
+  const tombstone = tx
+    .insert(mobileUndoTombstones)
+    .values({
+      kind: "stay",
+      itineraryId,
+      label: stay.hotelName,
+      payloadJson: JSON.stringify({ stay }),
+      expiresAt: tombstoneExpiry(),
+    })
+    .returning()
+    .get();
+  return tombstone.id;
+}
+
 export function deleteSegmentComposite(
   tx: Tx,
   itineraryId: number,
@@ -547,22 +596,7 @@ export function deleteSegmentComposite(
 
   // Snapshot the segment and its legs so Undo can restore them with
   // their original ids. SELECT * shape: new columns ride along.
-  const legs = tx
-    .select()
-    .from(itineraryTravelLegs)
-    .where(eq(itineraryTravelLegs.segmentId, segmentId))
-    .all();
-  const tombstone = tx
-    .insert(mobileUndoTombstones)
-    .values({
-      kind: "segment",
-      itineraryId,
-      label: segment.title,
-      payloadJson: JSON.stringify({ segment, legs }),
-      expiresAt: tombstoneExpiry(),
-    })
-    .returning()
-    .get();
+  const tombstoneId = snapshotSegmentTombstoneTx(tx, itineraryId, segment);
 
   tx.delete(itinerarySegments).where(eq(itinerarySegments.id, segmentId)).run();
   purgeExpiredTombstones(tx);
@@ -570,7 +604,7 @@ export function deleteSegmentComposite(
     status: 200,
     payload: {
       deleted: true,
-      tombstoneId: tombstone.id,
+      tombstoneId,
       itineraryRevision: readRevision(tx, itineraryId),
     },
   };
@@ -753,14 +787,37 @@ export interface MobileSegment {
 export interface MobileDay {
   date: string;
   dayId: number | null;
+  /** Owning section (parity fix slice D); null for synthetic days. */
+  sectionId: number | null;
   title: string | null;
   dayNumber: number | null;
   orderMode: string;
   segments: MobileSegment[];
 }
 
+export interface MobileSectionSummary {
+  id: number;
+  title: string;
+  baseCity: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  position: number | null;
+  themePresetOverride: string | null;
+  timezone: string | null;
+}
+
 export interface MobileItineraryPayload {
-  itinerary: { id: number; title: string; revision: number };
+  itinerary: {
+    id: number;
+    title: string;
+    revision: number;
+    themePreset: string | null;
+    fontPairing: string | null;
+    timezone: string | null;
+    themePack: string | null;
+    themeArt: string | null;
+  };
+  sections: MobileSectionSummary[];
   days: MobileDay[];
 }
 
@@ -832,6 +889,7 @@ export async function getItineraryForMobile(
     days.push({
       date,
       dayId: day?.id ?? null,
+      sectionId: day?.sectionId ?? null,
       title: day?.title ?? null,
       dayNumber: day?.dayNumber ?? null,
       orderMode: day?.orderMode ?? "time",
@@ -840,7 +898,26 @@ export async function getItineraryForMobile(
   }
 
   return {
-    itinerary: { id: itinerary.id, title: itinerary.title, revision: itinerary.revision },
+    itinerary: {
+      id: itinerary.id,
+      title: itinerary.title,
+      revision: itinerary.revision,
+      themePreset: itinerary.themePreset,
+      fontPairing: itinerary.fontPairing,
+      timezone: itinerary.timezone,
+      themePack: itinerary.themePack,
+      themeArt: itinerary.themeArt,
+    },
+    sections: sections.map((s) => ({
+      id: s.id,
+      title: s.title,
+      baseCity: s.baseCity,
+      startDate: s.startDate,
+      endDate: s.endDate,
+      position: s.position,
+      themePresetOverride: s.themePresetOverride,
+      timezone: s.timezone,
+    })),
     days,
   };
 }

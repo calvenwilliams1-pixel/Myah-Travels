@@ -11,6 +11,8 @@ import { CTA_DANGER, CTA_PRIMARY } from "@/components/ui/cta-classes";
 import SuggestionList, { type SuggestionItem } from "@/components/mobile/SuggestionList";
 import { filterAndRank } from "@/lib/client/suggestion-rank";
 import { useToast } from "@/components/ui/toast/ToastProvider";
+import BookingPasteSheet from "@/components/mobile/BookingPasteSheet";
+import type { ParsedBooking } from "@/lib/suggestions/parseBooking";
 
 export interface StayCardData {
   id: number;
@@ -93,6 +95,9 @@ export default function StaySheet({
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPaste, setShowPaste] = useState(false);
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
+  const [portsList, setPortsList] = useState("");
   const keyRef = useRef(crypto.randomUUID());
 
   useEffect(() => {
@@ -175,6 +180,7 @@ export default function StaySheet({
         deck: kind === "cruise" ? deck.trim() || null : null,
         embarkPort: kind === "cruise" ? embarkPort.trim() || null : null,
         disembarkPort: kind === "cruise" ? disembarkPort.trim() || null : null,
+        ...(kind === "cruise" && portsList ? { portsList } : {}),
         address: address.trim() || null,
         notes: notes.trim() || null,
         imagePath,
@@ -244,6 +250,42 @@ export default function StaySheet({
     }
   }
 
+  // Paste-a-booking apply (slice D): same field mapping as the
+  // desktop AddStayForm. Ports list has no phone field yet, so a
+  // cruise paste fills ship/line/cabin/ports fields it can and
+  // says so; "Lay out sailing days" stays a desktop step.
+  function applyBooking(b: ParsedBooking, source: string) {
+    if (source === "cruise") {
+      setKind("cruise");
+      if (b.ship) setName(b.ship);
+      if (b.cruiseLine) setCruiseLine(b.cruiseLine);
+      if (b.cabin) setCabin(b.cabin);
+      if (b.deck) setDeck(b.deck);
+      if (b.embarkPort) setEmbarkPort(b.embarkPort);
+      if (b.disembarkPort) setDisembarkPort(b.disembarkPort);
+      if (b.checkInDate) setCheckIn(b.checkInDate);
+      if (b.checkOutDate) setCheckOut(b.checkOutDate);
+      if (b.ports && b.ports.length > 0) setPortsList(b.ports.join("\n"));
+      setShowMore(true);
+      setPasteNote(
+        b.ports && b.ports.length > 0
+          ? `Filled from the confirmation — ship, dates${b.cabin ? ", cabin" : ""}, and ${b.ports.length} ports. On the computer, “Lay out sailing days” builds the days from those ports. Check the fields, then save.`
+          : "Filled from the confirmation — check the fields, then save."
+      );
+      return;
+    }
+    if (source === "hotel-generic") {
+      if (b.hotelName) setName(b.hotelName);
+      if (b.hotelAddress) setAddress(b.hotelAddress);
+      if (b.checkInDate) setCheckIn(b.checkInDate);
+      if (b.checkOutDate) setCheckOut(b.checkOutDate);
+      setShowMore(true);
+      setPasteNote("Filled from the confirmation — check the fields, then save.");
+      return;
+    }
+    setPasteNote("That looks like a flight booking — paste it on the travel item instead (Plan, then Travel, then Paste a booking).");
+  }
+
   const canSave = !saving && name.trim() !== "" && checkIn !== "" && checkOut !== "";
 
   return (
@@ -289,6 +331,19 @@ export default function StaySheet({
               {k.label}
             </button>
           ))}
+        </div>
+
+        <div className="mb-3">
+          <button
+            type="button"
+            onClick={() => setShowPaste(true)}
+            className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Paste a booking confirmation instead
+          </button>
+          {pasteNote && (
+            <p className="font-sans text-ui-caption text-ui-muted mt-1">{pasteNote}</p>
+          )}
         </div>
 
         <label className={LABEL_CLASSES}>
@@ -532,6 +587,14 @@ export default function StaySheet({
           <p className="rounded-ui bg-ui-danger-bg border border-ui-danger/20 text-ui-danger text-ui-secondary px-3 py-2 mb-3">
             Not saved yet. {error}
           </p>
+        )}
+
+        {showPaste && (
+          <BookingPasteSheet
+            zClass="z-[60]"
+            onClose={() => setShowPaste(false)}
+            onApply={applyBooking}
+          />
         )}
 
     </Sheet>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
 import { getSectionsForItinerary, createSection } from "@/lib/itineraries";
 import { CreateSectionSchema } from "@/lib/validation/itinerary";
+import { recordSectionSave } from "@/lib/suggestions/record";
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) { try {
   await requireAuth();
@@ -22,5 +23,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!parsed.success) return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
 
   const result = await createSection(itineraryId, parsed.data);
+  // Change-only, allowlisted recording (title/base city only).
+  await recordSectionSave(null, {
+    title: parsed.data.title,
+    baseCity: parsed.data.baseCity ?? null,
+  });
   return NextResponse.json({ success: true, section: result[0] });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
