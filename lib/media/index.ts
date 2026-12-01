@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import {
   media,
+  mediaTags,
   posts,
   guides,
   reviews,
@@ -557,6 +558,9 @@ export interface LibraryPhotoItem {
   alt: string | null;
   category: PhotoCategory;
   label: string | null;
+  /** Hashtags as bare slugs (display adds #). Additive — pickers
+   *  ignore it; the /m/photos detail sheet reads it. */
+  tags: string[];
 }
 
 export interface LibraryPhotoList {
@@ -584,14 +588,17 @@ export function libraryThumbPath(filePath: string): string {
     : photoVariantPath(filePath);
 }
 
-function toLibraryItem(row: {
-  id: number;
-  filePath: string;
-  fileName: string | null;
-  altText: string | null;
-  caption: string | null;
-  category: string | null;
-}): LibraryPhotoItem {
+function toLibraryItem(
+  row: {
+    id: number;
+    filePath: string;
+    fileName: string | null;
+    altText: string | null;
+    caption: string | null;
+    category: string | null;
+  },
+  tags: string[] = []
+): LibraryPhotoItem {
   return {
     id: row.id,
     path: row.filePath,
@@ -603,7 +610,24 @@ function toLibraryItem(row: {
     alt: row.altText || row.caption || row.fileName || null,
     category: normalizePhotoCategory(row.category),
     label: row.caption,
+    tags: [...tags].sort(),
   };
+}
+
+/** One batch query for the hashtags of a page of photos. */
+async function loadTagsFor(ids: number[]): Promise<Map<number, string[]>> {
+  const map = new Map<number, string[]>();
+  if (ids.length === 0) return map;
+  const rows = await db
+    .select({ mediaId: mediaTags.mediaId, tag: mediaTags.tag })
+    .from(mediaTags)
+    .where(inArray(mediaTags.mediaId, ids));
+  for (const r of rows) {
+    const list = map.get(r.mediaId) ?? [];
+    list.push(r.tag);
+    map.set(r.mediaId, list);
+  }
+  return map;
 }
 
 /**
@@ -615,6 +639,12 @@ function toLibraryItem(row: {
 export async function listItineraryPhotos(opts: {
   category?: string | null;
   q?: string | null;
+  /**
+   * Exact hashtag filter (bare slug, already normalized by the
+   * caller). Applied as EXISTS — never a raw JOIN, which would
+   * duplicate multi-tag photos and break keyset pagination.
+   */
+  tag?: string | null;
   limit?: number;
   cursor?: number | null;
   property?: string | null;
@@ -678,11 +708,23 @@ export async function listItineraryPhotos(opts: {
       conditions.push(eq(media.category, opts.category));
     }
   }
+  if (opts.tag != null) {
+    conditions.push(
+      sql`exists (select 1 from media_tags mt where mt.media_id = ${media.id} and mt.tag = ${opts.tag})`
+    );
+  }
   const q = opts.q?.trim();
   if (q) {
     const pattern = `%${escapeLikePattern(q)}%`;
+    // Hashtag search: a leading # is display-only, so strip it;
+    // the tag branch escapes %/_ and names the escape char.
+    const tagPattern = `%${escapeLikePattern(q.replace(/^#/, ""))}%`;
     conditions.push(
-      or(like(media.caption, pattern), like(media.fileName, pattern))!
+      or(
+        like(media.caption, pattern),
+        like(media.fileName, pattern),
+        sql`exists (select 1 from media_tags mt where mt.media_id = ${media.id} and mt.tag like ${tagPattern} escape '\\')`
+      )!
     );
   }
   if (opts.cursor != null && Number.isFinite(opts.cursor)) {
@@ -703,7 +745,8 @@ export async function listItineraryPhotos(opts: {
     .orderBy(desc(media.id))
     .limit(limit);
 
-  const items = rows.map(toLibraryItem);
+  const tagsById = await loadTagsFor(rows.map((r) => r.id));
+  const items = rows.map((r) => toLibraryItem(r, tagsById.get(r.id) ?? []));
   const nextCursor = items.length === limit ? items[items.length - 1].id : null;
 
   const [hiddenCountRow] = await db
@@ -740,10 +783,11 @@ export async function listItineraryPhotos(opts: {
       )
       .orderBy(desc(media.id))
       .limit(100);
-    propertyItems = candidates
+    const matched = candidates
       .filter((r) => normalizePropertyName(r.caption) === normalizedProperty)
-      .slice(0, 8)
-      .map(toLibraryItem);
+      .slice(0, 8);
+    const propTags = await loadTagsFor(matched.map((r) => r.id));
+    propertyItems = matched.map((r) => toLibraryItem(r, propTags.get(r.id) ?? []));
   }
 
   return { items, nextCursor, categories, total, propertyItems, hiddenTotal };

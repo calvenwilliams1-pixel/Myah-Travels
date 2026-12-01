@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { mobileError, mobileJson, requireMobileAuth } from "@/lib/mobile-api/http";
 import { listItineraryPhotos, listLogoCandidates } from "@/lib/media";
+import { normaliseTagName } from "@/lib/content";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +25,13 @@ export async function GET(req: NextRequest) {
     const limitRaw = parseInt(url.searchParams.get("limit") || "24", 10);
     const cursorRaw = url.searchParams.get("cursor");
     const cursor = cursorRaw ? parseInt(cursorRaw, 10) : null;
+    const tagRaw = url.searchParams.get("tag");
     const result = await listItineraryPhotos({
       category: url.searchParams.get("category"),
       q: url.searchParams.get("q"),
+      // Exact hashtag filter; normalized with the shared tag
+      // normalizer so ?tag=%23Japan and ?tag=japan agree.
+      tag: tagRaw === null ? null : normaliseTagName(tagRaw),
       limit: isNaN(limitRaw) ? 24 : limitRaw,
       cursor: cursor !== null && !isNaN(cursor) ? cursor : null,
       property: url.searchParams.get("property"),

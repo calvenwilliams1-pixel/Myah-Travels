@@ -11,10 +11,11 @@
 // PATCH, last-write-wins (single-user library, no 409 — same
 // call as the content library).
 
-import { and, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { activityLog, media } from "@/drizzle/schema";
+import { activityLog, media, mediaTags } from "@/drizzle/schema";
+import { normaliseTagName } from "@/lib/content";
 import { MobileApiError } from "./index";
 import { parseStrict } from "./portals";
 import {
@@ -36,6 +37,68 @@ type MediaRow = typeof media.$inferSelect;
 const GENERIC = "Something went wrong. Please try again.";
 export const MAX_CAPTION_POINTS = 120;
 export const MAX_ALT_POINTS = 200;
+export const MAX_TAGS_PER_PHOTO = 10;
+export const MAX_TAG_LENGTH = 30;
+
+/**
+ * Normalize + validate a whole hashtag array for one photo.
+ * Reuses normaliseTagName (lib/content) — the post-tag
+ * normalizer — so photos and posts share one tag vocabulary:
+ * trim, lowercase, one leading # stripped, spaces → hyphens,
+ * [a-z0-9-] only. Input the normalizer would have to silently
+ * strip (emoji, inner #, accents, punctuation) is REJECTED with
+ * a 400 field error instead of being mangled; duplicates after
+ * normalization are deduped silently. ≤10 tags per photo,
+ * ≤30 chars per tag (post-normalize).
+ */
+export function normalisePhotoTags(raw: string[]): string[] {
+  const fields: Record<string, string> = {};
+  const out: string[] = [];
+  const seen = new Set<string>();
+  raw.forEach((value, i) => {
+    const body = value.trim().replace(/^#/, "");
+    if (body === "") {
+      fields[`tags[${i}]`] = "That hashtag is empty.";
+      return;
+    }
+    if (/[^A-Za-z0-9 -]/.test(body)) {
+      fields[`tags[${i}]`] =
+        "Hashtags can only use letters, numbers, spaces and hyphens.";
+      return;
+    }
+    const slug = normaliseTagName(value);
+    if (slug === "") {
+      fields[`tags[${i}]`] = "That hashtag is empty.";
+      return;
+    }
+    if (slug.length > MAX_TAG_LENGTH) {
+      fields[`tags[${i}]`] =
+        "That hashtag is too long. Keep it under 30 characters.";
+      return;
+    }
+    if (!seen.has(slug)) {
+      seen.add(slug);
+      out.push(slug);
+    }
+  });
+  if (Object.keys(fields).length > 0) {
+    throw new MobileApiError(
+      400,
+      "validation_failed",
+      Object.values(fields)[0],
+      fields
+    );
+  }
+  if (out.length > MAX_TAGS_PER_PHOTO) {
+    throw new MobileApiError(
+      400,
+      "validation_failed",
+      "A photo can have up to 10 hashtags.",
+      { tags: "A photo can have up to 10 hashtags." }
+    );
+  }
+  return out;
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -99,13 +162,22 @@ const patchMediaSchema = z
     category: categorySchema.optional(),
     altText: altTextSchema.optional(),
     hidden: z.boolean().optional(),
+    // Whole-array hashtag replace; normalized + validated in
+    // parsePatchMedia (per-index field errors need custom keys).
+    tags: z.array(z.string()).max(50).optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing to change." });
 export type PatchMediaInput = z.infer<typeof patchMediaSchema>;
 
 export function parsePatchMedia(body: unknown): PatchMediaInput {
-  return parseStrict(patchMediaSchema, body);
+  const input = parseStrict(patchMediaSchema, body);
+  if (input.tags !== undefined) {
+    // Normalized before the idempotency hash, so "#Japan" and
+    // "japan" replay as the same request.
+    input.tags = normalisePhotoTags(input.tags);
+  }
+  return input;
 }
 
 export interface MobileMediaDetail {
@@ -119,9 +191,14 @@ export interface MobileMediaDetail {
   hidden: boolean;
   uploadedAt: string | null;
   fileName: string | null;
+  /** Hashtags as bare slugs (display adds #). Additive. */
+  tags: string[];
 }
 
-export function mediaDetailPayload(row: MediaRow): MobileMediaDetail {
+export function mediaDetailPayload(
+  row: MediaRow,
+  tags: string[] = []
+): MobileMediaDetail {
   return {
     id: row.id,
     path: row.filePath,
@@ -135,7 +212,27 @@ export function mediaDetailPayload(row: MediaRow): MobileMediaDetail {
     hidden: row.deletedAt != null,
     uploadedAt: row.uploadedAt,
     fileName: row.fileName,
+    tags: [...tags].sort(),
   };
+}
+
+function loadPhotoTagsTx(tx: Tx, id: number): string[] {
+  return tx
+    .select({ tag: mediaTags.tag })
+    .from(mediaTags)
+    .where(eq(mediaTags.mediaId, id))
+    .orderBy(asc(mediaTags.tag))
+    .all()
+    .map((r) => r.tag);
+}
+
+async function loadPhotoTags(id: number): Promise<string[]> {
+  const rows = await db
+    .select({ tag: mediaTags.tag })
+    .from(mediaTags)
+    .where(eq(mediaTags.mediaId, id))
+    .orderBy(asc(mediaTags.tag));
+  return rows.map((r) => r.tag);
 }
 
 /**
@@ -157,7 +254,8 @@ function loadPhotoTx(tx: Tx, id: number): MediaRow {
 }
 
 export function getMediaDetailTx(tx: Tx, id: number): MobileMediaDetail {
-  return mediaDetailPayload(loadPhotoTx(tx, id));
+  const row = loadPhotoTx(tx, id);
+  return mediaDetailPayload(row, loadPhotoTagsTx(tx, id));
 }
 
 export function patchMediaComposite(
@@ -198,8 +296,31 @@ export function patchMediaComposite(
     }
   }
 
+  // Whole-array hashtag replace (tags arrive normalized from
+  // parsePatchMedia). Same scope guard as every other field:
+  // loadPhotoTx already 404'd non-itinerary-photos rows.
+  let nextTags: string[] | null = null;
+  if (input.tags !== undefined) {
+    const current = loadPhotoTagsTx(tx, id);
+    const next = [...input.tags].sort();
+    if (JSON.stringify(current) !== JSON.stringify(next)) {
+      nextTags = next;
+      changes.push({ field: "tags", from: current, to: next });
+    }
+  }
+
   if (changes.length > 0) {
-    tx.update(media).set(updates).where(eq(media.id, id)).run();
+    if (Object.keys(updates).length > 0) {
+      tx.update(media).set(updates).where(eq(media.id, id)).run();
+    }
+    if (nextTags !== null) {
+      tx.delete(mediaTags).where(eq(mediaTags.mediaId, id)).run();
+      for (const tag of nextTags) {
+        tx.insert(mediaTags)
+          .values({ mediaId: id, tag, createdAt: nowIso() })
+          .run();
+      }
+    }
     tx.insert(activityLog)
       .values({
         userId,
@@ -212,7 +333,10 @@ export function patchMediaComposite(
   }
 
   const updated = tx.select().from(media).where(eq(media.id, id)).get()!;
-  return { status: 200, payload: { media: mediaDetailPayload(updated) } };
+  return {
+    status: 200,
+    payload: { media: mediaDetailPayload(updated, loadPhotoTagsTx(tx, id)) },
+  };
 }
 
 export { GENERIC as MEDIA_GENERIC };
@@ -241,5 +365,31 @@ export async function getMediaWithUsage(
     throw new MobileApiError(404, "media_not_found", "That photo is gone.");
   }
   const refs = await findMediaReferences(row.filePath);
-  return { media: mediaDetailPayload(row), usage: { count: refs.length, refs } };
+  const tags = await loadPhotoTags(id);
+  return {
+    media: mediaDetailPayload(row, tags),
+    usage: { count: refs.length, refs },
+  };
+}
+
+export interface PhotoTagCount {
+  tag: string;
+  count: number;
+}
+
+/**
+ * Every hashtag on a visible (not hidden) library photo, with
+ * how many photos carry it, most-used first. Hidden photos are
+ * excluded so counts and suggestions never point at photos the
+ * pickers can't show. Tags themselves survive hide/put-back.
+ */
+export async function listPhotoTagCounts(): Promise<PhotoTagCount[]> {
+  const rows = await db
+    .select({ tag: mediaTags.tag, count: sql<number>`count(*)` })
+    .from(mediaTags)
+    .innerJoin(media, eq(media.id, mediaTags.mediaId))
+    .where(and(eq(media.folder, PHOTO_FOLDER), isNull(media.deletedAt)))
+    .groupBy(mediaTags.tag)
+    .orderBy(desc(sql`count(*)`), asc(mediaTags.tag));
+  return rows.map((r) => ({ tag: r.tag, count: Number(r.count) }));
 }

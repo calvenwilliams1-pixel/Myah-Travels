@@ -23,6 +23,7 @@ export { portalFaqs } from "./portal-faqs";
 export { emailQueue } from "./email-queue";
 export { emailSuppressions } from "./email-suppressions";
 export { media } from "./media";
+export { mediaTags } from "./media-tags";
 export { certifications } from "./certifications";
 export { settings } from "./settings";
 export { pages } from "./pages";
