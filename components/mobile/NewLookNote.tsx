@@ -44,8 +44,9 @@ export default function NewLookNote() {
   if (visible === null) return null;
 
   function dismiss() {
+    const upto = visible;
     try {
-      for (let i = 0; i <= visible; i += 1) {
+      for (let i = 0; i <= upto; i += 1) {
         window.localStorage.setItem(NOTES[i].key, "1");
       }
     } catch {

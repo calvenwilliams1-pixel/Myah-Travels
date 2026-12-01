@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, X } from "lucide-react";
 import PhotoField from "@/components/shared/PhotoField";
+import { Icon } from "@/components/ui/Icon";
 import { IconButton } from "@/components/ui/IconButton";
 import { INPUT_CLASSES, LABEL_CLASSES, SELECT_CLASSES, TEXTAREA_CLASSES } from "@/components/ui/Field";
 import { Sheet } from "@/components/ui/Sheet";
