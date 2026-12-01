@@ -96,6 +96,7 @@ function detailFromItem(item: LibraryPhotoItem, hidden: boolean): MobileMediaDet
     hidden,
     uploadedAt: null,
     fileName: null,
+    tags: item.tags ?? [],
   };
 }
 
@@ -367,6 +368,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           hidden: false,
           uploadedAt: null,
           fileName: file.name,
+          tags: [],
         };
       }
       void fetchList({ category, q, cursor: null, hidden: false }, false);
