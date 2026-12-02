@@ -201,6 +201,59 @@ export function isOptOutEntry(raw: unknown): boolean {
   );
 }
 
+/**
+ * True for a storage-quota failure thrown by Cache.put. Browsers
+ * surface it as a DOMException named "QuotaExceededError" — the
+ * name check is the portable signal the worker has always used.
+ */
+export function isQuotaError(err: unknown): boolean {
+  return (
+    !!err &&
+    typeof err === "object" &&
+    (err as { name?: unknown }).name === "QuotaExceededError"
+  );
+}
+
+/**
+ * Cache.put with one quota recovery (bug-hunt pwa R6). The retry
+ * copy is cloned BEFORE the first put: Cache.put consumes the body
+ * it is given, so cloning after a failed put clones a disturbed
+ * body and throws — the old retry could never store anything. On a
+ * quota failure `evict` frees space (the worker passes its
+ * oldest-ended-portal eviction) and the retry stores the pre-put
+ * clone, so a recovered entry always holds the full original body,
+ * never an empty one. Never throws: any failure returns false and
+ * the caller skips the entry; a previous good copy under the same
+ * key is left untouched, since a failed put replaces nothing.
+ */
+export async function putWithQuotaRetry(
+  cache: { put: (key: string, response: Response) => Promise<void> },
+  key: string,
+  response: Response,
+  evict: () => Promise<boolean>
+): Promise<boolean> {
+  const retryCopy = response.clone();
+  try {
+    await cache.put(key, response);
+    return true;
+  } catch (err) {
+    if (!isQuotaError(err)) return false;
+    let evicted = false;
+    try {
+      evicted = await evict();
+    } catch {
+      return false;
+    }
+    if (!evicted) return false;
+    try {
+      await cache.put(key, retryCopy);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 /** Content of <meta name="..."> in an HTML string, either attr order. */
 export function extractMeta(html: string, name: string): string | null {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -365,6 +418,40 @@ function isOptOutEntry(raw) {
   return !!raw && typeof raw === "object" && raw.optedOut === true;
 }
 
+function isQuotaError(err) {
+  return !!err && typeof err === "object" && err.name === "QuotaExceededError";
+}
+
+async function putWithQuotaRetry(cache, key, response, evict) {
+  // Clone BEFORE the first put: cache.put consumes the body it is
+  // given, so a clone taken after a failed put would clone a
+  // disturbed body and throw (bug-hunt pwa R6). The retry copy
+  // must exist while the response is still undisturbed, so a
+  // recovered entry always stores the full original body. Never
+  // throws: any failure returns false and the caller skips the
+  // entry, leaving any previous good copy untouched.
+  const retryCopy = response.clone();
+  try {
+    await cache.put(key, response);
+    return true;
+  } catch (err) {
+    if (!isQuotaError(err)) return false;
+    let evicted = false;
+    try {
+      evicted = await evict();
+    } catch {
+      return false;
+    }
+    if (!evicted) return false;
+    try {
+      await cache.put(key, retryCopy);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 function extractMeta(html, name) {
   const escaped = name.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
   const nameFirst = new RegExp(
@@ -442,11 +529,15 @@ function main() {
 
   async function setRegistry(slug, entry) {
     const cache = await caches.open(REGISTRY_CACHE);
-    await cache.put(
+    // Best-effort (pwa R6): registry bookkeeping must never throw
+    // through a navigation or abort a precache fill on quota.
+    await putWithQuotaRetry(
+      cache,
       registryKey(slug),
       new Response(JSON.stringify(entry), {
         headers: { "Content-Type": "application/json" },
-      })
+      }),
+      () => evictOldestEnded(entry?.portalId ?? null)
     );
   }
 
@@ -497,7 +588,8 @@ function main() {
 
   async function setOptOut(slug, portalId) {
     const cache = await caches.open(REGISTRY_CACHE);
-    await cache.put(
+    await putWithQuotaRetry(
+      cache,
       optOutKey(slug),
       new Response(
         JSON.stringify({
@@ -506,7 +598,8 @@ function main() {
           optedOutAt: new Date().toISOString(),
         }),
         { headers: { "Content-Type": "application/json" } }
-      )
+      ),
+      () => evictOldestEnded(portalId ?? null)
     );
   }
 
@@ -544,7 +637,7 @@ function main() {
   }
 
   /** Fetch + store any missing snapshot assets, then the HTML last. */
-  async function snapshotPage(cache, url, html) {
+  async function snapshotPage(cache, url, html, portalId) {
     const assets = extractAssetUrls(html);
     const precache = extractPrecacheJson(html);
     const perFileCap = precache?.caps?.perFile ?? 5242880;
@@ -571,12 +664,19 @@ function main() {
           if (Number.isNaN(size)) size = (await res.clone().blob()).size;
           if (size > perFileCap) continue;
         }
-        await cache.put(asset, res);
+        await putWithQuotaRetry(cache, asset, res, () => evictOldestEnded(portalId));
       } catch {
         // Best-effort: one bad asset never blocks the page snapshot.
       }
     }
-    await cache.put(stripQueryKey(url), htmlResponse(html));
+    // HTML last, with quota recovery (pwa R6): a failed put keeps
+    // the previous snapshot (a failed put replaces nothing) and
+    // never throws into the navigation or the precache fill — the
+    // live page was already served; only the offline copy waits
+    // for the next successful snapshot.
+    await putWithQuotaRetry(cache, stripQueryKey(url), htmlResponse(html), () =>
+      evictOldestEnded(portalId)
+    );
   }
 
   async function cacheTotalBytes(cache) {
@@ -639,23 +739,6 @@ function main() {
     return true;
   }
 
-  async function putWithQuotaRetry(cache, key, response, portalId) {
-    try {
-      await cache.put(key, response);
-      return true;
-    } catch (err) {
-      if (err?.name !== "QuotaExceededError") return false;
-      const evicted = await evictOldestEnded(portalId);
-      if (!evicted) return false;
-      try {
-        await cache.put(key, response.clone());
-        return true;
-      } catch {
-        return false;
-      }
-    }
-  }
-
   async function precacheFill(precache) {
     const portalId = precache.portalId;
     const slug = precache.slug;
@@ -692,7 +775,7 @@ function main() {
         if (stateAction(extractMeta(html, "mct-portal-state"), extractMeta(html, "mct-portal-pwa")) !== "update") {
           continue;
         }
-        await snapshotPage(cache, pageUrl, html);
+        await snapshotPage(cache, pageUrl, html, portalId);
       } catch {
         // Offline mid-fill: keep whatever landed.
       }
@@ -708,7 +791,7 @@ function main() {
         if (res.status !== 200) continue;
         const size = (await res.clone().blob()).size;
         if (!withinCaps(size, caps, total)) continue;
-        if (await putWithQuotaRetry(cache, doc.url, res, portalId)) total += size;
+        if (await putWithQuotaRetry(cache, doc.url, res, () => evictOldestEnded(portalId))) total += size;
       } catch {
         // Skip this document; the marker stays "open once online".
       }
@@ -720,7 +803,7 @@ function main() {
       try {
         if (await cache.match(photoUrl)) continue;
         const res = await fetch(photoUrl, { credentials: "same-origin" });
-        if (res.status === 200) await putWithQuotaRetry(cache, photoUrl, res, portalId);
+        if (res.status === 200) await putWithQuotaRetry(cache, photoUrl, res, () => evictOldestEnded(portalId));
       } catch {
         // Best-effort.
       }
@@ -849,7 +932,7 @@ function main() {
             );
           }
           const cache = await caches.open(contentCacheName(portalId));
-          event.waitUntil(snapshotPage(cache, url, html));
+          event.waitUntil(snapshotPage(cache, url, html, portalId));
           const precache = extractPrecacheJson(html);
           if (precache) event.waitUntil(precacheFill(precache));
         }
@@ -962,7 +1045,9 @@ function main() {
     const res = await fetch(request);
     if (res.status === 200) {
       const shared = await caches.open(SHARED_CACHE);
-      await shared.put(request.url, res.clone());
+      // Best-effort (pwa R6): a quota failure must never break the
+      // live asset load — the network response is returned either way.
+      await putWithQuotaRetry(shared, request.url, res.clone(), () => evictOldestEnded(null));
     }
     return res;
   }
@@ -1030,7 +1115,11 @@ function main() {
     if (res.status !== 200) return res;
     if (referrerRegistry?.portalId != null) {
       const target = await caches.open(contentCacheName(referrerRegistry.portalId));
-      await target.put(request.url, res.clone());
+      // Best-effort (pwa R6): a quota failure must never break the
+      // live file load — the network response is returned either way.
+      await putWithQuotaRetry(target, request.url, res.clone(), () =>
+        evictOldestEnded(referrerRegistry.portalId)
+      );
     }
     return res;
   }

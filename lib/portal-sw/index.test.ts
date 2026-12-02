@@ -11,6 +11,8 @@ import {
   isEndedState,
   optOutKey,
   isOptOutEntry,
+  isQuotaError,
+  putWithQuotaRetry,
   extractMeta,
   extractAssetUrls,
   extractPrecacheJson,
@@ -258,6 +260,119 @@ describe("opt-out tombstone (pwa R11)", () => {
   });
 });
 
+describe("putWithQuotaRetry / isQuotaError (pwa R6)", () => {
+  function quotaError() {
+    const err = new Error("quota exceeded");
+    err.name = "QuotaExceededError";
+    return err;
+  }
+
+  // Mock Cache whose put consumes the body (like the real Cache
+  // API) and can be told to fail with quota errors.
+  function mockCache(opts: { failTimes?: number; alwaysFail?: boolean; failWith?: Error } = {}) {
+    const store = new Map<string, string>();
+    let puts = 0;
+    return {
+      store,
+      get puts() {
+        return puts;
+      },
+      async put(key: string, response: Response) {
+        puts++;
+        const body = await response.text(); // consume, like Cache.put
+        if (opts.failWith) throw opts.failWith;
+        if (opts.alwaysFail || puts <= (opts.failTimes ?? 0)) throw quotaError();
+        store.set(key, body);
+      },
+      async match(key: string) {
+        return store.has(key) ? new Response(store.get(key)) : undefined;
+      },
+    };
+  }
+
+  it("stores the full body on first success without evicting", async () => {
+    const cache = mockCache();
+    let evictions = 0;
+    const ok = await putWithQuotaRetry(cache, "/doc.pdf", new Response("FULL-BODY"), async () => {
+      evictions++;
+      return true;
+    });
+    expect(ok).toBe(true);
+    expect(evictions).toBe(0);
+    expect(await (await cache.match("/doc.pdf"))!.text()).toBe("FULL-BODY");
+  });
+
+  it("quota retry stores the FULL original body, never a consumed/empty one", async () => {
+    const cache = mockCache({ failTimes: 1 }); // first put consumes + quota
+    const ok = await putWithQuotaRetry(
+      cache,
+      "/doc.pdf",
+      new Response("FULL-DOCUMENT-BODY-12345"),
+      async () => true // eviction freed space
+    );
+    expect(ok).toBe(true);
+    expect(cache.puts).toBe(2);
+    expect(await (await cache.match("/doc.pdf"))!.text()).toBe("FULL-DOCUMENT-BODY-12345");
+  });
+
+  it("permanent quota failure skips the entry without throwing", async () => {
+    const cache = mockCache({ alwaysFail: true });
+    const ok = await putWithQuotaRetry(cache, "/doc.pdf", new Response("X"), async () => true);
+    expect(ok).toBe(false);
+    expect(await cache.match("/doc.pdf")).toBeUndefined();
+  });
+
+  it("no eviction available means no retry", async () => {
+    const cache = mockCache({ failTimes: 1 });
+    const ok = await putWithQuotaRetry(cache, "/doc.pdf", new Response("X"), async () => false);
+    expect(ok).toBe(false);
+    expect(cache.puts).toBe(1);
+  });
+
+  it("non-quota errors return false without evicting", async () => {
+    const cache = mockCache({ failWith: new Error("boom") });
+    let evictions = 0;
+    const ok = await putWithQuotaRetry(cache, "/doc.pdf", new Response("X"), async () => {
+      evictions++;
+      return true;
+    });
+    expect(ok).toBe(false);
+    expect(evictions).toBe(0);
+  });
+
+  it("an eviction failure returns false without throwing", async () => {
+    const cache = mockCache({ failTimes: 1 });
+    const ok = await putWithQuotaRetry(cache, "/doc.pdf", new Response("X"), async () => {
+      throw new Error("eviction broke");
+    });
+    expect(ok).toBe(false);
+  });
+
+  it("a failed put keeps the previous good copy under the same key", async () => {
+    // Snapshot semantics: quota failure on the new HTML must leave
+    // the old snapshot in place (a failed put replaces nothing).
+    const cache = mockCache({ alwaysFail: true });
+    cache.store.set("/portal/trip", "<html>OLD GOOD</html>");
+    const ok = await putWithQuotaRetry(
+      cache,
+      "/portal/trip",
+      new Response("<html>NEW</html>"),
+      async () => false
+    );
+    expect(ok).toBe(false);
+    expect(await (await cache.match("/portal/trip"))!.text()).toBe("<html>OLD GOOD</html>");
+  });
+
+  it("isQuotaError matches only QuotaExceededError", () => {
+    expect(isQuotaError(quotaError())).toBe(true);
+    expect(isQuotaError({ name: "QuotaExceededError" })).toBe(true);
+    expect(isQuotaError(new Error("nope"))).toBe(false);
+    expect(isQuotaError(null)).toBe(false);
+    expect(isQuotaError(undefined)).toBe(false);
+    expect(isQuotaError("QuotaExceededError")).toBe(false);
+  });
+});
+
 describe("extractMeta", () => {
   const html = [
     "<html><head>",
@@ -415,6 +530,38 @@ describe("SW sources", () => {
     expect(PORTAL_SW_SOURCE).toContain("cache.match(stripQueryKey(itin.url))");
     expect(PORTAL_SW_SOURCE).toContain('cache.match(stripQueryKey("/portal/" + slug))');
   });
+
+  it("quota recovery ships clone-before-put on every cache write (pwa R6)", () => {
+    // The retry copy is cloned before the first put consumes the body.
+    const cloneAt = PORTAL_SW_SOURCE.indexOf("const retryCopy = response.clone();");
+    const firstPutAt = PORTAL_SW_SOURCE.indexOf("await cache.put(key, response);");
+    expect(cloneAt).toBeGreaterThan(-1);
+    expect(firstPutAt).toBeGreaterThan(cloneAt);
+    expect(PORTAL_SW_SOURCE).toContain("await cache.put(key, retryCopy);");
+    // The old post-put clone (of a disturbed body) is gone.
+    expect(PORTAL_SW_SOURCE).not.toContain("cache.put(key, response.clone())");
+    // Every cache write in the worker goes through the helper:
+    // the only bare puts are the helper's own first put + retry,
+    // so no write path can throw quota through a navigation/fetch.
+    expect(PORTAL_SW_SOURCE.split(".put(").length - 1).toBe(2);
+    // Snapshot HTML + assets, documents, photos, shared assets,
+    // uploads, registry and tombstone writes all use it.
+    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, stripQueryKey(url), htmlResponse(html)");
+    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, asset, res,");
+    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, doc.url, res,");
+    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, photoUrl, res,");
+    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(shared, request.url, res.clone(),");
+    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(target, request.url, res.clone(),");
+    expect(PORTAL_SW_SOURCE).toContain("evictOldestEnded(entry?.portalId ?? null)");
+    expect(PORTAL_SW_SOURCE).toContain("evictOldestEnded(portalId ?? null)");
+    // Snapshot callers pass the portal id for eviction scoping.
+    expect(PORTAL_SW_SOURCE).toContain("snapshotPage(cache, pageUrl, html, portalId)");
+    expect(PORTAL_SW_SOURCE).toContain("snapshotPage(cache, url, html, portalId)");
+    // Readiness stays honest: ready only when wall + itineraries
+    // actually landed, so a quota-skipped page never claims ready
+    // and a quota-skipped optional asset never blocks it.
+    expect(PORTAL_SW_SOURCE).toContain("if (wallHit && itinerariesOk)");
+  });
 });
 
 describe("SW sources (shipped string)", () => {
@@ -506,5 +653,68 @@ describe("SW sources (shipped string)", () => {
     expect(fns.isOptOutEntry({ optedOut: true })).toBe(true);
     expect(fns.isOptOutEntry({ optedOut: false })).toBe(false);
     expect(fns.isOptOutEntry(null)).toBe(false);
+  });
+
+  it("string putWithQuotaRetry behaves like the TS helper (pwa R6)", async () => {
+    const stubSelf = {
+      addEventListener: () => {},
+      skipWaiting: async () => {},
+      clients: { claim: async () => {}, matchAll: async () => [] },
+      location: { origin: "https://example.test" },
+    };
+    const factory = new Function(
+      "self",
+      PORTAL_SW_SOURCE + "\n;return { isQuotaError, putWithQuotaRetry };"
+    );
+    const fns = factory(stubSelf) as {
+      isQuotaError: typeof isQuotaError;
+      putWithQuotaRetry: typeof putWithQuotaRetry;
+    };
+
+    const quota = () => {
+      const err = new Error("quota exceeded");
+      err.name = "QuotaExceededError";
+      return err;
+    };
+    const mockCache = (failTimes: number) => {
+      const store = new Map<string, string>();
+      let puts = 0;
+      return {
+        store,
+        async put(key: string, response: Response) {
+          puts++;
+          const body = await response.text(); // consume, like Cache.put
+          if (puts <= failTimes) throw quota();
+          store.set(key, body);
+        },
+      };
+    };
+
+    expect(fns.isQuotaError(quota())).toBe(true);
+    expect(fns.isQuotaError(new Error("nope"))).toBe(false);
+
+    // Retry after eviction stores the full original body.
+    const recovered = mockCache(1);
+    const ok = await fns.putWithQuotaRetry(
+      recovered,
+      "/doc.pdf",
+      new Response("FULL-DOCUMENT-BODY-12345"),
+      async () => true
+    );
+    expect(ok).toBe(true);
+    expect(recovered.store.get("/doc.pdf")).toBe("FULL-DOCUMENT-BODY-12345");
+
+    // Permanent quota failure: false, nothing stored, no throw —
+    // and a previous good snapshot under the key survives.
+    const full = mockCache(Number.MAX_SAFE_INTEGER);
+    full.store.set("/portal/trip", "<html>OLD GOOD</html>");
+    const skipped = await fns.putWithQuotaRetry(
+      full,
+      "/portal/trip",
+      new Response("<html>NEW</html>"),
+      async () => true
+    );
+    expect(skipped).toBe(false);
+    expect(full.store.get("/portal/trip")).toBe("<html>OLD GOOD</html>");
   });
 });
