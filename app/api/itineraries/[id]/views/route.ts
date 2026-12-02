@@ -10,8 +10,8 @@ import {
 /**
  * Desktop At a Glance / Day by Day toggle (parity fix slice C).
  * Body: { portalId, viewType: "glance" | "today", on: boolean }.
- * On = attach-or-unhide; off = hide. Idempotent (unlike the legacy
- * attach endpoint, which 409s on duplicates).
+ * On = attach-or-unhide; off = hide. Idempotent, like the attach
+ * endpoint (pass2 R5).
  */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
   await requireAuth();

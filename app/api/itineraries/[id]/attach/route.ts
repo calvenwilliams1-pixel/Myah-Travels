@@ -1,23 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
-import { db } from "@/lib/db";
-import { portalItems } from "@/drizzle/schema";
-import { and, eq } from "drizzle-orm";
 import { getItineraryById } from "@/lib/itineraries";
 import { getPortalById } from "@/lib/portal";
 import {
   ensureItineraryViewAttached,
   ItineraryViewNotFoundError,
+  type ItineraryViewType,
 } from "@/lib/portal-items/itinerary-views";
 
 const VALID_VIEW_TYPES = ["full", "glance", "today"] as const;
 type ViewType = (typeof VALID_VIEW_TYPES)[number];
 
-const SOURCE_TYPE_MAP: Record<ViewType, string> = {
-  full: "itinerary",
-  glance: "itinerary_glance",
-  today: "itinerary_today",
-};
+/**
+ * Attach-or-unhide one view, resolving a lost race against
+ * migration 0049's unique index to the same idempotent outcome:
+ * if the insert hits the index, the row now exists, so re-running
+ * the ensure re-reads it and applies the visibility rule (unhide
+ * if hidden) instead of erroring (pass2 R5).
+ */
+async function ensureViewIdempotent(
+  portalId: number,
+  itineraryId: number,
+  viewType: ItineraryViewType
+): Promise<{ itemId: number; created: boolean }> {
+  try {
+    return await ensureItineraryViewAttached(portalId, itineraryId, viewType);
+  } catch (e) {
+    if (e instanceof Error && /UNIQUE constraint/i.test(e.message)) {
+      return ensureItineraryViewAttached(portalId, itineraryId, viewType);
+    }
+    throw e;
+  }
+}
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
   await requireAuth();
@@ -52,78 +66,34 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Itinerary not found" }, { status: 404 });
   }
 
-  const sourceType = SOURCE_TYPE_MAP[viewType as ViewType];
+  // Idempotent attach (pass2 R5): this used to 409 whenever a row
+  // already existed for (portal, itinerary, viewType) — so a
+  // double-click/retry errored on a state that was already correct,
+  // and a wall-hidden full row was a dead end (the page shows
+  // Attach when the row is hidden, the click 409'd, and no route
+  // could unhide the full view). Now: existing visible row → 200
+  // no-op; existing hidden row → unhidden, 200; missing row →
+  // inserted. ensureItineraryViewAttached does the check-and-insert
+  // in one synchronous transaction (pass1-itinerary R5) with
+  // migration 0049's unique index as backstop, so concurrent
+  // attaches still create exactly one row — both callers get 200
+  // with that row's id.
+  const { itemId, created } = await ensureViewIdempotent(
+    portalIdNum,
+    itineraryId,
+    viewType as ViewType
+  );
 
-  // Block duplicate: same (portalId, itineraryId, sourceType) → 409.
-  // Check-and-insert run in one synchronous transaction
-  // (pass1-itinerary R5): the old await-select-then-insert let two
-  // concurrent attaches both pass the check and both insert,
-  // creating the duplicate rows that then defeated toggle-off.
-  // Migration 0049's unique index is the backstop — a constraint
-  // error here is the same 409, never a 500.
-  let insertedId: number;
-  try {
-    insertedId = db.transaction(
-      (tx) => {
-        const existing = tx
-          .select({ id: portalItems.id })
-          .from(portalItems)
-          .where(
-            and(
-              eq(portalItems.portalId, portalIdNum),
-              eq(portalItems.itineraryId, itineraryId),
-              eq(portalItems.sourceType, sourceType)
-            )
-          )
-          .all();
-        if (existing.length > 0) return -1;
-        const items = tx
-          .select({ position: portalItems.position })
-          .from(portalItems)
-          .where(eq(portalItems.portalId, portalIdNum))
-          .all();
-        const nextPosition =
-          items.length > 0
-            ? Math.max(...items.map((i) => i.position ?? 0)) + 1
-            : 0;
-        const row = tx
-          .insert(portalItems)
-          .values({
-            portalId: portalIdNum,
-            sourceType,
-            itineraryId,
-            position: nextPosition,
-          })
-          .returning()
-          .get();
-        return row.id;
-      },
-      { behavior: "immediate" }
-    );
-  } catch (e) {
-    if (e instanceof Error && /UNIQUE constraint/i.test(e.message)) {
-      return NextResponse.json(
-        { error: `This itinerary is already attached as "${viewType}"` },
-        { status: 409 }
-      );
-    }
-    throw e;
+  // Default ON (parity fix slice C): a FRESH full attach also
+  // attaches At a Glance + Day by Day. Myah can turn either off per
+  // portal from the toggles on desktop or phone. A re-attach
+  // (created=false) deliberately does not re-ensure them: clicking
+  // Attach means "show the full view", not "reset the derived-view
+  // toggles" — a glance/today turned off stays off.
+  if (viewType === "full" && created) {
+    await ensureViewIdempotent(portalIdNum, itineraryId, "glance");
+    await ensureViewIdempotent(portalIdNum, itineraryId, "today");
   }
 
-  if (insertedId === -1) {
-    return NextResponse.json(
-      { error: `This itinerary is already attached as "${viewType}"` },
-      { status: 409 }
-    );
-  }
-
-  // Default ON (parity fix slice C): attaching the full itinerary
-  // also attaches At a Glance + Day by Day. Myah can turn either
-  // off per portal from the toggles on desktop or phone.
-  if (viewType === "full") {
-    await ensureItineraryViewAttached(portalIdNum, itineraryId, "glance");
-    await ensureItineraryViewAttached(portalIdNum, itineraryId, "today");
-  }
-
-  return NextResponse.json({ success: true, portalItemId: insertedId });
+  return NextResponse.json({ success: true, portalItemId: itemId });
  } catch (e) { if (e instanceof ItineraryViewNotFoundError) { return NextResponse.json({ error: e.message }, { status: 404 }); } if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

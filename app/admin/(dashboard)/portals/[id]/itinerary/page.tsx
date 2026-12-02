@@ -103,12 +103,6 @@ export default function ItineraryListPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ portalId, viewType }),
     });
-    if (res.status === 409) {
-      showToast("This itinerary is already attached with that view type", {
-        variant: "info",
-      });
-      return;
-    }
     const data = await res.json();
     if (data.success) {
       const labels = { full: "Full", glance: "At a Glance", today: "Day by Day" };
