@@ -45,7 +45,11 @@ export async function POST(req: NextRequest) {
     const existing = await db
       .select()
       .from(idempotencyKeys)
-      .where(and(eq(idempotencyKeys.key, key), eq(idempotencyKeys.endpoint, endpoint)))
+      .where(and(
+        eq(idempotencyKeys.key, key),
+        eq(idempotencyKeys.endpoint, endpoint),
+        eq(idempotencyKeys.userId, user.id)
+      ))
       .limit(1);
     if (existing.length > 0) {
       if (existing[0].requestHash !== requestHash) {

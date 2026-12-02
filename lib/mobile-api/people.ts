@@ -35,7 +35,11 @@ export async function withIdempotencyAsync(args: {
     .select()
     .from(idempotencyKeys)
     .where(
-      and(eq(idempotencyKeys.key, args.key), eq(idempotencyKeys.endpoint, args.endpoint))
+      and(
+        eq(idempotencyKeys.key, args.key),
+        eq(idempotencyKeys.endpoint, args.endpoint),
+        eq(idempotencyKeys.userId, args.userId)
+      )
     )
     .limit(1);
   if (existing.length > 0) {

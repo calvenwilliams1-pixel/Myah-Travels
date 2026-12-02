@@ -223,7 +223,8 @@ export function withIdempotency(args: {
       .where(
         and(
           eq(idempotencyKeys.key, args.key),
-          eq(idempotencyKeys.endpoint, args.endpoint)
+          eq(idempotencyKeys.endpoint, args.endpoint),
+          eq(idempotencyKeys.userId, args.userId)
         )
       )
       .get();

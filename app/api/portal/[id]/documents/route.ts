@@ -76,7 +76,11 @@ export async function POST(
     const existing = await db
       .select()
       .from(idempotencyKeys)
-      .where(and(eq(idempotencyKeys.key, key), eq(idempotencyKeys.endpoint, endpoint)))
+      .where(and(
+        eq(idempotencyKeys.key, key),
+        eq(idempotencyKeys.endpoint, endpoint),
+        eq(idempotencyKeys.userId, Number(user.id))
+      ))
       .limit(1);
     if (existing.length > 0) {
       if (existing[0].requestHash !== requestHash) {
