@@ -44,6 +44,51 @@ export function viewStateFromRows(rows: PortalItemRow[]): ItineraryViewState {
   };
 }
 
+/**
+ * Thrown when a wall-view write targets a portal/itinerary pair
+ * that doesn't exist or doesn't belong together (bug-hunt
+ * pass1-itinerary R1+R2). The desktop routes map it to 404 — the
+ * same answer /m's setItineraryViewComposite gives — so a trip
+ * can never land on another portal's wall and a bogus portalId
+ * is a clean 4xx instead of an unhandled FK 500.
+ */
+export class ItineraryViewNotFoundError extends Error {
+  readonly status = 404;
+  constructor(message: string) {
+    super(message);
+    this.name = "ItineraryViewNotFoundError";
+  }
+}
+
+/**
+ * Guard every wall-view write: the portal must exist (soft-deleted
+ * counts as gone, like /m's loadPortalTx) and the itinerary must
+ * belong to it (soft-deleted itineraries count as gone too).
+ * Throws ItineraryViewNotFoundError; writes nothing.
+ */
+export async function assertItineraryViewTarget(
+  portalId: number,
+  itineraryId: number
+): Promise<void> {
+  const portalRows = await db
+    .select()
+    .from(portals)
+    .where(eq(portals.id, portalId))
+    .limit(1);
+  if (!portalRows[0] || portalRows[0].deletedAt) {
+    throw new ItineraryViewNotFoundError("Portal not found");
+  }
+  const itinRows = await db
+    .select()
+    .from(itineraries)
+    .where(eq(itineraries.id, itineraryId))
+    .limit(1);
+  const itin = itinRows[0];
+  if (!itin || itin.deletedAt || itin.portalId !== portalId) {
+    throw new ItineraryViewNotFoundError("Itinerary not found");
+  }
+}
+
 export async function getItineraryViewState(
   portalId: number,
   itineraryId: number
@@ -67,6 +112,7 @@ export async function ensureItineraryViewAttached(
   itineraryId: number,
   viewType: ItineraryViewType
 ): Promise<{ itemId: number; created: boolean }> {
+  await assertItineraryViewTarget(portalId, itineraryId);
   const sourceType = VIEW_SOURCE_TYPE[viewType];
   const existing = await db
     .select()
@@ -112,6 +158,7 @@ export async function setItineraryView(
   viewType: "glance" | "today",
   on: boolean
 ): Promise<{ itemId: number | null; on: boolean }> {
+  await assertItineraryViewTarget(portalId, itineraryId);
   if (on) {
     const { itemId } = await ensureItineraryViewAttached(portalId, itineraryId, viewType);
     return { itemId, on: true };
@@ -170,6 +217,29 @@ export function attachItineraryWallRowsIfAbsent(
   itineraryId: number
 ): WallRowsAttachResult {
   return db.transaction((tx) => {
+    // Same ownership guard as the async writers, but a silent
+    // no-op: the callers are trip-creation paths (which always
+    // pass matching ids) and a heal helper must never fail a
+    // creation. Mismatched or missing pairs attach nothing.
+    const portalRow = tx
+      .select()
+      .from(portals)
+      .where(eq(portals.id, portalId))
+      .get();
+    const itinRow = tx
+      .select()
+      .from(itineraries)
+      .where(eq(itineraries.id, itineraryId))
+      .get();
+    if (
+      !portalRow ||
+      portalRow.deletedAt ||
+      !itinRow ||
+      itinRow.deletedAt ||
+      itinRow.portalId !== portalId
+    ) {
+      return { fullCreated: false, glanceCreated: false, todayCreated: false };
+    }
     const rows = tx
       .select()
       .from(portalItems)
