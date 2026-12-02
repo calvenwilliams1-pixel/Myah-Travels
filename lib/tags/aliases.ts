@@ -5,6 +5,7 @@ import { eq, and, sql, inArray } from "drizzle-orm";
 import { postTags } from "@/drizzle/schema/post-tags";
 import { guideTags } from "@/drizzle/schema/guide-tags";
 import { reviewTags } from "@/drizzle/schema/review-tags";
+import { mediaTags } from "@/drizzle/schema/media-tags";
 
 /**
  * Flat alias model.
@@ -187,6 +188,13 @@ export async function removeAlias(aliasId: number): Promise<{ success: true } | 
 /**
  * Q1: refuse deletion of a canonical tag that has aliases. Lists them.
  * Does NOT delete the tag — caller decides what to do after seeing the error.
+ *
+ * Also refuses while the tag is still in use — by posts/guides/reviews
+ * (junction rows, any status: a draft or soft-deleted item would still
+ * silently lose the tag) or by photo hashtags (media_tags stores the
+ * bare slug). The junction tables have no FK cascade in the migrated
+ * schema, so deleting an in-use tag would orphan rows and untag
+ * content with no warning.
  */
 export async function deleteCanonicalSafe(
   canonicalId: number
@@ -203,6 +211,39 @@ export async function deleteCanonicalSafe(
       error: `Cannot delete — ${aliases.length} alias${aliases.length === 1 ? "" : "es"} point here: ${list}. Remove aliases first.`,
       blockingAliases: details,
     };
+  }
+
+  const tagRow = await db.select().from(tags).where(eq(tags.id, canonicalId)).limit(1);
+  if (tagRow.length > 0) {
+    const countRows = async (rows: Promise<{ n: number }[]>) => Number((await rows)[0]?.n ?? 0);
+    const [postCount, guideCount, reviewCount, photoCount] = await Promise.all([
+      countRows(
+        db.select({ n: sql<number>`count(*)` }).from(postTags).where(eq(postTags.tagId, canonicalId))
+      ),
+      countRows(
+        db.select({ n: sql<number>`count(*)` }).from(guideTags).where(eq(guideTags.tagId, canonicalId))
+      ),
+      countRows(
+        db.select({ n: sql<number>`count(*)` }).from(reviewTags).where(eq(reviewTags.tagId, canonicalId))
+      ),
+      countRows(
+        db.select({ n: sql<number>`count(*)` }).from(mediaTags).where(eq(mediaTags.tag, tagRow[0].slug))
+      ),
+    ]);
+    const parts: string[] = [];
+    if (postCount > 0) parts.push(`${postCount} post${postCount === 1 ? "" : "s"}`);
+    if (guideCount > 0) parts.push(`${guideCount} guide${guideCount === 1 ? "" : "s"}`);
+    if (reviewCount > 0) parts.push(`${reviewCount} review${reviewCount === 1 ? "" : "s"}`);
+    if (photoCount > 0) parts.push(`${photoCount} photo${photoCount === 1 ? "" : "s"}`);
+    if (parts.length > 0) {
+      const usedOn =
+        parts.length === 1
+          ? parts[0]
+          : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+      return {
+        error: `Cannot delete — #${tagRow[0].name} is used on ${usedOn}. Remove it from them first.`,
+      };
+    }
   }
 
   try {
@@ -261,8 +302,8 @@ export async function mergeTagsWithAliases(
         }
       }
 
-      // Step 2: repoint content tag junctions (post_tags, guide_tags, review_tags).
-      // This mirrors lib/content's mergeTags body but is inline so it stays in one tx.
+      // Step 2: repoint content tag junctions (post_tags, guide_tags, review_tags),
+      // inline so it stays in one tx.
       const postAssocs = tx.select().from(postTags).where(eq(postTags.tagId, sourceId)).all();
       for (const a of postAssocs) {
         tx.insert(postTags).values({ postId: a.postId, tagId: resolvedTargetId }).onConflictDoNothing().run();
@@ -280,6 +321,20 @@ export async function mergeTagsWithAliases(
         tx.insert(reviewTags).values({ reviewId: a.reviewId, tagId: resolvedTargetId }).onConflictDoNothing().run();
       }
       tx.delete(reviewTags).where(eq(reviewTags.tagId, sourceId)).run();
+
+      // Step 2b: repoint photo hashtags. media_tags stores bare slugs
+      // (photos and posts share one tag vocabulary), so the source
+      // slug becomes the resolved target's slug. onConflictDoNothing
+      // dedupes a photo that already carries the target slug.
+      const sourceSlug = sourceRow[0].slug;
+      const targetSlug = targetRow[0].slug;
+      if (sourceSlug !== targetSlug) {
+        const photoAssocs = tx.select().from(mediaTags).where(eq(mediaTags.tag, sourceSlug)).all();
+        for (const a of photoAssocs) {
+          tx.insert(mediaTags).values({ mediaId: a.mediaId, tag: targetSlug }).onConflictDoNothing().run();
+        }
+        tx.delete(mediaTags).where(eq(mediaTags.tag, sourceSlug)).run();
+      }
 
       // Step 3: delete source tag. Cascade cleans up any alias rows that pointed
       // at source (already repointed), and any alias rows where source was alias

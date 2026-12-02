@@ -169,6 +169,7 @@ export interface MobileTag {
   slug: string;
   isFavourite: boolean;
   usageCount: number;
+  photoCount: number;
   isAliasOf: { id: number; name: string; slug: string } | null;
   aliasesOf: { id: number; name: string; slug: string }[];
 }
@@ -184,6 +185,7 @@ export async function listTagsForMobile(): Promise<{ tags: MobileTag[] }> {
         slug: tag.slug,
         isFavourite: tag.isFavourite ?? false,
         usageCount: tag.usageCount ?? 0,
+        photoCount: tag.photoCount ?? 0,
         isAliasOf: aliasEntry?.isAliasOf ?? null,
         aliasesOf: aliasEntry?.aliasesOf ?? [],
       };

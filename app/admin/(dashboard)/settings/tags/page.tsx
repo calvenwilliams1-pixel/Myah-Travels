@@ -78,7 +78,15 @@ export default async function TagsPage({
                 <tr key={tag.id} className="border-b border-gray-50 align-top">
                   <td className="px-3 py-2">{tag.name}</td>
                   <td className="px-3 py-2 text-gray-500">{tag.slug}</td>
-                  <td className="px-3 py-2">{tag.usageCount ?? 0}</td>
+                  <td className="px-3 py-2">
+                    {tag.usageCount ?? 0}
+                    {(tag.photoCount ?? 0) > 0 && (
+                      <span className="text-gray-500">
+                        {" "}
+                        (+{tag.photoCount} {tag.photoCount === 1 ? "photo" : "photos"})
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-xs">
                     {isAlias && (
                       <div className="text-gray-700">

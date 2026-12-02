@@ -9,6 +9,7 @@ import {
   postTags,
   guideTags,
   reviewTags,
+  mediaTags,
   relatedContent,
   revisions,
   redirects,
@@ -133,6 +134,12 @@ export async function getAllTagsWithCounts() {
         INNER JOIN reviews r ON r.id = rt.review_id
         WHERE rt.tag_id = tags.id AND r.status = 'published' AND r.deleted_at IS NULL)
     )`.as("usage_count"),
+    // Photo hashtags share the tag vocabulary (media_tags stores the
+    // bare slug). Counted separately so the public feed counts keep
+    // their published-only meaning; the tag managers show both.
+    photoCount: sql<number>`(
+      SELECT COUNT(*) FROM media_tags mt WHERE mt.tag = tags.slug
+    )`.as("photo_count"),
   })
   .from(tags)
   .orderBy(desc(tags.lastUsedAt), tags.name);
@@ -183,6 +190,9 @@ export async function renameTag(tagId: number, newName: string) {
     return { error: `Tag "${newName.trim()}" already exists` };
   }
 
+  const current = await db.select().from(tags).where(eq(tags.id, tagId)).limit(1);
+  const oldSlug = current[0]?.slug;
+
   try {
     let updated: any = null;
     db.transaction((tx) => {
@@ -191,6 +201,18 @@ export async function renameTag(tagId: number, newName: string) {
         .where(eq(tags.id, tagId))
         .returning()
         .all();
+
+      // Photo hashtags store the bare slug — move them with the
+      // rename so posts and photos keep one vocabulary.
+      // onConflictDoNothing dedupes a photo that already carries
+      // the new slug.
+      if (oldSlug && oldSlug !== newSlug) {
+        const photoAssocs = tx.select().from(mediaTags).where(eq(mediaTags.tag, oldSlug)).all();
+        for (const a of photoAssocs) {
+          tx.insert(mediaTags).values({ mediaId: a.mediaId, tag: newSlug }).onConflictDoNothing().run();
+        }
+        tx.delete(mediaTags).where(eq(mediaTags.tag, oldSlug)).run();
+      }
     });
     return { success: true, tag: updated?.[0] };
   } catch (err) {
@@ -199,71 +221,10 @@ export async function renameTag(tagId: number, newName: string) {
   }
 }
 
-export async function mergeTags(sourceId: number, targetId: number) {
-  if (sourceId === targetId) return { error: "Cannot merge tag into itself" };
-
-  const source = await db.select().from(tags).where(eq(tags.id, sourceId)).limit(1);
-  if (source.length === 0) return { error: "Source tag not found" };
-  const target = await db.select().from(tags).where(eq(tags.id, targetId)).limit(1);
-  if (target.length === 0) return { error: "Target tag not found" };
-
-  try {
-    db.transaction((tx) => {
-      // Repoint post_tags
-      const postAssocs = tx.select().from(postTags).where(eq(postTags.tagId, sourceId)).all();
-      for (const a of postAssocs) {
-        tx.insert(postTags).values({ postId: a.postId, tagId: targetId }).onConflictDoNothing().run();
-      }
-      tx.delete(postTags).where(eq(postTags.tagId, sourceId)).run();
-
-      // Repoint guide_tags
-      const guideAssocs = tx.select().from(guideTags).where(eq(guideTags.tagId, sourceId)).all();
-      for (const a of guideAssocs) {
-        tx.insert(guideTags).values({ guideId: a.guideId, tagId: targetId }).onConflictDoNothing().run();
-      }
-      tx.delete(guideTags).where(eq(guideTags.tagId, sourceId)).run();
-
-      // Repoint review_tags
-      const reviewAssocs = tx.select().from(reviewTags).where(eq(reviewTags.tagId, sourceId)).all();
-      for (const a of reviewAssocs) {
-        tx.insert(reviewTags).values({ reviewId: a.reviewId, tagId: targetId }).onConflictDoNothing().run();
-      }
-      tx.delete(reviewTags).where(eq(reviewTags.tagId, sourceId)).run();
-
-      // Finally delete the source tag
-      tx.delete(tags).where(eq(tags.id, sourceId)).run();
-    });
-    return { success: true };
-  } catch (err) {
-    console.error("mergeTags failed:", err);
-    return { error: "Failed to merge tags" };
-  }
-}
-
-export async function deleteTag(tagId: number) {
-  const postUsage = await db.select().from(postTags).where(eq(postTags.tagId, tagId));
-  const guideUsage = await db.select().from(guideTags).where(eq(guideTags.tagId, tagId));
-  const reviewUsage = await db.select().from(reviewTags).where(eq(reviewTags.tagId, tagId));
-
-  const totalUsage = postUsage.length + guideUsage.length + reviewUsage.length;
-  if (totalUsage > 0) {
-    const parts = [];
-    if (postUsage.length > 0) parts.push(`${postUsage.length} post${postUsage.length === 1 ? "" : "s"}`);
-    if (guideUsage.length > 0) parts.push(`${guideUsage.length} guide${guideUsage.length === 1 ? "" : "s"}`);
-    if (reviewUsage.length > 0) parts.push(`${reviewUsage.length} review${reviewUsage.length === 1 ? "" : "s"}`);
-    return { error: `Tag is used by ${parts.join(", ")}` };
-  }
-
-  try {
-    db.transaction((tx) => {
-      tx.delete(tags).where(eq(tags.id, tagId)).run();
-    });
-    return { success: true };
-  } catch (err) {
-    console.error("deleteTag failed:", err);
-    return { error: "Failed to delete tag" };
-  }
-}
+// Tag merge/delete live in lib/tags/aliases.ts (mergeTagsWithAliases /
+// deleteCanonicalSafe) — the only implementations both surfaces call.
+// The former mergeTags/deleteTag twins here had no callers and did
+// not propagate to photo hashtags (media_tags); removed 2026-12-02.
 
 export async function getPostTags(postId: number): Promise<string[]> {
   const result = await db.select({ name: tags.name })

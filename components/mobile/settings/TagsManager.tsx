@@ -23,6 +23,7 @@ export interface MobileTagView {
   slug: string;
   isFavourite: boolean;
   usageCount: number;
+  photoCount: number;
   isAliasOf: { id: number; name: string; slug: string } | null;
   aliasesOf: { id: number; name: string; slug: string }[];
 }
@@ -106,6 +107,8 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
               </span>
               <span className="text-ui-caption text-ui-muted">
                 {tag.usageCount} {tag.usageCount === 1 ? "use" : "uses"}
+                {tag.photoCount > 0 &&
+                  ` · ${tag.photoCount} ${tag.photoCount === 1 ? "photo" : "photos"}`}
               </span>
             </div>
             {tag.isAliasOf && (
