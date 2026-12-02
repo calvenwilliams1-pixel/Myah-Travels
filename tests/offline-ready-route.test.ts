@@ -295,3 +295,105 @@ describe("offline-ready beacon portal binding (pwa R4)", () => {
     await db.delete(portalMembers).where(eq(portalMembers.id, member.id));
   });
 });
+
+// Risky fix #34 (worklist #33, bug-hunt pass1-pwa R11): "Remove from
+// this device" must stick, and the server must stop showing the
+// member as offline-ready once they remove the trip. The removal
+// report rides the same beacon endpoint as
+// { portalId, offlineReady: false } under the same session binding.
+describe("offline-ready removal report (pwa R11)", () => {
+  it("clears only the named portal's stamp", async () => {
+    const { portalA, portalB, memberA, memberB, cookieA, cookieB } =
+      await makeTwoTripClient();
+
+    cookieJar.push(cookieA, cookieB);
+    expect(await post({ portalId: portalA.id })).toBe(204);
+    expect(await post({ portalId: portalB.id })).toBe(204);
+    expect(await readyAt(memberA.id)).not.toBeNull();
+    expect(await readyAt(memberB.id)).not.toBeNull();
+
+    // Trip B removed from the device: B clears, A untouched.
+    expect(await post({ portalId: portalB.id, offlineReady: false })).toBe(204);
+    expect(await readyAt(memberB.id)).toBeNull();
+    expect(await readyAt(memberA.id)).not.toBeNull();
+  });
+
+  it("a later ready beacon stamps again (explicit re-enable)", async () => {
+    const { portalB, memberB, cookieB } = await makeTwoTripClient();
+
+    cookieJar.push(cookieB);
+    expect(await post({ portalId: portalB.id })).toBe(204);
+    expect(await post({ portalId: portalB.id, offlineReady: false })).toBe(204);
+    expect(await readyAt(memberB.id)).toBeNull();
+    expect(await post({ portalId: portalB.id })).toBe(204);
+    expect(await readyAt(memberB.id)).not.toBeNull();
+  });
+
+  it("removal report naming a portal with no session clears nothing", async () => {
+    const { portalA, portalB, memberA, memberB, cookieA, cookieB } =
+      await makeTwoTripClient();
+
+    cookieJar.push(cookieA, cookieB);
+    expect(await post({ portalId: portalA.id })).toBe(204);
+    expect(await post({ portalId: portalB.id })).toBe(204);
+
+    cookieJar.length = 0;
+    cookieJar.push(cookieA);
+    expect(await post({ portalId: portalB.id, offlineReady: false })).toBe(204);
+    expect(await readyAt(memberA.id)).not.toBeNull();
+    expect(await readyAt(memberB.id)).not.toBeNull();
+  });
+
+  it("only the literal false clears — other values still stamp", async () => {
+    const { portalB, memberB, cookieB } = await makeTwoTripClient();
+
+    cookieJar.push(cookieB);
+    expect(await post({ portalId: portalB.id, offlineReady: "false" })).toBe(204);
+    expect(await readyAt(memberB.id)).not.toBeNull();
+
+    await clearReady(memberB.id);
+    expect(await post({ portalId: portalB.id, offlineReady: true })).toBe(204);
+    expect(await readyAt(memberB.id)).not.toBeNull();
+
+    await clearReady(memberB.id);
+    expect(await post({ portalId: portalB.id, offlineReady: 0 })).toBe(204);
+    expect(await readyAt(memberB.id)).not.toBeNull();
+  });
+
+  it("admin session never clears", async () => {
+    const { portalA, memberA, cookieA } = await makeTwoTripClient();
+
+    cookieJar.push(cookieA);
+    expect(await post({ portalId: portalA.id })).toBe(204);
+    expect(await readyAt(memberA.id)).not.toBeNull();
+
+    authState.user = { id: 2, username: "dev" };
+    expect(await post({ portalId: portalA.id, offlineReady: false })).toBe(204);
+    expect(await readyAt(memberA.id)).not.toBeNull();
+  });
+
+  it("banned member's removal report clears nothing (session gate)", async () => {
+    const { portalB, memberB, cookieB } = await makeTwoTripClient();
+
+    cookieJar.push(cookieB);
+    expect(await post({ portalId: portalB.id })).toBe(204);
+    expect(await readyAt(memberB.id)).not.toBeNull();
+
+    await banMember(memberB.id, "r11 test");
+    expect(await post({ portalId: portalB.id, offlineReady: false })).toBe(204);
+    expect(await readyAt(memberB.id)).not.toBeNull();
+  });
+
+  it("legacy removal report without portalId clears nothing when ambiguous", async () => {
+    const { portalA, portalB, memberA, memberB, cookieA, cookieB } =
+      await makeTwoTripClient();
+
+    cookieJar.push(cookieA, cookieB);
+    expect(await post({ portalId: portalA.id })).toBe(204);
+    expect(await post({ portalId: portalB.id })).toBe(204);
+
+    expect(await post({ offlineReady: false })).toBe(204);
+    expect(await readyAt(memberA.id)).not.toBeNull();
+    expect(await readyAt(memberB.id)).not.toBeNull();
+  });
+});

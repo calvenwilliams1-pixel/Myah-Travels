@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import {
+  readOfflineRemoved,
+  writeOfflineRemoved,
+} from "@/lib/portal/offline-optout";
 
 /**
  * Registers the portal offline service worker (scope /portal/) and
@@ -60,6 +64,7 @@ export default function PortalServiceWorker({
         type?: string;
         slug?: string;
         ready?: boolean;
+        optedOut?: boolean;
         revision?: number | null;
         itineraries?: { id: number; revision: number | null }[];
         updatedAt?: string | null;
@@ -71,6 +76,19 @@ export default function PortalServiceWorker({
         if (Array.isArray(data.itineraries)) {
           itinerariesRef.current = data.itineraries;
         }
+        // Removed from this device (pwa R11): the worker's
+        // tombstone wins — mirror it page-side and never ask for
+        // a refill. If only the page flag is set (Remove tapped
+        // with no controlling worker), sync the choice to the
+        // worker instead of refilling.
+        if (data.optedOut) {
+          writeOfflineRemoved(slug, true);
+          return;
+        }
+        if (readOfflineRemoved(slug)) {
+          postToWorker({ type: "mct-remove-portal", slug });
+          return;
+        }
         if (!data.ready && navigator.onLine) {
           postToWorker({ type: "mct-precache", slug });
         }
@@ -78,6 +96,10 @@ export default function PortalServiceWorker({
       }
 
       if (data.type === "mct-cache-ready") {
+        // Removed from this device: no beacon, no ready broadcast.
+        // The worker never sends this while opted out; this guards
+        // a fill that finished as the member removed the portal.
+        if (readOfflineRemoved(slug)) return;
         if (Array.isArray(data.itineraries)) {
           itinerariesRef.current = data.itineraries;
         }

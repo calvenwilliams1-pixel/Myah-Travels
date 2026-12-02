@@ -223,6 +223,46 @@ export async function recordOfflineReady(
   return true;
 }
 
+export interface ClearOfflineReadyArgs {
+  portalId: number;
+  memberId: number;
+}
+
+/**
+ * Clear a member's offline-ready stamp (bug-hunt pwa R11): the
+ * member removed the trip from their device, so the admin view
+ * must stop showing them as holding an offline copy. The mirror
+ * of recordOfflineReady's stamp — same promo exclusion, same
+ * member+portal scoping — but it touches nothing else: itinerary
+ * revision sync (lastSeenVersion) is history and stays. Returns
+ * false (and writes nothing) for the promo portal or a member who
+ * doesn't belong to the portal. The stamp is per member row, not
+ * per device (same granularity as the stamp itself): the last
+ * device action wins.
+ */
+export async function clearOfflineReady(
+  args: ClearOfflineReadyArgs
+): Promise<boolean> {
+  const portalRows = await db
+    .select({ isPromo: portals.isPromo })
+    .from(portals)
+    .where(eq(portals.id, args.portalId))
+    .limit(1);
+  if (portalRows.length === 0 || portalRows[0].isPromo) return false;
+
+  const cleared = await db
+    .update(portalMembers)
+    .set({ offlineReadyAt: null })
+    .where(
+      and(
+        eq(portalMembers.id, args.memberId),
+        eq(portalMembers.portalId, args.portalId)
+      )
+    )
+    .returning({ id: portalMembers.id });
+  return cleared.length > 0;
+}
+
 export interface MemberViewSummary {
   /** ISO timestamp of the member's last wall visit, if any. */
   lastVisitedAt: string | null;

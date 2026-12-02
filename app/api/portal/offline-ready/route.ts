@@ -7,7 +7,7 @@ import {
   portalSessionCookieName,
   LEGACY_PORTAL_SESSION_COOKIE,
 } from "@/lib/portal";
-import { recordOfflineReady } from "@/lib/tracking";
+import { clearOfflineReady, recordOfflineReady } from "@/lib/tracking";
 
 /**
  * Offline-ready beacon from the client portal (per-portal offline
@@ -29,6 +29,14 @@ import { recordOfflineReady } from "@/lib/tracking";
  * cached client that sends no portalId stamps only when its valid
  * sessions span exactly one portal — unambiguous — and otherwise
  * stamps nothing rather than guessing.
+ *
+ * Removal report (bug-hunt pwa R11): a body of
+ * `{ portalId, offlineReady: false }` means the member removed
+ * the trip from this device — clear that member's stamp for the
+ * named portal instead of stamping, under the exact same session
+ * binding. No new endpoint: the beacon already carries the
+ * identity and portal binding this needs. Anything other than
+ * the literal `false` keeps the stamp behaviour.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -37,7 +45,12 @@ export async function POST(req: NextRequest) {
 
     // The body is optional (a bare stamp is valid); anything
     // unparseable or mistyped is ignored, never an error.
-    let body: { portalId?: unknown; itineraryId?: unknown; revision?: unknown } = {};
+    let body: {
+      portalId?: unknown;
+      itineraryId?: unknown;
+      revision?: unknown;
+      offlineReady?: unknown;
+    } = {};
     try {
       body = await req.json();
     } catch {
@@ -98,12 +111,20 @@ export async function POST(req: NextRequest) {
     }
 
     if (target) {
-      await recordOfflineReady({
-        portalId: target.portalId,
-        memberId: target.memberId,
-        itineraryId,
-        revision,
-      });
+      if (body.offlineReady === false) {
+        // Removed from this device (pwa R11): clear, don't stamp.
+        await clearOfflineReady({
+          portalId: target.portalId,
+          memberId: target.memberId,
+        });
+      } else {
+        await recordOfflineReady({
+          portalId: target.portalId,
+          memberId: target.memberId,
+          itineraryId,
+          revision,
+        });
+      }
     }
   } catch {
     // Tracking is best-effort; never break the client's page.

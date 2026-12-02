@@ -9,7 +9,7 @@ import {
   portals,
 } from "@/drizzle/schema";
 import { createPortal, addPortalMember, createPromoPortal, getPromoPortal } from "@/lib/portal";
-import { recordView, recordOfflineReady, getMemberViewSummary, VIEW_DEDUPE_MINUTES } from "./index";
+import { recordView, recordOfflineReady, clearOfflineReady, getMemberViewSummary, VIEW_DEDUPE_MINUTES } from "./index";
 
 const createdPortalIds: number[] = [];
 
@@ -330,5 +330,69 @@ describe("getMemberViewSummary", () => {
       .where(eq(itineraries.id, itinId));
     summary = (await getMemberViewSummary(portal.id)).get(member.id);
     expect(summary?.itineraryUpdatedSinceView).toBe(true);
+  });
+});
+
+// Risky fix #34 (worklist #33, bug-hunt pass1-pwa R11): removing a
+// trip from the device clears the offline-ready stamp so the admin
+// view stops claiming the member holds an offline copy.
+describe("clearOfflineReady", () => {
+  it("clears the stamp recordOfflineReady set", async () => {
+    const { portal, member } = await makePortalWithMemberAndDoc();
+    await recordOfflineReady({
+      portalId: portal.id,
+      memberId: member.id,
+      now: new Date("2026-12-01T15:00:00Z"),
+    });
+    const ok = await clearOfflineReady({ portalId: portal.id, memberId: member.id });
+    expect(ok).toBe(true);
+    const rows = await db
+      .select()
+      .from(portalMembers)
+      .where(eq(portalMembers.id, member.id));
+    expect(rows[0].offlineReadyAt).toBeNull();
+    // The admin summary no longer claims readiness (a member with
+    // no view rows and no stamp simply isn't in the map).
+    const summary = (await getMemberViewSummary(portal.id)).get(member.id);
+    expect(summary?.offlineReadyAt ?? null).toBeNull();
+  });
+
+  it("is scoped to the member+portal pair", async () => {
+    const { portal, member } = await makePortalWithMemberAndDoc();
+    const other = await makePortalWithMemberAndDoc();
+    await recordOfflineReady({ portalId: portal.id, memberId: member.id });
+    await recordOfflineReady({ portalId: other.portal.id, memberId: other.member.id });
+
+    // Wrong portal for the member: writes nothing.
+    expect(
+      await clearOfflineReady({ portalId: other.portal.id, memberId: member.id })
+    ).toBe(false);
+    // Right pair clears only that stamp.
+    expect(
+      await clearOfflineReady({ portalId: portal.id, memberId: member.id })
+    ).toBe(true);
+    const rows = await db
+      .select()
+      .from(portalMembers)
+      .where(eq(portalMembers.id, other.member.id));
+    expect(rows[0].offlineReadyAt).not.toBeNull();
+  });
+
+  it("never clears on the promo portal", async () => {
+    await createPromoPortal();
+    const promo = await getPromoPortal();
+    expect(promo).not.toBeNull();
+    const members = await addPortalMember(promo!.id, `promo-clear-${Date.now()}@example.com`);
+    const member = members[0];
+    const ok = await clearOfflineReady({ portalId: promo!.id, memberId: member.id });
+    expect(ok).toBe(false);
+    await db.delete(portalMembers).where(eq(portalMembers.id, member.id));
+  });
+
+  it("returns false for a missing portal", async () => {
+    const { member } = await makePortalWithMemberAndDoc();
+    expect(
+      await clearOfflineReady({ portalId: 999999, memberId: member.id })
+    ).toBe(false);
   });
 });

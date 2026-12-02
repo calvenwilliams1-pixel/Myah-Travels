@@ -178,6 +178,29 @@ export function isEndedState(state: string | null | undefined): boolean {
   return state === "banned" || state === "removed" || state === "ended";
 }
 
+/**
+ * Cache key of a portal's "removed from this device" tombstone in
+ * the registry cache (bug-hunt pwa R11). The tombstone lives under
+ * its own key — NOT inside the registry entry — so no registry
+ * write (navigation update, keep-ribbon, purge, orphan sweep,
+ * quota eviction) can clobber the member's choice, and listRegistry
+ * never mistakes it for a portal entry. While a tombstone exists
+ * the worker must not cache that portal, serve it offline, or
+ * report it ready; only an explicit member re-enable clears it.
+ */
+export function optOutKey(slug: string): string {
+  return "/__optout__/" + slug;
+}
+
+/** True for a well-formed opt-out tombstone record. */
+export function isOptOutEntry(raw: unknown): boolean {
+  return (
+    !!raw &&
+    typeof raw === "object" &&
+    (raw as { optedOut?: unknown }).optedOut === true
+  );
+}
+
 /** Content of <meta name="..."> in an HTML string, either attr order. */
 export function extractMeta(html: string, name: string): string | null {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -334,6 +357,14 @@ function isEndedState(state) {
   return state === "banned" || state === "removed" || state === "ended";
 }
 
+function optOutKey(slug) {
+  return "/__optout__/" + slug;
+}
+
+function isOptOutEntry(raw) {
+  return !!raw && typeof raw === "object" && raw.optedOut === true;
+}
+
 function extractMeta(html, name) {
   const escaped = name.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
   const nameFirst = new RegExp(
@@ -445,6 +476,43 @@ function main() {
       // Registry unreadable: treat as empty.
     }
     return out;
+  }
+
+  // "Removed from this device" tombstones (pwa R11): a per-portal
+  // opt-out record in the registry cache under its own key. While
+  // one exists, no path may (re)create that portal's offline copy —
+  // the member's explicit removal sticks across visits, sign-ins,
+  // and worker updates until they explicitly re-enable offline.
+  async function getOptOut(slug) {
+    try {
+      const cache = await caches.open(REGISTRY_CACHE);
+      const hit = await cache.match(optOutKey(slug));
+      if (!hit) return null;
+      const entry = await hit.json();
+      return isOptOutEntry(entry) ? entry : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function setOptOut(slug, portalId) {
+    const cache = await caches.open(REGISTRY_CACHE);
+    await cache.put(
+      optOutKey(slug),
+      new Response(
+        JSON.stringify({
+          optedOut: true,
+          portalId: portalId ?? null,
+          optedOutAt: new Date().toISOString(),
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      )
+    );
+  }
+
+  async function clearOptOut(slug) {
+    const cache = await caches.open(REGISTRY_CACHE);
+    await cache.delete(optOutKey(slug));
   }
 
   async function fetchWithTimeout(url) {
@@ -591,6 +659,10 @@ function main() {
   async function precacheFill(precache) {
     const portalId = precache.portalId;
     const slug = precache.slug;
+    // Removed from this device (pwa R11): never refill a portal the
+    // member explicitly removed. Only mct-enable-offline (an
+    // explicit member tap) clears the tombstone and refills.
+    if (await getOptOut(slug)) return;
     // Past the purge date the trip self-deletes (bugfix slice E):
     // never refill a portal whose keep-until has passed.
     if (isPurgeExpired(precache.purgeAfter, todayKey())) {
@@ -719,6 +791,11 @@ function main() {
       // without waiting for a service-worker update.
       const metaPurgeAfter = extractMeta(html, "mct-portal-purge-after");
       const registryBefore = await getRegistry(slug);
+      // Removed from this device (pwa R11): the member's opt-out
+      // wins over every refill path below. Server purge states
+      // (banned/removed) still purge; the tombstone itself is
+      // never touched here, so it survives even a ban/unban cycle.
+      const optedOut = await getOptOut(slug);
       const effectivePurgeAfter =
         metaPurgeAfter !== null
           ? metaPurgeAfter || null
@@ -740,6 +817,9 @@ function main() {
       }
 
       if (action === "update") {
+        // Opted out: serve the live page, cache nothing, write no
+        // registry entry — a plain visit must not undo the removal.
+        if (optedOut) return networkResponse;
         const existing = await getRegistry(slug);
         const portalId = metaPortalId ? Number(metaPortalId) : existing?.portalId ?? null;
         if (portalId != null && !Number.isNaN(portalId)) {
@@ -777,6 +857,10 @@ function main() {
       }
 
       if (action === "keep-ribbon" && state) {
+        // Opted out: no registry write (it would resurrect the
+        // portal's offline bookkeeping) and no cached copy to
+        // serve — the live expired/paused page stands.
+        if (optedOut) return networkResponse;
         const existing = await getRegistry(slug);
         const portalId = metaPortalId ? Number(metaPortalId) : existing?.portalId ?? null;
         if (existing || portalId != null) {
@@ -849,6 +933,12 @@ function main() {
       const ended = await shared.match("/portal/ended");
       if (ended) return ended;
     }
+    // Removed from this device (pwa R11): nothing of this portal
+    // is served offline, even if a stray cache entry survived.
+    if (await getOptOut(slug)) {
+      const offlinePage = await shared.match("/portal/offline");
+      return offlinePage || Response.error();
+    }
     if (registry?.portalId != null) {
       const cache = await caches.open(contentCacheName(registry.portalId));
       const hit = await cache.match(stripQueryKey(url));
@@ -902,6 +992,14 @@ function main() {
       return new Response("This trip has ended", { status: 403 });
     }
 
+    // Removed from this device (pwa R11): the member still views
+    // the trip online, so files load from the network — but
+    // nothing is served from or written to any cache for a portal
+    // they removed.
+    if (referrerSlug && (await getOptOut(referrerSlug))) {
+      return fetch(request);
+    }
+
     if (referrerRegistry?.portalId != null) {
       const cache = await caches.open(contentCacheName(referrerRegistry.portalId));
       const hit = await cache.match(request.url);
@@ -911,11 +1009,13 @@ function main() {
       // whose registry is still active — never from a banned or
       // purge-expired portal's cache.
       const entries = await listRegistry();
-      const activeIds = new Set(
-        entries
-          .filter((e) => e.entry.portalId != null && !registryEnded(e.entry))
-          .map((e) => e.entry.portalId)
-      );
+      const activeIds = new Set();
+      for (const e of entries) {
+        if (e.entry.portalId == null || registryEnded(e.entry)) continue;
+        // Opted-out portals (pwa R11) never serve files either.
+        if (await getOptOut(e.slug)) continue;
+        activeIds.add(e.entry.portalId);
+      }
       const keys = await caches.keys();
       for (const key of keys) {
         const match = /^mct-portal-(\\d+)-content$/.exec(key);
@@ -1036,6 +1136,42 @@ function main() {
           const registry = await getRegistry(slug);
           await purgePortalCaches(registry?.portalId ?? null);
           await deleteRegistry(slug);
+          // Sticky removal (pwa R11): record the member's choice
+          // so no later visit, sign-in, or worker update silently
+          // re-caches this portal. Idempotent — the page re-sends
+          // this to sync a tombstone recorded while no worker was
+          // controlling.
+          await setOptOut(slug, registry?.portalId ?? null);
+          await notifyClients({
+            type: "mct-status-reply",
+            slug,
+            ready: false,
+            updatedAt: null,
+            revision: null,
+            itineraries: [],
+            state: null,
+            optedOut: true,
+          });
+        })()
+      );
+      return;
+    }
+
+    if (data.type === "mct-enable-offline" && slug) {
+      event.waitUntil(
+        (async () => {
+          // Explicit member re-enable (pwa R11): the ONLY path
+          // that clears the tombstone. Refill immediately, like
+          // mct-precache; if offline, the next online visit fills.
+          await clearOptOut(slug);
+          try {
+            const res = await fetch("/portal/" + slug, { credentials: "same-origin" });
+            if (res.status !== 200) return;
+            const precache = extractPrecacheJson(await res.text());
+            if (precache) await precacheFill(precache);
+          } catch {
+            // Offline: tombstone cleared; next online visit fills.
+          }
         })()
       );
       return;
@@ -1064,6 +1200,23 @@ function main() {
               revision: null,
               itineraries: [],
               state: "ended",
+              optedOut: false,
+            });
+            return;
+          }
+          // Removed from this device (pwa R11): report not-ready
+          // and opted out, and never run the beacon recovery below
+          // — a removed portal must not report ready or beacon.
+          if (await getOptOut(slug)) {
+            event.source?.postMessage({
+              type: "mct-status-reply",
+              slug,
+              ready: false,
+              updatedAt: registry?.updatedAt ?? null,
+              revision: null,
+              itineraries: [],
+              state: registry?.state ?? null,
+              optedOut: true,
             });
             return;
           }
@@ -1105,6 +1258,7 @@ function main() {
             revision: registry?.revision ?? null,
             itineraries: registry?.itineraries ?? [],
             state: registry?.state ?? null,
+            optedOut: false,
           });
         })()
       );

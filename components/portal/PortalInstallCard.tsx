@@ -1,6 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  readOfflineRemoved,
+  writeOfflineRemoved,
+} from "@/lib/portal/offline-optout";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -71,6 +75,8 @@ function writeFlag(key: string): void {
 interface CacheStatus {
   ready: boolean;
   updatedAt: string | null;
+  /** Member removed this portal from the device (pwa R11). */
+  optedOut: boolean;
 }
 
 /**
@@ -102,11 +108,24 @@ export default function PortalInstallCard({
   const [installedFlag, setInstalledFlag] = useState(false);
   const [showIOSSheet, setShowIOSSheet] = useState(false);
   const [status, setStatus] = useState<CacheStatus | null>(null);
-  const [removed, setRemoved] = useState(false);
+  const [optedOut, setOptedOut] = useState(false);
   const [copied, setCopied] = useState(false);
-  void portalId;
 
   const wallUrl = `/portal/${slug}`;
+
+  const postToWorker = useCallback((message: Record<string, unknown>) => {
+    const controller = navigator.serviceWorker?.controller;
+    if (controller) {
+      controller.postMessage(message);
+      return;
+    }
+    // No controlling worker yet (first visit, just updated): the
+    // active worker still receives it, and the page-side opt-out
+    // flag covers the gap until the worker syncs.
+    navigator.serviceWorker?.ready
+      .then((reg) => reg.active?.postMessage(message))
+      .catch(() => {});
+  }, []);
 
   const askStatus = useCallback(() => {
     const controller = navigator.serviceWorker?.controller;
@@ -114,11 +133,17 @@ export default function PortalInstallCard({
       controller.postMessage({ type: "mct-status", slug });
       return;
     }
+    // Removed from this device: never probe the caches for a
+    // portal the member removed (pwa R11).
+    if (readOfflineRemoved(slug)) {
+      setStatus({ ready: false, updatedAt: null, optedOut: true });
+      return;
+    }
     // No controlling worker yet: fall back to a direct cache probe.
     if ("caches" in window) {
       caches
         .match(wallUrl)
-        .then((hit) => setStatus({ ready: !!hit, updatedAt: null }))
+        .then((hit) => setStatus({ ready: !!hit, updatedAt: null, optedOut: false }))
         .catch(() => {});
     }
   }, [slug, wallUrl]);
@@ -128,6 +153,7 @@ export default function PortalInstallCard({
     setDismissed(readFlag(`mct-install-dismissed-${slug}`));
     setNudgeDismissed(readFlag(`mct-nudge-dismissed-${slug}`));
     setInstalledFlag(readFlag(`mct-installed-${slug}`));
+    setOptedOut(readOfflineRemoved(slug));
 
     const onPrompt = (e: Event) => {
       e.preventDefault();
@@ -140,11 +166,19 @@ export default function PortalInstallCard({
         type?: string;
         slug?: string;
         ready?: boolean;
+        optedOut?: boolean;
         updatedAt?: string | null;
       } | null;
       if (!data || data.slug !== slug) return;
       if (data.type === "mct-status-reply") {
-        setStatus({ ready: !!data.ready, updatedAt: data.updatedAt ?? null });
+        const removed = !!data.optedOut;
+        if (removed) writeOfflineRemoved(slug, true);
+        setOptedOut(removed);
+        setStatus({
+          ready: !!data.ready,
+          updatedAt: data.updatedAt ?? null,
+          optedOut: removed,
+        });
       }
     };
     navigator.serviceWorker?.addEventListener("message", onSwMessage);
@@ -152,7 +186,12 @@ export default function PortalInstallCard({
     const onReady = (event: Event) => {
       const detail = (event as CustomEvent<{ slug?: string; updatedAt?: string | null }>).detail;
       if (detail?.slug !== slug) return;
-      setStatus({ ready: true, updatedAt: detail.updatedAt ?? new Date().toISOString() });
+      setOptedOut(false);
+      setStatus({
+        ready: true,
+        updatedAt: detail.updatedAt ?? new Date().toISOString(),
+        optedOut: false,
+      });
     };
     window.addEventListener("mct-cache-ready", onReady);
 
@@ -184,12 +223,31 @@ export default function PortalInstallCard({
   };
 
   const removeFromDevice = () => {
-    navigator.serviceWorker?.controller?.postMessage({
-      type: "mct-remove-portal",
-      slug,
-    });
-    setStatus({ ready: false, updatedAt: null });
-    setRemoved(true);
+    // Sticky removal (pwa R11): record the choice page-side first
+    // (covers taps with no controlling worker), tell the worker
+    // to purge + tombstone, and tell the server this device no
+    // longer holds the trip so the admin view stops showing the
+    // member as offline-ready.
+    writeOfflineRemoved(slug, true);
+    postToWorker({ type: "mct-remove-portal", slug });
+    fetch("/api/portal/offline-ready", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ portalId, offlineReady: false }),
+      keepalive: true,
+    }).catch(() => {});
+    setStatus({ ready: false, updatedAt: null, optedOut: true });
+    setOptedOut(true);
+  };
+
+  const enableOffline = () => {
+    // The only way back (pwa R11): an explicit member tap clears
+    // both opt-out copies and refills. The offline-ready beacon
+    // stamps again when the worker reports the cache complete.
+    writeOfflineRemoved(slug, false);
+    postToWorker({ type: "mct-enable-offline", slug });
+    setStatus({ ready: false, updatedAt: null, optedOut: false });
+    setOptedOut(false);
   };
 
   const copyLink = async () => {
@@ -202,8 +260,9 @@ export default function PortalInstallCard({
   };
 
   // Pre-departure nudge: within 7 days, not past, not yet saved.
+  // Never nag a member who removed the trip from this device.
   let showNudge = false;
-  if (departureDate && !ready && !nudgeDismissed && !standalone) {
+  if (departureDate && !ready && !optedOut && !nudgeDismissed && !standalone) {
     const departure = Date.parse(departureDate + "T00:00:00Z");
     if (!Number.isNaN(departure)) {
       const today = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
@@ -229,11 +288,25 @@ export default function PortalInstallCard({
     </div>
   ) : null;
 
-  // Installed app: saved-offline chip (or saving state).
-  if (standalone && !removed) {
+  // Installed app: saved-offline chip, saving state, or the
+  // removed-from-device state with its explicit way back (pwa R11).
+  if (standalone) {
     return (
       <div>
-        {ready ? (
+        {optedOut ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
+            <span className="text-sm font-medium text-gray-900">
+              Removed from this device
+            </span>
+            <button
+              type="button"
+              onClick={enableOffline}
+              className="text-xs text-gray-500 underline hover:text-gray-700"
+            >
+              Save offline again
+            </button>
+          </div>
+        ) : ready ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
             <span className="text-sm font-medium text-gray-900">
               Saved offline

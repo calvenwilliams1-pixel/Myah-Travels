@@ -9,6 +9,8 @@ import {
   mergeItineraryRevisions,
   isPurgeExpired,
   isEndedState,
+  optOutKey,
+  isOptOutEntry,
   extractMeta,
   extractAssetUrls,
   extractPrecacheJson,
@@ -229,6 +231,33 @@ describe("isPurgeExpired / isEndedState", () => {
   });
 });
 
+describe("opt-out tombstone (pwa R11)", () => {
+  it("keys the tombstone per portal, outside the registry keys", () => {
+    expect(optOutKey("japan-2026")).toBe("/__optout__/japan-2026");
+    // listRegistry only matches /__registry__/<slug>, so a tombstone
+    // can never be mistaken for (or clobbered as) a registry entry.
+    expect(optOutKey("japan-2026")).not.toContain("__registry__");
+    expect(optOutKey("a-trip")).not.toBe(optOutKey("b-trip"));
+  });
+
+  it("accepts only a well-formed optedOut record", () => {
+    expect(isOptOutEntry({ optedOut: true, portalId: 7, optedOutAt: "2026-12-02T00:00:00Z" })).toBe(true);
+    expect(isOptOutEntry({ optedOut: false })).toBe(false);
+    expect(isOptOutEntry({})).toBe(false);
+    expect(isOptOutEntry({ optedOut: "true" })).toBe(false);
+    expect(isOptOutEntry(null)).toBe(false);
+    expect(isOptOutEntry(undefined)).toBe(false);
+    expect(isOptOutEntry("optedOut")).toBe(false);
+  });
+
+  it("an opt-out is not an ended state (member keeps online access)", () => {
+    // The tombstone is device-local bookkeeping, never a server
+    // state: it must not route the member to /portal/ended.
+    expect(isEndedState("opted-out")).toBe(false);
+    expect(stateAction("opted-out", "1")).toBe("passthrough");
+  });
+});
+
 describe("extractMeta", () => {
   const html = [
     "<html><head>",
@@ -355,6 +384,33 @@ describe("SW sources", () => {
     expect(PORTAL_SW_SOURCE).toContain('state: "ended"');
   });
 
+  it("sticky-removal gates ship in the worker string (pwa R11)", () => {
+    // Tombstone helpers + storage key.
+    expect(PORTAL_SW_SOURCE).toContain("optOutKey");
+    expect(PORTAL_SW_SOURCE).toContain("isOptOutEntry");
+    expect(PORTAL_SW_SOURCE).toContain("/__optout__/");
+    expect(PORTAL_SW_SOURCE).toContain("getOptOut");
+    expect(PORTAL_SW_SOURCE).toContain("setOptOut");
+    expect(PORTAL_SW_SOURCE).toContain("clearOptOut");
+    // Remove writes the tombstone; only the explicit re-enable
+    // message clears it.
+    expect(PORTAL_SW_SOURCE).toContain("mct-remove-portal");
+    expect(PORTAL_SW_SOURCE).toContain("mct-enable-offline");
+    // Every refill path consults it: precache fill, navigation
+    // update/keep-ribbon/offline serve, uploads, status (no
+    // beacon recovery while opted out).
+    expect(PORTAL_SW_SOURCE).toContain("if (await getOptOut(slug)) return;");
+    expect(PORTAL_SW_SOURCE).toContain("if (optedOut) return networkResponse;");
+    expect(PORTAL_SW_SOURCE).toContain("optedOut: true");
+    expect(PORTAL_SW_SOURCE).toContain("optedOut: false");
+    // Exactly one tombstone deletion exists — clearOptOut, reached
+    // only from mct-enable-offline. The activate orphan sweep,
+    // quota eviction, and registry writes never delete one, so the
+    // opt-out survives worker updates.
+    expect(PORTAL_SW_SOURCE.split("delete(optOutKey").length - 1).toBe(1);
+    expect(PORTAL_SW_SOURCE).toContain("cache.delete(optOutKey(slug))");
+  });
+
   it("precache verify matches pages by stripped key", () => {
     expect(PORTAL_SW_SOURCE).toContain("cache.match(stripQueryKey(itin.url))");
     expect(PORTAL_SW_SOURCE).toContain('cache.match(stripQueryKey("/portal/" + slug))');
@@ -387,7 +443,7 @@ describe("SW sources (shipped string)", () => {
     const factory = new Function(
       "self",
       PORTAL_SW_SOURCE +
-        "\n;return { stripQueryKey, stateAction, withinCaps, parsePortalSlug, parseItineraryId, mergeItineraryRevisions, isPurgeExpired, isEndedState };"
+        "\n;return { stripQueryKey, stateAction, withinCaps, parsePortalSlug, parseItineraryId, mergeItineraryRevisions, isPurgeExpired, isEndedState, optOutKey, isOptOutEntry };"
     );
     const fns = factory(stubSelf) as {
       stripQueryKey: typeof stripQueryKey;
@@ -398,6 +454,8 @@ describe("SW sources (shipped string)", () => {
       mergeItineraryRevisions: typeof mergeItineraryRevisions;
       isPurgeExpired: typeof isPurgeExpired;
       isEndedState: typeof isEndedState;
+      optOutKey: typeof optOutKey;
+      isOptOutEntry: typeof isOptOutEntry;
     };
 
     expect(fns.stripQueryKey("https://example.com/portal/trip?a=1#top")).toBe(
@@ -443,5 +501,10 @@ describe("SW sources (shipped string)", () => {
     expect(fns.isEndedState("removed")).toBe(true);
     expect(fns.isEndedState("ended")).toBe(true);
     expect(fns.isEndedState("expired")).toBe(false);
+
+    expect(fns.optOutKey("japan-2026")).toBe("/__optout__/japan-2026");
+    expect(fns.isOptOutEntry({ optedOut: true })).toBe(true);
+    expect(fns.isOptOutEntry({ optedOut: false })).toBe(false);
+    expect(fns.isOptOutEntry(null)).toBe(false);
   });
 });
