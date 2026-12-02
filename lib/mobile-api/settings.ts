@@ -12,6 +12,7 @@ import { readGroupRaw, writeGroupSettings } from "@/lib/settings/write";
 import {
   derivePalette,
   hexEqual,
+  normalizeAdminEmail,
   normalizeFooterText,
   normalizePortalInstallLabel,
   normalizeSiteName,
@@ -93,6 +94,8 @@ export function toGroupView(
         portal_install_label:
           raw.portal_install_label || "Save this trip to your phone",
       };
+    case "contact":
+      return { admin_email: raw.admin_email ?? "" };
   }
 }
 
@@ -148,6 +151,7 @@ export const settingsPatchSchemas = {
       portal_install_label: z.string().trim().min(1).max(60),
     })
     .strict(),
+  contact: z.object({ baseHash, admin_email: z.string().max(200) }).strict(),
 } as const;
 
 export type SettingsPatchInput = {
@@ -278,6 +282,13 @@ function buildWrites(
       const r = normalizePortalInstallLabel(v.portal_install_label);
       if (!r.ok) fields.portal_install_label = r.error;
       else writes.portal_install_label = r.value;
+      break;
+    }
+    case "contact": {
+      const v = input as z.infer<(typeof settingsPatchSchemas)["contact"]>;
+      const r = normalizeAdminEmail(v.admin_email);
+      if (!r.ok) fields.admin_email = r.error;
+      else writes.admin_email = r.value;
       break;
     }
   }

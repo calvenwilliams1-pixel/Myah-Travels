@@ -1,5 +1,19 @@
 import React from "react";
-import { Image as ImageIcon, Link2, Palette, Smartphone, Type, Type as TypeIcon } from "lucide-react";
+import {
+  Award,
+  Image as ImageIcon,
+  KeyRound,
+  Link2,
+  Mail,
+  Mailbox,
+  MessageSquareText,
+  Palette,
+  Smartphone,
+  Sparkles,
+  Tags,
+  Type,
+  Type as TypeIcon,
+} from "lucide-react";
 import { ListGroup } from "@/components/ui/ListGroup";
 import { SettingsRow } from "@/components/ui/SettingsRow";
 import { getSettingsGroupForMobile } from "@/lib/mobile-api/settings";
@@ -20,6 +34,7 @@ export default function MobileSettingsPage() {
   const links = getSettingsGroupForMobile("links");
   const logo = getSettingsGroupForMobile("logo");
   const portal = getSettingsGroupForMobile("portal");
+  const contact = getSettingsGroupForMobile("contact");
 
   const siteName = String(identity.values.site_name ?? "");
   const palette = String(colours.values.palette ?? "custom");
@@ -28,6 +43,7 @@ export default function MobileSettingsPage() {
     String(links.values.instagram ?? "") !== "" || String(links.values.youtube ?? "") !== "";
   const hasLogo = String(logo.values.logo_path ?? "") !== "";
   const portalLabel = String(portal.values.portal_install_label ?? "");
+  const adminEmail = String(contact.values.admin_email ?? "");
 
   return (
     <div>
@@ -35,7 +51,7 @@ export default function MobileSettingsPage() {
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mt-2 mb-1">
         Site settings
       </h1>
-      <p className="text-ui-secondary text-ui-muted mb-4">Name, colours, logo and links.</p>
+      <p className="text-ui-secondary text-ui-muted mb-4">Name, colours, words and more.</p>
       <ListGroup aria-label="Site settings">
         <SettingsRow
           href="/m/settings/name"
@@ -72,6 +88,48 @@ export default function MobileSettingsPage() {
           icon={Smartphone}
           title="Client portals"
           value={portalLabel || "Not set yet"}
+        />
+        <SettingsRow
+          href="/m/settings/contact"
+          icon={Mail}
+          title="Admin email"
+          value={adminEmail || "Not set yet"}
+        />
+        <SettingsRow
+          href="/m/settings/wording"
+          icon={MessageSquareText}
+          title="Words clients read"
+          value="Emails and client messages"
+        />
+        <SettingsRow
+          href="/m/settings/tags"
+          icon={Tags}
+          title="Tags"
+          value="Rename, merge, aliases"
+        />
+        <SettingsRow
+          href="/m/settings/certifications"
+          icon={Award}
+          title="Certifications"
+          value="Shown in your footer"
+        />
+        <SettingsRow
+          href="/m/settings/email"
+          icon={Mailbox}
+          title="Email queue"
+          value="Waiting and failed mail"
+        />
+        <SettingsRow
+          href="/m/settings/stale"
+          icon={Sparkles}
+          title="Old suggestions"
+          value="Clean up saved names"
+        />
+        <SettingsRow
+          href="/m/settings/password"
+          icon={KeyRound}
+          title="Change password"
+          value="Your sign-in password"
         />
       </ListGroup>
     </div>

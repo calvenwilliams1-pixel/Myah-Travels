@@ -19,6 +19,7 @@ export const SETTINGS_CAPS = {
   footer_text: 200,
   social: 200,
   portal_install_label: 60,
+  admin_email: 200,
 } as const;
 
 export type NormalizeResult =
@@ -81,6 +82,25 @@ export function normalizeFooterText(raw: string): NormalizeResult {
  * NFC/trim/whitespace-collapse only, so ordinary wording passes
  * through untouched.
  */
+const ADMIN_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * The admin email (parity fix slice G, 2026-12-01): same check as
+ * the desktop settings form — empty is allowed (notices simply
+ * have nowhere to go), anything else must look like an email.
+ */
+export function normalizeAdminEmail(raw: string): NormalizeResult {
+  const value = raw.normalize("NFC").trim();
+  if (value === "") return { ok: true, value };
+  if (codePointLength(value) > SETTINGS_CAPS.admin_email) {
+    return { ok: false, error: `Keep it under ${SETTINGS_CAPS.admin_email} characters.` };
+  }
+  if (!ADMIN_EMAIL_RE.test(value)) {
+    return { ok: false, error: "That email address doesn't look right." };
+  }
+  return { ok: true, value };
+}
+
 export function normalizePortalInstallLabel(raw: string): NormalizeResult {
   return normalizeSettingsText(raw, {
     cap: SETTINGS_CAPS.portal_install_label,

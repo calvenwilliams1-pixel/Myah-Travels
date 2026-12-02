@@ -4,8 +4,9 @@
  * field and not the whole document — a palette is two keys that
  * must move together. This constant is the strict allowlist: a
  * group PATCH can only ever write its own keys, so phone saves
- * can never touch admin_email, the dead keys, wording, or any
- * other writer's settings.
+ * can never touch the dead keys, wording, or any other writer's
+ * settings. (admin_email joined as the contact group in parity
+ * fix slice G, 2026-12-01.)
  *
  * Pure data — safe to import from client components.
  */
@@ -17,6 +18,7 @@ export const SETTINGS_GROUPS = {
   links: ["instagram_url", "youtube_url", "tiktok_url", "facebook_url", "footer_text"],
   logo: ["logo_path"],
   portal: ["portal_install_label"],
+  contact: ["admin_email"],
 } as const;
 
 export type SettingsGroup = keyof typeof SETTINGS_GROUPS;
