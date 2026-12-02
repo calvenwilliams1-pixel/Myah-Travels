@@ -6,6 +6,7 @@ import {
   readItineraryRevision,
   staleEditResponse,
 } from "@/lib/itineraries/conflict";
+import { desktopPatchErrorBody, UpdateSegmentSchema } from "@/lib/validation/itinerary";
 import { recordSegmentSave } from "@/lib/suggestions/record";
 import { db } from "@/lib/db";
 import { itinerarySegments } from "@/drizzle/schema";
@@ -17,24 +18,56 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-  const body = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 400 });
+  }
   // Conflict guard (Risky fix #1): a save based on a stale revision is
   // rejected instead of silently overwriting a phone edit. Strips
   // expectedRevision from the body before it reaches the write.
-  const guard = await guardDesktopItineraryWrite("segment", id, body);
+  const guard = await guardDesktopItineraryWrite("segment", id, body as Record<string, unknown>);
   if (!guard.ok) return NextResponse.json(staleEditResponse(guard.currentRevision), { status: 409 });
+  // Validation (Risky fix #7): strict schema mirroring /api/m — unknown
+  // fields (incl. mass-assigned ids like dayId) are a 400, invalid
+  // times/values a 422 with plain words, and nothing is written. Only
+  // parsed data ever reaches .set() now.
+  const parsed = UpdateSegmentSchema.safeParse(body);
+  if (!parsed.success) {
+    const failure = desktopPatchErrorBody(parsed.error);
+    return NextResponse.json(failure.body, { status: failure.status });
+  }
   // Change-only recording (the /api/m rule): read pre-save values,
   // then record the effective title/location. Allowlist only —
   // never descriptions. recordSegmentSave swallows its failures.
   const before = await getSegmentById(id);
-  await updateSegment(id, body);
-  await recordSegmentSave(
-    before ? { title: before.title, location: before.location } : null,
-    {
-      title: body.title ?? before?.title,
-      location: body.location !== undefined ? body.location : before?.location,
+  if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (Object.keys(parsed.data).length > 0) {
+    try {
+      await updateSegment(id, parsed.data);
+    } catch (err) {
+      // A well-formed photo path that never came through the upload
+      // pipeline is a validation failure, not a server error.
+      if (err instanceof Error && err.message === "Invalid photo path") {
+        return NextResponse.json(
+          { error: "That photo could not be saved. Please try again." },
+          { status: 422 }
+        );
+      }
+      throw err;
     }
-  );
+    await recordSegmentSave(
+      { title: before.title, location: before.location },
+      {
+        title: parsed.data.title ?? before.title,
+        location: parsed.data.location !== undefined ? parsed.data.location : before.location,
+      }
+    );
+  }
   return NextResponse.json({
     success: true,
     itineraryRevision: guard.itineraryId

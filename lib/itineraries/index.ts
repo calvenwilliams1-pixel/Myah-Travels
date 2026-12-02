@@ -155,9 +155,9 @@ export async function createSection(itineraryId: number, data: {
 
 export async function updateSection(id: number, data: {
   title?: string;
-  baseCity?: string;
-  startDate?: string;
-  endDate?: string;
+  baseCity?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
   themePresetOverride?: string | null;
   timezone?: string | null;
 }) {
@@ -283,8 +283,8 @@ export async function createDay(sectionId: number, data: {
 }
 
 export async function updateDay(id: number, data: {
-  title?: string;
-  notes?: string;
+  title?: string | null;
+  notes?: string | null;
   date?: string;
 }) {
   if (data.date !== undefined) {
@@ -394,20 +394,20 @@ export async function createSegment(dayId: number, data: {
 
 export async function updateSegment(id: number, data: Partial<{
   type: "activity" | "travel" | "meal" | "free_day";
-  startTime: string;
-  endTime: string;
+  startTime: string | null;
+  endTime: string | null;
   title: string;
-  location: string;
-  instructions: string;
-  confirmation: string;
-  referenceType: string;
-  referenceLabel: string;
-  departureAirport: string;
-  arrivalAirport: string;
-  departureDatetime: string;
-  arrivalDatetime: string;
-  airline: string;
-  flightNumber: string;
+  location: string | null;
+  instructions: string | null;
+  confirmation: string | null;
+  referenceType: string | null;
+  referenceLabel: string | null;
+  departureAirport: string | null;
+  arrivalAirport: string | null;
+  departureDatetime: string | null;
+  arrivalDatetime: string | null;
+  airline: string | null;
+  flightNumber: string | null;
   isHighlighted: boolean;
   imagePath: string | null;
   imageAlt: string | null;
@@ -451,23 +451,23 @@ export async function getStayById(id: number) {
 
 export interface StayData {
   hotelName: string;
-  address?: string;
+  address?: string | null;
   checkInDate: string;
   checkOutDate: string;
-  checkInTime?: string;
-  checkOutTime?: string;
-  notes?: string;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  notes?: string | null;
   kind?: string;
-  cruiseLine?: string;
-  cabin?: string;
-  deck?: string;
-  embarkPort?: string;
-  disembarkPort?: string;
-  resortBrand?: string;
-  mealPlan?: string;
+  cruiseLine?: string | null;
+  cabin?: string | null;
+  deck?: string | null;
+  embarkPort?: string | null;
+  disembarkPort?: string | null;
+  resortBrand?: string | null;
+  mealPlan?: string | null;
   transfersIncluded?: boolean | null;
   transfersNote?: string | null;
-  portsList?: string;
+  portsList?: string | null;
   imagePath?: string | null;
   imageAlt?: string | null;
 }

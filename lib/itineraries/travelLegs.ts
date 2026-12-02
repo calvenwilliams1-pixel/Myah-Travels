@@ -6,6 +6,15 @@ import { eq, inArray, asc } from "drizzle-orm";
 // CRUD
 // ============================================
 
+export async function getLegById(id: number) {
+  const result = await db
+    .select()
+    .from(itineraryTravelLegs)
+    .where(eq(itineraryTravelLegs.id, id))
+    .limit(1);
+  return result[0] ?? null;
+}
+
 export async function getLegsForSegment(segmentId: number) {
   return db
     .select()
@@ -81,15 +90,15 @@ export async function updateLeg(
   id: number,
   data: Partial<{
     travelMode: string;
-    origin: string;
-    destination: string;
-    departureAt: string;
-    arrivalAt: string;
-    originTimezone: string;
-    destinationTimezone: string;
-    operator: string;
-    identifier: string;
-    reference: string;
+    origin: string | null;
+    destination: string | null;
+    departureAt: string | null;
+    arrivalAt: string | null;
+    originTimezone: string | null;
+    destinationTimezone: string | null;
+    operator: string | null;
+    identifier: string | null;
+    reference: string | null;
   }>
 ) {
   return db

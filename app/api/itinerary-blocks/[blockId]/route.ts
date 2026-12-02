@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
 import { getItineraryById } from "@/lib/itineraries";
 import { getBlockById, updateBlock, deleteBlock } from "@/lib/itineraries/blocks";
-import { UpdateItineraryBlockSchema } from "@/lib/validation/itinerary";
+import { desktopPatchErrorBody, UpdateItineraryBlockSchema } from "@/lib/validation/itinerary";
 
 export async function PATCH(req: NextRequest, { params }: { params: { blockId: string } }) { try {
   await requireAuth();
@@ -16,13 +16,26 @@ export async function PATCH(req: NextRequest, { params }: { params: { blockId: s
   const itinerary = await getItineraryById(existing.itineraryId);
   if (!itinerary) return NextResponse.json({ error: "Itinerary not found" }, { status: 403 });
 
-  const body = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 400 });
+  }
+  // Validation (Risky fix #7): strict schema — unknown fields are a
+  // 400, invalid values a 422 with plain words.
   const parsed = UpdateItineraryBlockSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
+    const failure = desktopPatchErrorBody(parsed.error);
+    return NextResponse.json(failure.body, { status: failure.status });
   }
 
-  const block = await updateBlock(blockId, parsed.data);
+  const block = Object.keys(parsed.data).length > 0
+    ? await updateBlock(blockId, parsed.data)
+    : existing;
   return NextResponse.json({ success: true, block });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 

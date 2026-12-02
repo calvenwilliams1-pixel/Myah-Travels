@@ -1,31 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
-import { updateDay, deleteDay } from "@/lib/itineraries";
+import { updateDay, deleteDay, getDayById } from "@/lib/itineraries";
 import {
   guardDesktopItineraryWrite,
   readItineraryRevision,
   staleEditResponse,
 } from "@/lib/itineraries/conflict";
-import { UpdateDaySchema } from "@/lib/validation/itinerary";
+import { desktopPatchErrorBody, UpdateDaySchema } from "@/lib/validation/itinerary";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) { try {
   await requireAuth();
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-  const body = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 400 });
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 400 });
+  }
   // Conflict guard (Risky fix #1): a save based on a stale revision is
   // rejected instead of silently overwriting a phone edit. Runs before
   // schema parsing so expectedRevision is stripped from the body.
-  const guard = await guardDesktopItineraryWrite("day", id, body);
+  const guard = await guardDesktopItineraryWrite("day", id, body as Record<string, unknown>);
   if (!guard.ok) return NextResponse.json(staleEditResponse(guard.currentRevision), { status: 409 });
+  // Validation (Risky fix #7): strict schema — unknown fields are a
+  // 400, impossible dates a 422 with plain words.
   const parsed = UpdateDaySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
+    const failure = desktopPatchErrorBody(parsed.error);
+    return NextResponse.json(failure.body, { status: failure.status });
   }
 
+  const before = await getDayById(id);
+  if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
-    await updateDay(id, parsed.data);
+    if (Object.keys(parsed.data).length > 0) {
+      await updateDay(id, parsed.data);
+    }
     return NextResponse.json({
       success: true,
       itineraryRevision: guard.itineraryId

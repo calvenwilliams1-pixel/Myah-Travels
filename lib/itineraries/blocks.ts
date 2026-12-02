@@ -111,9 +111,9 @@ export async function updateBlock(
   data: Partial<{
     slot: BlockSlot;
     position: number;
-    imageUrl: string;
-    imageAlt: string;
-    textContent: string;
+    imageUrl: string | null;
+    imageAlt: string | null;
+    textContent: string | null;
     variant: BlockVariant;
     size: BlockSize;
     paletteOverride: string | null;
