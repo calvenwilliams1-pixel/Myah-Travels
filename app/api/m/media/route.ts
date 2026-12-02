@@ -26,8 +26,18 @@ export async function GET(req: NextRequest) {
     const cursorRaw = url.searchParams.get("cursor");
     const cursor = cursorRaw ? parseInt(cursorRaw, 10) : null;
     const tagRaw = url.searchParams.get("tag");
+    // Folder filing filter (parity fix slice F): a folder id, or
+    // "unfiled". Anything else reads as no filter.
+    const folderRaw = url.searchParams.get("folderId");
+    const folderId =
+      folderRaw === "unfiled"
+        ? ("unfiled" as const)
+        : folderRaw !== null && /^\d+$/.test(folderRaw)
+          ? parseInt(folderRaw, 10)
+          : null;
     const result = await listItineraryPhotos({
       category: url.searchParams.get("category"),
+      folderId,
       q: url.searchParams.get("q"),
       // Exact hashtag filter; normalized with the shared tag
       // normalizer so ?tag=%23Japan and ?tag=japan agree.

@@ -7,7 +7,7 @@ import {
   getUnfiledMedia,
   getMediaByFolderId,
 } from "@/lib/media";
-import { getFolderById } from "@/lib/folders";
+import { folderPathMap, getFolderById, getFolderTree } from "@/lib/folders";
 import { Card } from "@/components/ui/Card";
 import { Table } from "@/components/ui/Table";
 import { Button } from "@/components/ui/Button";
@@ -95,6 +95,11 @@ export default async function MediaPage({ searchParams }: MediaPageProps) {
     emptyMessage = `No photos tagged #${tag}.`;
   }
   const tagCounts = await listPhotoTagCounts();
+
+  // Folder filing (parity fix slice F): show each file's folder
+  // path in the table so phone filing is visible here at a glance
+  // (the Move button already edits it).
+  const folderPaths = folderPathMap(await getFolderTree());
 
   // Where each file is used (parity pass, 2026-12-01): the same
   // reference graph the delete guard uses.
@@ -248,6 +253,11 @@ export default async function MediaPage({ searchParams }: MediaPageProps) {
                       <div>{item.fileName}</div>
                       {item.caption && (
                         <div className="text-xs text-gray-500">{item.caption}</div>
+                      )}
+                      {item.folderId != null && folderPaths.get(item.folderId) && (
+                        <div className="text-xs text-gray-500">
+                          📁 {folderPaths.get(item.folderId)}
+                        </div>
                       )}
                       {(tagsByMedia.get(item.id) ?? []).length > 0 && (
                         <div className="mt-0.5 flex flex-wrap gap-1">

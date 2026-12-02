@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, Eye, EyeOff, Image as ImageIcon, ImagePlus, Search, Tag, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Eye, EyeOff, Folder, FolderPlus, Image as ImageIcon, ImagePlus, Pencil, Search, Tag, Trash2, X } from "lucide-react";
 import {
   PHOTO_CATEGORIES,
   photoUrl,
@@ -112,7 +112,47 @@ function detailFromItem(item: LibraryPhotoItem, hidden: boolean): MobileMediaDet
     uploadedAt: null,
     fileName: null,
     tags: item.tags ?? [],
+    folderId: item.folderId ?? null,
+    folderName: item.folderName ?? null,
   };
+}
+
+/** One folder as the phone sees it (flat, path-labelled). */
+interface FolderEntry {
+  id: number;
+  name: string;
+  parentId: number | null;
+  pathLabel: string;
+  count: number;
+}
+
+type FolderFilter = "all" | "unfiled" | number;
+
+/** Folder mutation helper (create/rename/delete), /api/m style. */
+async function folderMutation(
+  url: string,
+  method: "POST" | "PATCH" | "DELETE",
+  body?: Record<string, unknown>
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; message: string }> {
+  let res: Response;
+  try {
+    res = await mutationFetch(url, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, message: "Couldn't save. Check your connection and try again." };
+  }
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (res.ok && data) return { ok: true, data };
+  const message =
+    (data?.error as { message?: string } | undefined)?.message ??
+    "Couldn't save. Please try again.";
+  return { ok: false, message };
 }
 
 export default function PhotosScreen({ initial }: { initial: LibraryPhotoList }) {
@@ -124,6 +164,22 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   const [nextCursor, setNextCursor] = useState<number | null>(initial.nextCursor);
   const [hiddenTotal, setHiddenTotal] = useState(initial.hiddenTotal);
   const [category, setCategory] = useState<PhotoCategory | "all">("all");
+  // Folder filing (parity fix slice F): the shared folder system.
+  // Chips filter the grid; the Folders button manages containers;
+  // the detail sheet moves a photo between folders.
+  const [folders, setFolders] = useState<FolderEntry[]>(initial.folders ?? []);
+  const [unfiledCount, setUnfiledCount] = useState(initial.unfiledCount ?? 0);
+  const [folderFilter, setFolderFilter] = useState<FolderFilter>("all");
+  const [folderSheetOpen, setFolderSheetOpen] = useState(false);
+  const [moveSheetOpen, setMoveSheetOpen] = useState(false);
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderParent, setNewFolderParent] = useState<string>("top");
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [moveNewName, setMoveNewName] = useState("");
   const [q, setQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -157,6 +213,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         tag: string | null;
         cursor: number | null;
         hidden: boolean;
+        folder: FolderFilter;
       },
       append: boolean
     ) => {
@@ -171,6 +228,9 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         url.searchParams.set("category", params.category);
         if (params.q) url.searchParams.set("q", params.q);
         if (params.tag) url.searchParams.set("tag", params.tag);
+        if (params.folder !== "all") {
+          url.searchParams.set("folderId", String(params.folder));
+        }
         url.searchParams.set("limit", "24");
         if (params.cursor != null) url.searchParams.set("cursor", String(params.cursor));
         if (params.hidden) url.searchParams.set("hidden", "1");
@@ -180,7 +240,11 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           return;
         }
         const data = (await res.json()) as LibraryPhotoList;
-        if (!params.hidden) setCategories(data.categories ?? []);
+        if (!params.hidden) {
+          setCategories(data.categories ?? []);
+          setFolders(data.folders ?? []);
+          setUnfiledCount(data.unfiledCount ?? 0);
+        }
         setHiddenTotal(data.hiddenTotal ?? 0);
         setItems((prev) => {
           if (!append) return data.items ?? [];
@@ -240,18 +304,34 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         if (!res.ok) return;
         const data = (await res.json().catch(() => null)) as {
           usage?: { count?: number };
-          media?: { tags?: string[] };
+          media?: {
+            tags?: string[];
+            folderId?: number | null;
+            folderName?: string | null;
+          };
         } | null;
         const count = data?.usage?.count;
         const serverTags = data?.media?.tags;
+        const serverFolder = data?.media;
         setSheet((prev) => {
           if (!prev || prev.detail.id !== item.id) return prev;
           return {
             ...prev,
             ...(typeof count === "number" ? { usageCount: count } : {}),
-            // The detail read is authoritative for hashtags.
-            ...(Array.isArray(serverTags)
-              ? { detail: { ...prev.detail, tags: serverTags } }
+            // The detail read is authoritative for hashtags + folder.
+            ...(Array.isArray(serverTags) || serverFolder
+              ? {
+                  detail: {
+                    ...prev.detail,
+                    ...(Array.isArray(serverTags) ? { tags: serverTags } : {}),
+                    ...(serverFolder && "folderId" in serverFolder
+                      ? {
+                          folderId: serverFolder.folderId ?? null,
+                          folderName: serverFolder.folderName ?? null,
+                        }
+                      : {}),
+                  },
+                }
               : {}),
           };
         });
@@ -264,7 +344,15 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   function chooseCategory(next: PhotoCategory | "all") {
     setCategory(next);
     void fetchList(
-      { category: next, q, tag: activeTag, cursor: null, hidden: false },
+      { category: next, q, tag: activeTag, cursor: null, hidden: false, folder: folderFilter },
+      false
+    );
+  }
+
+  function chooseFolder(next: FolderFilter) {
+    setFolderFilter(next);
+    void fetchList(
+      { category, q, tag: activeTag, cursor: null, hidden: false, folder: next },
       false
     );
   }
@@ -274,7 +362,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => {
       void fetchList(
-        { category, q: value, tag: activeTag, cursor: null, hidden: false },
+        { category, q: value, tag: activeTag, cursor: null, hidden: false, folder: folderFilter },
         false
       );
     }, 300);
@@ -284,13 +372,14 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
     setView(next);
     setSheet(null);
     void fetchList(
-      { category: "all", q: "", tag: null, cursor: null, hidden: next === "hidden" },
+      { category: "all", q: "", tag: null, cursor: null, hidden: next === "hidden", folder: "all" },
       false
     );
     if (next === "main") {
       setCategory("all");
       setQ("");
       setActiveTag(null);
+      setFolderFilter("all");
       setSearchOpen(false);
     }
   }
@@ -310,6 +399,8 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               label: media.label,
               category: media.category,
               tags: media.tags,
+              folderId: media.folderId,
+              folderName: media.folderName,
             }
           : i
       )
@@ -394,7 +485,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
     setActiveTag(tag);
     setTagSheetOpen(false);
     void fetchList(
-      { category, q, tag, cursor: null, hidden: false },
+      { category, q, tag, cursor: null, hidden: false, folder: folderFilter },
       false
     );
   }
@@ -402,7 +493,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
   function clearTag() {
     setActiveTag(null);
     void fetchList(
-      { category, q, tag: null, cursor: null, hidden: false },
+      { category, q, tag: null, cursor: null, hidden: false, folder: folderFilter },
       false
     );
   }
@@ -449,6 +540,153 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
       }
     } else {
       showToast(outcome.message, { variant: "error" });
+    }
+  }
+
+  // ---- Folder filing (parity fix slice F) ----
+
+  /** Re-read the folder list + counts (after any folder change). */
+  async function refreshFolders() {
+    try {
+      const res = await fetch("/api/m/folders");
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        folders?: FolderEntry[];
+        unfiledCount?: number;
+      } | null;
+      if (data?.folders) setFolders(data.folders);
+      if (typeof data?.unfiledCount === "number") {
+        setUnfiledCount(data.unfiledCount);
+      }
+    } catch {
+      /* counts are best-effort */
+    }
+  }
+
+  /** Move the sheet's photo into a folder (or unfile it). */
+  async function movePhotoToFolder(folderId: number | null) {
+    if (!sheet || busy) return;
+    if (folderId === sheet.detail.folderId) {
+      setMoveSheetOpen(false);
+      return;
+    }
+    setBusy(true);
+    const outcome = await patchPhoto(sheet.detail.id, { folderId });
+    setBusy(false);
+    if (!outcome.ok) {
+      showToast(outcome.message, { variant: "error" });
+      return;
+    }
+    applyDetail(outcome.media);
+    setMoveSheetOpen(false);
+    setMoveNewName("");
+    void refreshFolders();
+    // The grid filter may no longer include this photo.
+    if (
+      view === "main" &&
+      folderFilter !== "all" &&
+      ((folderFilter === "unfiled" && folderId !== null) ||
+        (typeof folderFilter === "number" && folderId !== folderFilter))
+    ) {
+      setItems((prev) => prev.filter((i) => i.id !== outcome.media.id));
+    }
+    showToast(
+      folderId === null
+        ? "Photo unfiled."
+        : `Moved to ${outcome.media.folderName ?? "folder"}.`,
+      { variant: "success" }
+    );
+  }
+
+  async function createFolderFromSheet() {
+    const name = newFolderName.trim();
+    if (!name || folderBusy) return;
+    setFolderBusy(true);
+    setFolderError(null);
+    const parentId =
+      newFolderParent === "top" ? null : parseInt(newFolderParent, 10);
+    const outcome = await folderMutation("/api/m/folders", "POST", {
+      name,
+      parentId,
+    });
+    setFolderBusy(false);
+    if (!outcome.ok) {
+      setFolderError(outcome.message);
+      return;
+    }
+    setNewFolderName("");
+    setNewFolderParent("top");
+    await refreshFolders();
+    showToast("Folder created.", { variant: "success" });
+  }
+
+  async function renameFolderFromSheet(id: number) {
+    const name = renameDraft.trim();
+    if (!name || folderBusy) return;
+    setFolderBusy(true);
+    setFolderError(null);
+    const outcome = await folderMutation(`/api/m/folders/${id}`, "PATCH", {
+      name,
+    });
+    setFolderBusy(false);
+    if (!outcome.ok) {
+      setFolderError(outcome.message);
+      return;
+    }
+    setRenamingId(null);
+    await refreshFolders();
+    // Path labels on visible photos may have changed.
+    void fetchList(
+      { category, q, tag: activeTag, cursor: null, hidden: false, folder: folderFilter },
+      false
+    );
+    showToast("Folder renamed.", { variant: "success" });
+  }
+
+  async function deleteFolderFromSheet(id: number) {
+    if (folderBusy) return;
+    setFolderBusy(true);
+    setFolderError(null);
+    const outcome = await folderMutation(`/api/m/folders/${id}`, "DELETE");
+    setFolderBusy(false);
+    if (!outcome.ok) {
+      setFolderError(outcome.message);
+      return;
+    }
+    setConfirmDeleteId(null);
+    await refreshFolders();
+    // If we were browsing the deleted folder, fall back to all.
+    const nextFilter = folderFilter === id ? "all" : folderFilter;
+    if (nextFilter !== folderFilter) setFolderFilter(nextFilter);
+    void fetchList(
+      { category, q, tag: activeTag, cursor: null, hidden: false, folder: nextFilter },
+      false
+    );
+    showToast("Folder deleted. Its photos are unfiled.", {
+      variant: "success",
+    });
+  }
+
+  /** Create a folder from the move sheet, then file the photo in it. */
+  async function createAndMove() {
+    const name = moveNewName.trim();
+    if (!name || folderBusy || !sheet) return;
+    setFolderBusy(true);
+    const outcome = await folderMutation("/api/m/folders", "POST", {
+      name,
+      parentId: null,
+    });
+    setFolderBusy(false);
+    if (!outcome.ok) {
+      showToast(outcome.message, { variant: "error" });
+      return;
+    }
+    const created = outcome.data.folder as FolderEntry | undefined;
+    if (created?.id) {
+      await movePhotoToFolder(created.id);
+    } else {
+      setMoveSheetOpen(false);
+      void refreshFolders();
     }
   }
 
@@ -517,10 +755,12 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           uploadedAt: null,
           fileName: file.name,
           tags: [],
+          folderId: null,
+          folderName: null,
         };
       }
       void fetchList(
-        { category, q, tag: activeTag, cursor: null, hidden: false },
+        { category, q, tag: activeTag, cursor: null, hidden: false, folder: folderFilter },
         false
       );
       if (detail) {
@@ -577,6 +817,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                     tag: activeTag,
                     cursor: null,
                     hidden: view === "hidden",
+                    folder: folderFilter,
                   },
                   false
                 );
@@ -818,6 +1059,28 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
         })}
       </div>
 
+      {/* Folder filing (parity fix slice F): same folders as the
+          computer's Media page. One line + one button — filing is
+          optional, never homework. */}
+      <p className="font-sans text-ui-secondary font-medium text-ui-text mb-1">Folder</p>
+      <div className="flex items-center gap-2 mb-6">
+        <Folder size={16} aria-hidden="true" className="shrink-0 text-ui-muted" />
+        <span className="flex-1 min-w-0 truncate font-sans text-ui-secondary text-ui-text">
+          {sheet.detail.folderName ?? "No folder"}
+        </span>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setMoveNewName("");
+            setMoveSheetOpen(true);
+          }}
+          className="shrink-0 rounded-full border border-ui-border-strong bg-surface px-3 min-h-11 font-sans text-ui-secondary font-medium text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+        >
+          Move to folder
+        </button>
+      </div>
+
       {sheet.usageCount !== null && (
         <p className="text-ui-secondary text-ui-muted mb-3">
           {sheet.usageCount === 0
@@ -910,6 +1173,20 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             </div>
             <button
               type="button"
+              onClick={() => {
+                setFolderError(null);
+                setRenamingId(null);
+                setConfirmDeleteId(null);
+                setFolderSheetOpen(true);
+              }}
+              aria-haspopup="dialog"
+              className="shrink-0 ml-2 inline-flex h-11 items-center gap-1.5 rounded-ui px-2 font-sans text-ui-secondary font-medium text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Folder size={18} aria-hidden="true" />
+              Folders
+            </button>
+            <button
+              type="button"
               onClick={openTagSheet}
               aria-haspopup="dialog"
               className="shrink-0 ml-2 inline-flex h-11 items-center gap-1.5 rounded-ui px-2 font-sans text-ui-secondary font-medium text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -927,6 +1204,53 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               <Search size={20} aria-hidden="true" />
             </button>
           </div>
+
+          {folders.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 mb-2" role="group" aria-label="Folders">
+              <button
+                type="button"
+                onClick={() => chooseFolder("all")}
+                aria-pressed={folderFilter === "all"}
+                className={`shrink-0 rounded-full border px-3 py-2 text-ui-secondary font-medium font-sans inline-flex items-center gap-1.5 ${
+                  folderFilter === "all"
+                    ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                    : "bg-surface text-ui-text border-ui-border-strong"
+                }`}
+              >
+                <Folder size={14} aria-hidden="true" />
+                All folders
+              </button>
+              {(unfiledCount > 0 || folderFilter === "unfiled") && (
+                <button
+                  type="button"
+                  onClick={() => chooseFolder("unfiled")}
+                  aria-pressed={folderFilter === "unfiled"}
+                  className={`shrink-0 rounded-full border px-3 py-2 text-ui-secondary font-medium font-sans ${
+                    folderFilter === "unfiled"
+                      ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                      : "bg-surface text-ui-text border-ui-border-strong"
+                  }`}
+                >
+                  Unfiled ({unfiledCount})
+                </button>
+              )}
+              {folders.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => chooseFolder(f.id)}
+                  aria-pressed={folderFilter === f.id}
+                  className={`shrink-0 rounded-full border px-3 py-2 text-ui-secondary font-medium font-sans ${
+                    folderFilter === f.id
+                      ? "bg-primary text-[var(--color-on-primary)] border-primary"
+                      : "bg-surface text-ui-text border-ui-border-strong"
+                  }`}
+                >
+                  {f.pathLabel} ({f.count})
+                </button>
+              ))}
+            </div>
+          )}
 
           {activeTag && (
             <div className="mb-2">
@@ -982,6 +1306,18 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           />
         ) : activeTag ? (
           <EmptyState icon={Tag} title={`No photos tagged #${activeTag}`} />
+        ) : folderFilter === "unfiled" ? (
+          <EmptyState
+            icon={Folder}
+            title="Nothing unfiled"
+            body="Every photo is in a folder."
+          />
+        ) : typeof folderFilter === "number" ? (
+          <EmptyState
+            icon={Folder}
+            title="No photos in this folder"
+            body="Open a photo and tap Move to folder to put it here."
+          />
         ) : q ? (
           <EmptyState icon={Search} title="No photos match that search" />
         ) : (
@@ -1008,6 +1344,12 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                     {item.label}
                   </span>
                 )}
+                {item.folderName && folderFilter === "all" && (
+                  <span className="flex items-center gap-1 text-ui-caption text-ui-muted truncate mt-0.5">
+                    <Folder size={11} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{item.folderName}</span>
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -1017,7 +1359,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               disabled={loadingMore}
               onClick={() =>
                 void fetchList(
-                  { category, q, tag: activeTag, cursor: nextCursor, hidden: isHiddenView },
+                  { category, q, tag: activeTag, cursor: nextCursor, hidden: isHiddenView, folder: folderFilter },
                   true
                 )
               }
@@ -1058,6 +1400,240 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
           footer={renderDetailFooter()}
         >
           {renderDetailBody()}
+        </Sheet>
+      )}
+
+      {folderSheetOpen && (
+        <Sheet
+          title="Folders"
+          ariaLabel="Manage photo folders"
+          onClose={() => setFolderSheetOpen(false)}
+        >
+          <p className="text-ui-secondary text-ui-muted mb-3">
+            Folders you make here show on the computer too.
+          </p>
+          {folders.length === 0 ? (
+            <p className="text-ui-secondary text-ui-muted mb-4">
+              No folders yet. Make one below, then open a photo and tap
+              Move to folder.
+            </p>
+          ) : (
+            <div className="mb-4">
+              {folders.map((f) => (
+                <div key={f.id} className="border-b border-ui-border py-1">
+                  {renamingId === f.id ? (
+                    <div className="flex items-center gap-2 py-1">
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        disabled={folderBusy}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void renameFolderFromSheet(f.id);
+                        }}
+                        aria-label={`Rename ${f.pathLabel}`}
+                        autoFocus
+                        className={INPUT}
+                      />
+                      <button
+                        type="button"
+                        disabled={folderBusy || renameDraft.trim() === ""}
+                        onClick={() => void renameFolderFromSheet(f.id)}
+                        className="shrink-0 rounded-ui bg-primary px-3 min-h-11 font-sans text-ui-secondary font-medium text-[var(--color-on-primary)] disabled:opacity-50"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        disabled={folderBusy}
+                        onClick={() => setRenamingId(null)}
+                        className="shrink-0 px-2 min-h-11 font-sans text-ui-secondary text-ui-muted disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : confirmDeleteId === f.id ? (
+                    <div className="py-1">
+                      <p className="font-sans text-ui-secondary text-ui-text mb-2">
+                        Delete “{f.pathLabel}”? Photos in it stay in your
+                        library, just unfiled.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={folderBusy}
+                          onClick={() => void deleteFolderFromSheet(f.id)}
+                          className="rounded-ui bg-[var(--color-danger,#b3261e)] px-3 min-h-11 font-sans text-ui-secondary font-medium text-white disabled:opacity-50"
+                        >
+                          {folderBusy ? "Deleting…" : "Delete folder"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={folderBusy}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 min-h-11 font-sans text-ui-secondary text-ui-muted disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFolderSheetOpen(false);
+                          chooseFolder(f.id);
+                        }}
+                        className="flex-1 min-w-0 min-h-11 flex items-center gap-2 px-2 rounded-ui text-left font-sans text-ui-secondary text-ui-text hover:bg-ui-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <Folder size={16} aria-hidden="true" className="shrink-0 text-ui-muted" />
+                        <span className="flex-1 truncate font-medium">{f.pathLabel}</span>
+                        <span className="text-ui-caption text-ui-muted">{f.count}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Rename ${f.pathLabel}`}
+                        onClick={() => {
+                          setRenamingId(f.id);
+                          setRenameDraft(f.name);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <Pencil size={16} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${f.pathLabel}`}
+                        onClick={() => {
+                          setConfirmDeleteId(f.id);
+                          setRenamingId(null);
+                        }}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-ui text-ui-muted hover:text-ui-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <Trash2 size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <p className="font-sans text-ui-secondary font-medium text-ui-text mb-2">
+            New folder
+          </p>
+          <div className="flex flex-col gap-2">
+            <input
+              type="text"
+              value={newFolderName}
+              disabled={folderBusy}
+              onChange={(e) => {
+                setNewFolderName(e.target.value);
+                setFolderError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void createFolderFromSheet();
+              }}
+              placeholder="e.g. Japan 2026"
+              aria-label="New folder name"
+              className={INPUT}
+            />
+            {folders.length > 0 && (
+              <select
+                value={newFolderParent}
+                disabled={folderBusy}
+                onChange={(e) => setNewFolderParent(e.target.value)}
+                aria-label="Put the new folder inside"
+                className={INPUT}
+              >
+                <option value="top">Top level (not inside another folder)</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={String(f.id)}>
+                    Inside {f.pathLabel}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              disabled={folderBusy || newFolderName.trim() === ""}
+              onClick={() => void createFolderFromSheet()}
+              className="rounded-ui bg-primary px-3 min-h-11 font-sans text-ui-secondary font-medium text-[var(--color-on-primary)] inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <FolderPlus size={16} aria-hidden="true" />
+              {folderBusy ? "Creating…" : "Create folder"}
+            </button>
+            {folderError && (
+              <p className="text-ui-danger text-ui-secondary">{folderError}</p>
+            )}
+          </div>
+        </Sheet>
+      )}
+
+      {moveSheetOpen && sheet && (
+        <Sheet
+          title="Move to folder"
+          ariaLabel="Move photo to a folder"
+          onClose={() => setMoveSheetOpen(false)}
+        >
+          <div className="mb-4">
+            <button
+              type="button"
+              disabled={busy || folderBusy}
+              onClick={() => void movePhotoToFolder(null)}
+              aria-pressed={sheet.detail.folderId === null}
+              className="w-full min-h-11 flex items-center gap-2 px-2 rounded-ui font-sans text-ui-secondary text-ui-text hover:bg-ui-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+            >
+              <span className="flex-1 text-left">No folder (unfiled)</span>
+              {sheet.detail.folderId === null && (
+                <Check size={16} aria-hidden="true" className="text-[var(--color-primary-text)]" />
+              )}
+            </button>
+            {folders.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                disabled={busy || folderBusy}
+                onClick={() => void movePhotoToFolder(f.id)}
+                aria-pressed={sheet.detail.folderId === f.id}
+                className="w-full min-h-11 flex items-center gap-2 px-2 rounded-ui font-sans text-ui-secondary text-ui-text hover:bg-ui-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+              >
+                <Folder size={16} aria-hidden="true" className="shrink-0 text-ui-muted" />
+                <span className="flex-1 truncate text-left">{f.pathLabel}</span>
+                <span className="text-ui-caption text-ui-muted">{f.count}</span>
+                {sheet.detail.folderId === f.id && (
+                  <Check size={16} aria-hidden="true" className="text-[var(--color-primary-text)]" />
+                )}
+              </button>
+            ))}
+          </div>
+          <p className="font-sans text-ui-secondary font-medium text-ui-text mb-2">
+            New folder
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={moveNewName}
+              disabled={folderBusy}
+              onChange={(e) => setMoveNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void createAndMove();
+              }}
+              placeholder="e.g. Japan 2026"
+              aria-label="New folder name"
+              className={INPUT}
+            />
+            <button
+              type="button"
+              disabled={folderBusy || moveNewName.trim() === ""}
+              onClick={() => void createAndMove()}
+              className="shrink-0 rounded-ui bg-primary px-3 min-h-11 font-sans text-ui-secondary font-medium text-[var(--color-on-primary)] disabled:opacity-50"
+            >
+              {folderBusy ? "Creating…" : "Create & move"}
+            </button>
+          </div>
         </Sheet>
       )}
 

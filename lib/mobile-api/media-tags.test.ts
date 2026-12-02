@@ -322,9 +322,13 @@ describe("listItineraryPhotos tag filtering", () => {
     const item = list.items.find((i) => i.id === id);
     expect(item).toBeDefined();
     expect(item!.tags).toEqual([]);
+    // folderId/folderName added by parity fix slice F (additive,
+    // like tags before them — pickers ignore unknown fields).
     expect(Object.keys(item!).sort()).toEqual(
-      ["alt", "category", "id", "label", "path", "tags", "thumbPath"].sort()
+      ["alt", "category", "folderId", "folderName", "id", "label", "path", "tags", "thumbPath"].sort()
     );
+    expect(item!.folderId).toBeNull();
+    expect(item!.folderName).toBeNull();
   });
 
   it("propertyItems still match by property name (tags additive)", async () => {

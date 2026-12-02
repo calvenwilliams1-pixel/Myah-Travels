@@ -14,7 +14,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { activityLog, media, mediaTags } from "@/drizzle/schema";
+import { activityLog, folders, media, mediaTags } from "@/drizzle/schema";
 import { normaliseTagName } from "@/lib/content";
 import { MobileApiError } from "./index";
 import { parseStrict } from "./portals";
@@ -163,6 +163,13 @@ const patchMediaSchema = z
     category: categorySchema.optional(),
     altText: altTextSchema.optional(),
     hidden: z.boolean().optional(),
+    // Folder filing (parity fix slice F): move the photo into a
+    // folder, or null to unfile it. Existence is checked in the
+    // composite (inside the transaction) — a deleted/unknown
+    // folder is a 400, never a silent unfile.
+    folderId: z
+      .union([z.number().int().positive(), z.null()])
+      .optional(),
     // Whole-array hashtag replace; normalized + validated in
     // parsePatchMedia (per-index field errors need custom keys).
     tags: z.array(z.string()).max(50).optional(),
@@ -194,11 +201,16 @@ export interface MobileMediaDetail {
   fileName: string | null;
   /** Hashtags as bare slugs (display adds #). Additive. */
   tags: string[];
+  /** Folder filing (parity fix slice F). folderName is the full
+   *  path label ("Japan › Tokyo"); null folderId = unfiled. */
+  folderId: number | null;
+  folderName: string | null;
 }
 
 export function mediaDetailPayload(
   row: MediaRow,
-  tags: string[] = []
+  tags: string[] = [],
+  folderName: string | null = null
 ): MobileMediaDetail {
   return {
     id: row.id,
@@ -214,7 +226,54 @@ export function mediaDetailPayload(
     uploadedAt: row.uploadedAt,
     fileName: row.fileName,
     tags: [...tags].sort(),
+    folderId: row.folderId,
+    folderName,
   };
+}
+
+/**
+ * Full path label ("Japan › Tokyo") for a folder id, walking
+ * parents inside the caller's transaction. Deleted/missing
+ * ancestors end the walk (the live prefix still reads sensibly);
+ * a deleted folder itself reads as no folder.
+ */
+function loadFolderPathTx(tx: Tx, folderId: number | null): string | null {
+  if (folderId === null) return null;
+  const names: string[] = [];
+  let current: number | null = folderId;
+  let guard = 0;
+  while (current !== null && guard < 20) {
+    const row = tx
+      .select()
+      .from(folders)
+      .where(and(eq(folders.id, current), isNull(folders.deletedAt)))
+      .get();
+    if (!row) break;
+    names.unshift(row.name);
+    current = row.parentId;
+    guard++;
+  }
+  return names.length > 0 ? names.join(" › ") : null;
+}
+
+/** Async twin of loadFolderPathTx for read-only paths. */
+async function loadFolderPath(folderId: number | null): Promise<string | null> {
+  if (folderId === null) return null;
+  const names: string[] = [];
+  let current: number | null = folderId;
+  let guard = 0;
+  while (current !== null && guard < 20) {
+    const row = await db
+      .select()
+      .from(folders)
+      .where(and(eq(folders.id, current), isNull(folders.deletedAt)))
+      .get();
+    if (!row) break;
+    names.unshift(row.name);
+    current = row.parentId;
+    guard++;
+  }
+  return names.length > 0 ? names.join(" › ") : null;
 }
 
 function loadPhotoTagsTx(tx: Tx, id: number): string[] {
@@ -256,7 +315,11 @@ function loadPhotoTx(tx: Tx, id: number): MediaRow {
 
 export function getMediaDetailTx(tx: Tx, id: number): MobileMediaDetail {
   const row = loadPhotoTx(tx, id);
-  return mediaDetailPayload(row, loadPhotoTagsTx(tx, id));
+  return mediaDetailPayload(
+    row,
+    loadPhotoTagsTx(tx, id),
+    loadFolderPathTx(tx, row.folderId)
+  );
 }
 
 export function patchMediaComposite(
@@ -283,6 +346,28 @@ export function patchMediaComposite(
   if (input.category !== undefined && input.category !== row.category) {
     updates.category = input.category;
     changes.push({ field: "category", from: row.category, to: input.category });
+  }
+  // Folder filing (parity fix slice F): the folder must be live —
+  // a deleted/unknown id is a 400, never a silent unfile. null
+  // unfiles the photo (it stays in the library).
+  if (input.folderId !== undefined && input.folderId !== row.folderId) {
+    if (input.folderId !== null) {
+      const folder = tx
+        .select()
+        .from(folders)
+        .where(and(eq(folders.id, input.folderId), isNull(folders.deletedAt)))
+        .get();
+      if (!folder) {
+        throw new MobileApiError(
+          400,
+          "folder_not_found",
+          "That folder is gone. Pick another one.",
+          { folderId: "That folder is gone. Pick another one." }
+        );
+      }
+    }
+    updates.folderId = input.folderId;
+    changes.push({ field: "folderId", from: row.folderId, to: input.folderId });
   }
   if (input.hidden !== undefined) {
     const isHidden = row.deletedAt != null;
@@ -336,7 +421,13 @@ export function patchMediaComposite(
   const updated = tx.select().from(media).where(eq(media.id, id)).get()!;
   return {
     status: 200,
-    payload: { media: mediaDetailPayload(updated, loadPhotoTagsTx(tx, id)) },
+    payload: {
+      media: mediaDetailPayload(
+        updated,
+        loadPhotoTagsTx(tx, id),
+        loadFolderPathTx(tx, updated.folderId)
+      ),
+    },
   };
 }
 
@@ -368,7 +459,7 @@ export async function getMediaWithUsage(
   const refs = await findMediaReferences(row.filePath);
   const tags = await loadPhotoTags(id);
   return {
-    media: mediaDetailPayload(row, tags),
+    media: mediaDetailPayload(row, tags, await loadFolderPath(row.folderId)),
     usage: { count: refs.length, refs },
   };
 }

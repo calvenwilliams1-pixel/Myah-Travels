@@ -28,6 +28,11 @@ import {
   photoVariantPath,
   type PhotoCategory,
 } from "@/lib/itinerary-photos-shared";
+import {
+  flattenFolderTree,
+  folderPathMap,
+  getFolderTreeScoped,
+} from "@/lib/folders";
 import sharp from "sharp";
 import fs from "fs";
 import path from "path";
@@ -577,6 +582,11 @@ export interface LibraryPhotoItem {
   /** Hashtags as bare slugs (display adds #). Additive — pickers
    *  ignore it; the /m/photos detail sheet reads it. */
   tags: string[];
+  /** Folder filing (parity fix slice F): the one shared
+   *  organization system. folderName is the full path label
+   *  ("Japan › Tokyo"); null folderId = unfiled. Additive. */
+  folderId: number | null;
+  folderName: string | null;
 }
 
 export interface LibraryPhotoList {
@@ -588,6 +598,18 @@ export interface LibraryPhotoList {
   /** Hidden (soft-deleted) itinerary photos — drives the phone's
    *  conditional "Hidden (N)" link. Additive; pickers ignore it. */
   hiddenTotal: number;
+  /** Every live folder (flat, parents first) with counts scoped
+   *  to this library — the phone's folder chips + manage sheet.
+   *  Additive; pickers ignore it. */
+  folders: {
+    id: number;
+    name: string;
+    parentId: number | null;
+    pathLabel: string;
+    count: number;
+  }[];
+  /** Live library photos in no folder. Additive. */
+  unfiledCount: number;
 }
 
 function escapeLikePattern(q: string): string {
@@ -612,8 +634,10 @@ function toLibraryItem(
     altText: string | null;
     caption: string | null;
     category: string | null;
+    folderId: number | null;
   },
-  tags: string[] = []
+  tags: string[] = [],
+  folderPaths: Map<number, string> = new Map()
 ): LibraryPhotoItem {
   return {
     id: row.id,
@@ -627,6 +651,9 @@ function toLibraryItem(
     category: normalizePhotoCategory(row.category),
     label: row.caption,
     tags: [...tags].sort(),
+    folderId: row.folderId,
+    folderName:
+      row.folderId !== null ? folderPaths.get(row.folderId) ?? null : null,
   };
 }
 
@@ -677,6 +704,11 @@ export async function listItineraryPhotos(opts: {
    * is unchanged.
    */
   hiddenOnly?: boolean;
+  /**
+   * Folder filing filter (parity fix slice F): a folder id, or
+   * "unfiled" for photos in no folder. Absent/null = every photo.
+   */
+  folderId?: number | "unfiled" | null;
 }): Promise<LibraryPhotoList> {
   const limit = Math.min(Math.max(1, opts.limit ?? 24), 48);
   const base = [
@@ -710,7 +742,30 @@ export async function listItineraryPhotos(opts: {
     (c) => ({ slug: c.slug, label: c.label, count: counts.get(c.slug) ?? 0 })
   );
 
+  // Folder filing (parity fix slice F): the shared folder system,
+  // counts scoped to this library so the phone's chips match its
+  // grid. Path labels resolve each item's folder context.
+  const folderTree = await getFolderTreeScoped(PHOTO_FOLDER);
+  const folderPaths = folderPathMap(folderTree);
+  const folders = flattenFolderTree(folderTree).map((f) => ({
+    id: f.id,
+    name: f.name,
+    parentId: f.parentId,
+    pathLabel: f.pathLabel,
+    count: f.fileCount,
+  }));
+  const [unfiledRow] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(media)
+    .where(and(...base, isNull(media.folderId)));
+  const unfiledCount = Number(unfiledRow?.count ?? 0);
+
   const conditions = [...base];
+  if (opts.folderId === "unfiled") {
+    conditions.push(isNull(media.folderId));
+  } else if (typeof opts.folderId === "number") {
+    conditions.push(eq(media.folderId, opts.folderId));
+  }
   if (opts.category && opts.category !== "all") {
     if (opts.category === "other") {
       conditions.push(
@@ -755,6 +810,7 @@ export async function listItineraryPhotos(opts: {
       altText: media.altText,
       caption: media.caption,
       category: media.category,
+      folderId: media.folderId,
     })
     .from(media)
     .where(and(...conditions))
@@ -762,7 +818,9 @@ export async function listItineraryPhotos(opts: {
     .limit(limit);
 
   const tagsById = await loadTagsFor(rows.map((r) => r.id));
-  const items = rows.map((r) => toLibraryItem(r, tagsById.get(r.id) ?? []));
+  const items = rows.map((r) =>
+    toLibraryItem(r, tagsById.get(r.id) ?? [], folderPaths)
+  );
   const nextCursor = items.length === limit ? items[items.length - 1].id : null;
 
   const [hiddenCountRow] = await db
@@ -787,6 +845,7 @@ export async function listItineraryPhotos(opts: {
         altText: media.altText,
         caption: media.caption,
         category: media.category,
+        folderId: media.folderId,
       })
       .from(media)
       .where(
@@ -803,10 +862,21 @@ export async function listItineraryPhotos(opts: {
       .filter((r) => normalizePropertyName(r.caption) === normalizedProperty)
       .slice(0, 8);
     const propTags = await loadTagsFor(matched.map((r) => r.id));
-    propertyItems = matched.map((r) => toLibraryItem(r, propTags.get(r.id) ?? []));
+    propertyItems = matched.map((r) =>
+      toLibraryItem(r, propTags.get(r.id) ?? [], folderPaths)
+    );
   }
 
-  return { items, nextCursor, categories, total, propertyItems, hiddenTotal };
+  return {
+    items,
+    nextCursor,
+    categories,
+    total,
+    propertyItems,
+    hiddenTotal,
+    folders,
+    unfiledCount,
+  };
 }
 
 /**
