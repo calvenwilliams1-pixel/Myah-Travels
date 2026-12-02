@@ -11,6 +11,16 @@
 // own clients — the route had no hero tier and no itinerary-blocks
 // tier. Both tiers now authorize a member of the owning portal,
 // matching the segment/stay tier's ownership rule.
+//
+// Risky fix #5 (2026-12-02, pass1-r1 R4): the wall + library portal
+// tiers authorized with LIKE '%<rel>' — "some attached path ends with
+// the requested string" — so unattached files whose names were a
+// suffix of (or _/%-wildcard-matched) an attached path served to that
+// portal's members. Both tiers now match the exact stored forms
+// (bare + /api/uploads/-prefixed), like the slice-A block tier. Hide
+// semantics deliberately untouched (R1 is Cal's pending call): a
+// hidden attached file still serves to its portal's members, pinned
+// below.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -20,6 +30,7 @@ import path from "path";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  contentLibrary,
   itineraries,
   itineraryBlocks,
   itineraryDays,
@@ -58,6 +69,22 @@ const HERO_A_VARIANT_REL = `itinerary-photos/auditfix-hero-a-${TAG}-1100.webp`;
 const HERO_B_REL = `portal-hero/auditfix-hero-b-${TAG}.webp`;
 const BLOCK_A_REL = `itinerary/auditfix-block-a-${TAG}.webp`;
 const BLOCK_B_REL = `itinerary/auditfix-block-b-${TAG}.webp`;
+// Risky #5 (R4) fixtures: attached files + unattached name collisions.
+// Attached deep file lives in a subfolder; the unattached suffix file
+// sits at the uploads root with the same basename. The _ and % files
+// exist on disk but are attached nowhere.
+const R4_DIR = `portal-wall/r4-${TAG}`;
+const R4_DEEP_REL = `${R4_DIR}/sub/deep-${TAG}.txt`;
+const R4_SUFFIX_REL = `deep-${TAG}.txt`;
+const R4_AB_REL = `${R4_DIR}/ab.txt`;
+const R4_UNDERSCORE_REL = `${R4_DIR}/a_.txt`;
+const R4_PERCENT_REL = `${R4_DIR}/%deep-${TAG}.txt`;
+const R4_PREFIXED_REL = `${R4_DIR}/prefixed.txt`;
+const R4_HIDDEN_REL = `${R4_DIR}/hidden.txt`;
+const R4_LIB_DIR = `library/r4-${TAG}`;
+const R4_LIB_REL = `${R4_LIB_DIR}/sub/libdeep-${TAG}.txt`;
+const R4_LIB_SUFFIX_REL = `libdeep-${TAG}.txt`;
+const R4_LIB_PREFIXED_REL = `${R4_LIB_DIR}/libprefixed.txt`;
 const ALL_RELS = [
   PUBLIC_REL,
   PRIVATE_REL,
@@ -68,6 +95,16 @@ const ALL_RELS = [
   HERO_B_REL,
   BLOCK_A_REL,
   BLOCK_B_REL,
+  R4_DEEP_REL,
+  R4_SUFFIX_REL,
+  R4_AB_REL,
+  R4_UNDERSCORE_REL,
+  R4_PERCENT_REL,
+  R4_PREFIXED_REL,
+  R4_HIDDEN_REL,
+  R4_LIB_REL,
+  R4_LIB_SUFFIX_REL,
+  R4_LIB_PREFIXED_REL,
 ];
 
 let portalAId = 0; // the member's portal
@@ -83,6 +120,8 @@ let dayAId = 0;
 let dayBId = 0;
 let blockAId = 0;
 let blockBId = 0;
+let libraryBareId = 0;
+let libraryPrefixedId = 0;
 let memberCookie: { name: string; value: string };
 let memberBCookie: { name: string; value: string };
 
@@ -116,7 +155,9 @@ beforeAll(async () => {
     fs.mkdirSync(path.join(UPLOADS_DIR, dir), { recursive: true });
   }
   for (const rel of ALL_RELS) {
-    fs.writeFileSync(path.join(UPLOADS_DIR, rel), Buffer.from("auditfix-fixture"));
+    const abs = path.join(UPLOADS_DIR, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, Buffer.from("auditfix-fixture"));
   }
 
   // Hero A stored bare-relative (the phone/desktop pick form); hero B
@@ -222,6 +263,73 @@ beforeAll(async () => {
     isVisible: true,
   });
 
+  // Risky #5 (R4): wall attachments for portal A in both stored forms
+  // (bare + /api/uploads/-prefixed), one hidden; library attachments
+  // in both stored forms. The suffix/_/% collision files are on disk
+  // only — attached nowhere.
+  await db.insert(portalItems).values({
+    portalId: portalAId,
+    sourceType: "portal_specific",
+    title: `R4 deep ${TAG}`,
+    type: "pdf",
+    filePath: R4_DEEP_REL,
+    isVisible: true,
+  });
+  await db.insert(portalItems).values({
+    portalId: portalAId,
+    sourceType: "portal_specific",
+    title: `R4 ab ${TAG}`,
+    type: "pdf",
+    filePath: R4_AB_REL,
+    isVisible: true,
+  });
+  await db.insert(portalItems).values({
+    portalId: portalAId,
+    sourceType: "portal_specific",
+    title: `R4 prefixed ${TAG}`,
+    type: "pdf",
+    filePath: `/api/uploads/${R4_PREFIXED_REL}`,
+    isVisible: true,
+  });
+  await db.insert(portalItems).values({
+    portalId: portalAId,
+    sourceType: "portal_specific",
+    title: `R4 hidden ${TAG}`,
+    type: "pdf",
+    filePath: R4_HIDDEN_REL,
+    isVisible: false,
+  });
+  const [libBare] = await db
+    .insert(contentLibrary)
+    .values({ title: `R4 lib bare ${TAG}`, type: "pdf", filePath: R4_LIB_REL })
+    .returning({ id: contentLibrary.id });
+  libraryBareId = libBare.id;
+  const [libPrefixed] = await db
+    .insert(contentLibrary)
+    .values({
+      title: `R4 lib prefixed ${TAG}`,
+      type: "pdf",
+      filePath: `/api/uploads/${R4_LIB_PREFIXED_REL}`,
+    })
+    .returning({ id: contentLibrary.id });
+  libraryPrefixedId = libPrefixed.id;
+  await db.insert(portalItems).values({
+    portalId: portalAId,
+    sourceType: "library",
+    contentLibraryId: libraryBareId,
+    title: `R4 lib item bare ${TAG}`,
+    type: "pdf",
+    isVisible: true,
+  });
+  await db.insert(portalItems).values({
+    portalId: portalAId,
+    sourceType: "library",
+    contentLibraryId: libraryPrefixedId,
+    title: `R4 lib item prefixed ${TAG}`,
+    type: "pdf",
+    isVisible: true,
+  });
+
   // Slice A: one itinerary per portal, each with an image block.
   // Block A stores the prefixed form (desktop editor); block B the
   // bare form — both must serve to their own portal's members only.
@@ -295,6 +403,8 @@ afterAll(async () => {
   await db.delete(portalSessions).where(eq(portalSessions.memberId, memberBId));
   await db.delete(portalItems).where(eq(portalItems.portalId, portalAId));
   await db.delete(portalItems).where(eq(portalItems.portalId, portalBId));
+  await db.delete(contentLibrary).where(eq(contentLibrary.id, libraryBareId));
+  await db.delete(contentLibrary).where(eq(contentLibrary.id, libraryPrefixedId));
   await db.delete(portalMembers).where(eq(portalMembers.id, memberId));
   await db.delete(portalMembers).where(eq(portalMembers.id, memberBId));
   await db.delete(posts).where(eq(posts.id, postId));
@@ -303,6 +413,8 @@ afterAll(async () => {
   for (const rel of ALL_RELS) {
     fs.rmSync(path.join(UPLOADS_DIR, rel), { force: true });
   }
+  fs.rmSync(path.join(UPLOADS_DIR, R4_DIR), { recursive: true, force: true });
+  fs.rmSync(path.join(UPLOADS_DIR, R4_LIB_DIR), { recursive: true, force: true });
 });
 
 describe("uploads route public tier with portal session (audit B2)", () => {
@@ -392,5 +504,51 @@ describe("uploads route Cache-Control (slice E: SW is the offline gate)", () => 
     const { status, cacheControl } = await getFileCacheControl(PUBLIC_REL, [memberCookie]);
     expect(status).toBe(200);
     expect(cacheControl).toBe("private, max-age=31536000, immutable");
+  });
+});
+
+describe("uploads route exact-file identity (risky #5, pass1-r1 R4)", () => {
+  it("exact attached file, bare stored form, serves its member (200)", async () => {
+    expect(await getFile(R4_DEEP_REL, [memberCookie])).toBe(200);
+  });
+
+  it("exact attached file, /api/uploads/-prefixed stored form, serves its member (200)", async () => {
+    expect(await getFile(R4_PREFIXED_REL, [memberCookie])).toBe(200);
+  });
+
+  it("exact library attachment serves its member in both stored forms (200)", async () => {
+    expect(await getFile(R4_LIB_REL, [memberCookie])).toBe(200);
+    expect(await getFile(R4_LIB_PREFIXED_REL, [memberCookie])).toBe(200);
+  });
+
+  it("suffix collision denied: unattached basename of an attached deep file is 403 (wall tier)", async () => {
+    expect(await getFile(R4_SUFFIX_REL, [memberCookie])).toBe(403);
+  });
+
+  it("suffix collision denied: unattached basename of an attached library file is 403 (library tier)", async () => {
+    expect(await getFile(R4_LIB_SUFFIX_REL, [memberCookie])).toBe(403);
+  });
+
+  it("underscore wildcard denied: a_.txt does not match attached ab.txt (403)", async () => {
+    expect(await getFile(R4_AB_REL, [memberCookie])).toBe(200);
+    expect(await getFile(R4_UNDERSCORE_REL, [memberCookie])).toBe(403);
+  });
+
+  it("percent wildcard denied: %deep name does not match attached sub/deep file (403)", async () => {
+    expect(await getFile(R4_PERCENT_REL, [memberCookie])).toBe(403);
+  });
+
+  it("hidden attached file still serves its member (200 — R1 Hide semantics unchanged)", async () => {
+    expect(await getFile(R4_HIDDEN_REL, [memberCookie])).toBe(200);
+  });
+
+  it("other-portal member denied on exact wall + library files (403)", async () => {
+    expect(await getFile(R4_DEEP_REL, [memberBCookie])).toBe(403);
+    expect(await getFile(R4_LIB_REL, [memberBCookie])).toBe(403);
+  });
+
+  it("anonymous denied on exact wall + library files (401)", async () => {
+    expect(await getFile(R4_DEEP_REL, [])).toBe(401);
+    expect(await getFile(R4_LIB_REL, [])).toBe(401);
   });
 });

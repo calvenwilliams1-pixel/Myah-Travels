@@ -6,7 +6,7 @@ import { validatePortalSession, isPortalSessionCookieName } from "@/lib/portal";
 import { recordView } from "@/lib/tracking";
 import { db } from "@/lib/db";
 import { portalItems, contentLibrary, media, portalMembers, posts, guides, reviews, portals, itineraries, itinerarySections, itineraryDays, itinerarySegments, itineraryStays, itineraryBlocks } from "@/drizzle/schema";
-import { eq, and, like, or, isNull, sql, inArray } from "drizzle-orm";
+import { eq, and, or, isNull, sql, inArray } from "drizzle-orm";
 import fs from "fs/promises";
 import path from "path";
 
@@ -207,15 +207,22 @@ export async function GET(
     let attached = false;
 
     for (const session of portalSessions) {
-      // Does any portal_items row for this portal reference this file path?
-      // Stored file_path is relative (e.g. "posts/foo.pdf") — match flexibly.
+      // Does any portal_items row for this portal reference this exact
+      // file? Stored file_path is bare relative ("posts/foo.pdf") from
+      // the upload pipelines, or /api/uploads/-prefixed in older/pasted
+      // rows — match those stored forms exactly, like the block tier
+      // below. (Was LIKE '%<rel>' until bug-hunt pass1-r1 R4: suffix +
+      // _/% wildcard widening served unattached files whose names
+      // collided with an attached path.) Deliberately no isVisible
+      // filter — Hide semantics are Cal's pending R1 call; hidden
+      // files keep serving to members exactly as before.
       const candidates = await db
         .select({ id: portalItems.id })
         .from(portalItems)
         .where(
           and(
             eq(portalItems.portalId, session.portalId),
-            like(portalItems.filePath, `%${rel}`)
+            inArray(portalItems.filePath, storedFormsFor(rel))
           )
         )
         .limit(1);
@@ -227,7 +234,9 @@ export async function GET(
 
       // Library documents live on the content_library row, not on
       // portal_items — a file Myah uploaded once and attached to this
-      // portal must open for its clients too.
+      // portal must open for its clients too. Exact stored-form match
+      // as above (R4 — no LIKE suffix/wildcard widening); likewise no
+      // portal_items.isVisible filter (R1 — Cal's call).
       const libraryCandidates = await db
         .select({ id: portalItems.id })
         .from(portalItems)
@@ -235,7 +244,7 @@ export async function GET(
         .where(
           and(
             eq(portalItems.portalId, session.portalId),
-            like(contentLibrary.filePath, `%${rel}`),
+            inArray(contentLibrary.filePath, storedFormsFor(rel)),
             // A deleted library document stops being served, even
             // while it is still attached to the portal.
             isNull(contentLibrary.deletedAt)
