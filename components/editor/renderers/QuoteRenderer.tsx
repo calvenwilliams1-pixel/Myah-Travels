@@ -27,6 +27,7 @@ export default function QuoteRenderer({ data, style }: QuoteRendererProps) {
           color: style.quoteTextColor,
           margin: 0,
           lineHeight: "1.5",
+          overflowWrap: "anywhere",
         }}
       >
         {data.text}
@@ -38,6 +39,7 @@ export default function QuoteRenderer({ data, style }: QuoteRendererProps) {
             fontSize: "14px",
             fontWeight: 600,
             color: style.quoteAuthorColor,
+            overflowWrap: "anywhere",
           }}
         >
           {"\u2014"} {data.author}

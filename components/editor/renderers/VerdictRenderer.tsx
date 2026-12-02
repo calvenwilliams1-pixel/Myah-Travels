@@ -47,7 +47,7 @@ export default function VerdictRenderer({ data, style }: VerdictRendererProps) {
           ))}
         </div>
       </div>
-      <p style={{ margin: 0, fontSize: "16px", lineHeight: "1.6" }}>
+      <p style={{ margin: 0, fontSize: "16px", lineHeight: "1.6", overflowWrap: "anywhere" }}>
         {data.text || "No verdict yet"}
       </p>
     </div>

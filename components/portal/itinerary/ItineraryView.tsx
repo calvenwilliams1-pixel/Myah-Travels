@@ -606,7 +606,7 @@ function SegmentCard({ segment }: { segment: Segment }) {
             <p className="text-sm text-gray-600 mt-0.5">📍 {segment.location}</p>
           )}
           {segment.instructions && (
-            <p className="text-sm text-gray-700 mt-2 whitespace-pre-wrap">
+            <p className="text-sm text-gray-700 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
               {segment.instructions}
             </p>
           )}
@@ -685,7 +685,7 @@ function TravelCard({ segment }: { segment: Segment }) {
       </div>
 
       {segment.instructions && (
-        <p className="text-sm text-gray-700 mt-3 whitespace-pre-wrap">
+        <p className="text-sm text-gray-700 mt-3 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
           {segment.instructions}
         </p>
       )}
@@ -846,7 +846,7 @@ function LegacyTravelCard({ segment }: { segment: Segment }) {
             </p>
           )}
           {segment.instructions && (
-            <p className="text-sm text-gray-700 mt-2 whitespace-pre-wrap">{segment.instructions}</p>
+            <p className="text-sm text-gray-700 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{segment.instructions}</p>
           )}
         </div>
       </div>
@@ -997,7 +997,7 @@ function BlockCard({ block }: { block: ItineraryBlock }) {
     >
       <div className="flex items-start gap-2">
         <span className="text-lg">{variantIcon}</span>
-        <p className="text-sm text-gray-800 whitespace-pre-wrap flex-1">
+        <p className="text-sm text-gray-800 whitespace-pre-wrap break-words [overflow-wrap:anywhere] flex-1 min-w-0">
           {block.textContent}
         </p>
       </div>

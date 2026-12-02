@@ -468,12 +468,12 @@ export default function NotepadScreen({
             key={item.clientId}
             className="rounded-ui-lg bg-ui-warning-bg border border-ui-warning/30 p-3 mb-2"
           >
-            <p className="text-ui-secondary text-ui-text whitespace-pre-wrap">{item.content}</p>
+            <p className="text-ui-secondary text-ui-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{item.content}</p>
             <div className="flex items-center gap-2 mt-2">
               <Chip tone="warning" dot>
                 Saved on this phone — will sync
               </Chip>
-              {item.tags && <span className="text-ui-caption text-ui-muted">{item.tags}</span>}
+              {item.tags && <span className="text-ui-caption text-ui-muted break-words [overflow-wrap:anywhere]">{item.tags}</span>}
             </div>
           </div>
         ))}
@@ -492,7 +492,7 @@ export default function NotepadScreen({
           onClick={() => openEdit(entry)}
           className="block w-full text-left rounded-ui-lg bg-surface border border-ui-border p-3 mb-2 shadow-card transition duration-press active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <p className="text-ui-secondary text-ui-text whitespace-pre-wrap">{entry.content}</p>
+          <p className="text-ui-secondary text-ui-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{entry.content}</p>
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <span className="text-ui-caption text-ui-subtle">{fmtWhen(entry.createdAt)}</span>
             {entry.personLinks.map((l) => (

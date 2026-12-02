@@ -26,9 +26,9 @@ export default async function ClientDetailPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold">{client.fullName}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <h2 className="text-2xl font-semibold break-words">{client.fullName}</h2>
           <p className="text-sm text-gray-500">
             Received: {client.createdAt ? new Date(client.createdAt).toLocaleDateString() : "Not available"}
           </p>
@@ -61,27 +61,27 @@ export default async function ClientDetailPage({
       <Card>
         <h3 className="font-semibold mb-4">Contact Information</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <p><strong>Email:</strong> {client.email || "—"}</p>
-          <p><strong>Phone:</strong> {client.phone || "—"}</p>
-          <p><strong>How Found:</strong> {client.howFound || "—"}</p>
-          <p><strong>Best Time:</strong> {client.bestTimeToContact || "—"}</p>
-          <p><strong>Consent:</strong> {client.consentToContact ? "Yes" : "No"}</p>
-          <p><strong>Status:</strong> {client.status}</p>
+          <p className="min-w-0 break-all"><strong>Email:</strong> {client.email || "—"}</p>
+          <p className="min-w-0 break-words"><strong>Phone:</strong> {client.phone || "—"}</p>
+          <p className="min-w-0 break-words"><strong>How Found:</strong> {client.howFound || "—"}</p>
+          <p className="min-w-0 break-words"><strong>Best Time:</strong> {client.bestTimeToContact || "—"}</p>
+          <p className="min-w-0 break-words"><strong>Consent:</strong> {client.consentToContact ? "Yes" : "No"}</p>
+          <p className="min-w-0 break-words"><strong>Status:</strong> {client.status}</p>
         </div>
       </Card>
 
       <Card>
         <h3 className="font-semibold mb-4">Trip Details</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <p><strong>Destination:</strong> {client.destination || "—"}</p>
-          <p><strong>Duration:</strong> {client.tripDurationDays ? `${client.tripDurationDays} days` : "—"}</p>
-          <p><strong>Departure:</strong> {client.departureMonthYear || "—"}</p>
-          <p><strong>Return:</strong> {client.returnMonthYear || "—"}</p>
+          <p className="min-w-0 break-words"><strong>Destination:</strong> {client.destination || "—"}</p>
+          <p className="min-w-0 break-words"><strong>Duration:</strong> {client.tripDurationDays ? `${client.tripDurationDays} days` : "—"}</p>
+          <p className="min-w-0 break-words"><strong>Departure:</strong> {client.departureMonthYear || "—"}</p>
+          <p className="min-w-0 break-words"><strong>Return:</strong> {client.returnMonthYear || "—"}</p>
         </div>
         {client.customStatement && (
           <div className="mt-4">
             <strong>Statement:</strong>
-            <p className="mt-1 text-gray-700">{client.customStatement}</p>
+            <p className="mt-1 text-gray-700 break-words [overflow-wrap:anywhere]">{client.customStatement}</p>
           </div>
         )}
       </Card>
@@ -89,7 +89,7 @@ export default async function ClientDetailPage({
       {client.notes && (
         <Card>
           <h3 className="font-semibold mb-2">Notes</h3>
-          <p className="text-gray-700">{client.notes}</p>
+          <p className="text-gray-700 break-words [overflow-wrap:anywhere]">{client.notes}</p>
         </Card>
       )}
 
@@ -99,7 +99,7 @@ export default async function ClientDetailPage({
           <ul className="space-y-2">
             {attachments.map((att) => (
               <li key={att.id}>
-                <a href={`/api/uploads/${att.filePath}`} className="text-primary hover:underline">
+                <a href={`/api/uploads/${att.filePath}`} className="text-primary hover:underline break-all">
                   📄 {att.fileName}
                 </a>
               </li>

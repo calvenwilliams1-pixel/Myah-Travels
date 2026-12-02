@@ -321,7 +321,7 @@ export default function PersonDetailScreen({
         key={note.clientId ?? note.id}
         className="bg-surface border border-ui-border rounded-ui-lg p-3 shadow-card"
       >
-        <p className="font-sans text-ui-secondary text-ui-text whitespace-pre-wrap">{note.content}</p>
+        <p className="font-sans text-ui-secondary text-ui-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{note.content}</p>
         <div className="flex items-center justify-between mt-2">
           <span className="text-ui-caption text-ui-muted">
             {note.queued ? "Saved on this phone" : fmtDate(note.createdAt)}

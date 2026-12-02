@@ -351,7 +351,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
         {inquiry.customStatement && (
           <div className="mt-3">
             <p className="text-ui-secondary text-ui-muted">In their words:</p>
-            <p className="text-ui-secondary text-ui-text mt-1 whitespace-pre-wrap">
+            <p className="text-ui-secondary text-ui-text mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
               {inquiry.customStatement}
             </p>
           </div>
@@ -433,7 +433,7 @@ export default function InquiryDetailScreen({ detail }: { detail: InquiryDetail 
         {person ? (
           <>
             {inquiry.notes ? (
-              <p className="text-ui-secondary text-ui-text whitespace-pre-wrap">{inquiry.notes}</p>
+              <p className="text-ui-secondary text-ui-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{inquiry.notes}</p>
             ) : (
               <p className="text-ui-secondary text-ui-muted">No notes from back then.</p>
             )}

@@ -60,14 +60,14 @@ function renderTextContent(textContent: string) {
     // sanitized with the same rules as every other renderer.
     return (
       <div
-        className="prose prose-sm max-w-none mt-2 text-gray-800"
+        className="prose prose-sm max-w-none mt-2 text-gray-800 [overflow-wrap:anywhere]"
         dangerouslySetInnerHTML={{
           __html: DOMPurify.sanitize(textContent, PURIFY_CONFIG),
         }}
       />
     );
   }
-  return <p className="text-sm text-gray-800 mt-2 whitespace-pre-wrap">{textContent}</p>;
+  return <p className="text-sm text-gray-800 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{textContent}</p>;
 }
 
 export default function WallItemRenderer({
@@ -99,9 +99,9 @@ export default function WallItemRenderer({
     return (
       <div className="relative bg-white border border-gray-200 rounded-lg p-3 sm:p-4 shadow-sm">
         <div className="text-4xl mb-3">{icon}</div>
-        <h3 className="font-semibold">{resolvedTitle}</h3>
+        <h3 className="font-semibold break-words">{resolvedTitle}</h3>
         {resolvedDescription && (
-          <p className="text-sm text-gray-600 mt-1">{resolvedDescription}</p>
+          <p className="text-sm text-gray-600 mt-1 break-words [overflow-wrap:anywhere]">{resolvedDescription}</p>
         )}
         {!embeddable && fileUrl && (
           <p className="text-xs text-gray-500 mt-1">
@@ -165,9 +165,9 @@ export default function WallItemRenderer({
               className="h-16 w-16 shrink-0 rounded-md object-cover"
             />
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold text-gray-900">{resolvedTitle}</span>
+              <span className="block font-semibold text-gray-900 break-words">{resolvedTitle}</span>
               {resolvedDescription && (
-                <span className="mt-0.5 block text-sm text-gray-600 line-clamp-2">
+                <span className="mt-0.5 block text-sm text-gray-600 line-clamp-2 break-words [overflow-wrap:anywhere]">
                   {resolvedDescription}
                 </span>
               )}
@@ -207,12 +207,12 @@ export default function WallItemRenderer({
           </DocumentViewer>
         )}
         <div className="p-3 sm:p-4">
-          <h3 className="font-semibold">
+          <h3 className="font-semibold break-words">
             <span className="mr-2">{icon}</span>
             {resolvedTitle}
           </h3>
           {resolvedDescription && (
-            <p className="text-sm text-gray-600 mt-1">{resolvedDescription}</p>
+            <p className="text-sm text-gray-600 mt-1 break-words [overflow-wrap:anywhere]">{resolvedDescription}</p>
           )}
           {fileUrl && (
             <DocumentViewer title={resolvedTitle} url={fileUrl} kind="image" triggerLabel="Enlarge" trackItemId={trackItemId} />
@@ -239,7 +239,7 @@ export default function WallItemRenderer({
             Full Itinerary
           </span>
         </div>
-        <h3 className="text-lg font-bold text-gray-900 leading-tight mb-3">
+        <h3 className="text-lg font-bold text-gray-900 leading-tight mb-3 break-words">
           {resolvedTitle}
         </h3>
         <div className="flex items-center justify-between mt-auto pt-2">
@@ -271,12 +271,12 @@ export default function WallItemRenderer({
   // Text type, full mode: as before 0043.
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-3 sm:p-4 shadow-sm">
-      <h3 className="font-semibold">
+      <h3 className="font-semibold break-words">
         <span className="mr-2">{icon}</span>
         {resolvedTitle}
       </h3>
       {resolvedDescription && (
-        <p className="text-sm text-gray-600 mt-1">{resolvedDescription}</p>
+        <p className="text-sm text-gray-600 mt-1 break-words [overflow-wrap:anywhere]">{resolvedDescription}</p>
       )}
       {resolvedTextContent && renderTextContent(resolvedTextContent)}
     </div>

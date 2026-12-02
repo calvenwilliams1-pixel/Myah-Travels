@@ -105,9 +105,9 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
       {orderedItems.map((item, index) => (
         <div
           key={item.id}
-          className="flex items-center gap-3 p-3 border border-gray-200 rounded-lg"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 border border-gray-200 rounded-lg"
         >
-          <div className="flex flex-col gap-1">
+          <div className="flex shrink-0 flex-col gap-1">
             <button
               onClick={() => moveItem(index, "up")}
               disabled={index === 0}
@@ -126,8 +126,8 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
             </button>
           </div>
 
-          <div className="flex-1">
-            <p className="font-medium">{item.resolvedTitle}</p>
+          <div className="flex-1 min-w-0 basis-40">
+            <p className="font-medium break-words">{item.resolvedTitle}</p>
             <p className="text-xs text-gray-500">
               {item.resolvedType} · {item.resolvedCategory || "no category"} ·{" "}
               {item.sourceType === "library"
@@ -142,7 +142,7 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
             </p>
           </div>
 
-          <label className="flex items-center gap-1 cursor-pointer text-xs text-gray-600">
+          <label className="flex shrink-0 items-center gap-1 cursor-pointer text-xs text-gray-600">
             <input
               type="checkbox"
               checked={item.isVisible !== false}
@@ -153,7 +153,7 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
             Visible
           </label>
 
-          <div className="flex flex-col gap-0.5">
+          <div className="flex min-w-0 flex-col gap-0.5">
             <label className="text-xs text-gray-600" htmlFor={`display-mode-${item.id}`}>
               How it appears
             </label>
@@ -174,7 +174,7 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
               onChange={(e) =>
                 updateDisplayMode(item.id, e.target.value as "card" | "full")
               }
-              className="text-xs rounded border border-gray-300 px-1.5 py-1 bg-white disabled:opacity-50"
+              className="max-w-full text-xs rounded border border-gray-300 px-1.5 py-1 bg-white disabled:opacity-50"
               title={
                 item.resolvedType === "pdf"
                   ? "PDFs open in the document viewer."

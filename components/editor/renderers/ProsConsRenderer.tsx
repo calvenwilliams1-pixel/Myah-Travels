@@ -19,6 +19,7 @@ export default function ProsConsRenderer({ data, style }: ProsConsRendererProps)
     >
       <div
         style={{
+          minWidth: 0,
           backgroundColor: style.prosBackground,
           padding: style.prosConsPadding,
           borderRadius: style.prosConsBorderRadius,
@@ -41,13 +42,14 @@ export default function ProsConsRenderer({ data, style }: ProsConsRendererProps)
               }}
             >
               <span style={{ color: "#16a34a", fontWeight: 700, flexShrink: 0 }}>{"\u2713"}</span>
-              <span>{pro}</span>
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{pro}</span>
             </li>
           ))}
         </ul>
       </div>
       <div
         style={{
+          minWidth: 0,
           backgroundColor: style.consBackground,
           padding: style.prosConsPadding,
           borderRadius: style.prosConsBorderRadius,
@@ -70,7 +72,7 @@ export default function ProsConsRenderer({ data, style }: ProsConsRendererProps)
               }}
             >
               <span style={{ color: "#dc2626", fontWeight: 700, flexShrink: 0 }}>{"\u2717"}</span>
-              <span>{con}</span>
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{con}</span>
             </li>
           ))}
         </ul>

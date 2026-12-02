@@ -38,7 +38,7 @@ export default function QuickFactsBlockEditor({ data, onChange }: QuickFactsBloc
             onChange={(e) => updateFact(i, "label", e.target.value)}
             placeholder="Label (e.g., Best Time)"
             maxLength={BLOCK_LIMITS.quickFacts.label}
-            className="flex-1 px-3 py-2 border border-gray-200 rounded text-sm"
+            className="flex-1 min-w-0 px-3 py-2 border border-gray-200 rounded text-sm"
           />
           <input
             type="text"
@@ -46,11 +46,11 @@ export default function QuickFactsBlockEditor({ data, onChange }: QuickFactsBloc
             onChange={(e) => updateFact(i, "value", e.target.value)}
             placeholder="Value (e.g., Spring)"
             maxLength={BLOCK_LIMITS.quickFacts.value}
-            className="flex-1 px-3 py-2 border border-gray-200 rounded text-sm"
+            className="flex-1 min-w-0 px-3 py-2 border border-gray-200 rounded text-sm"
           />
           <button
             onClick={() => removeFact(i)}
-            className="px-2 text-red-500 text-xs"
+            className="shrink-0 px-2 text-red-500 text-xs"
           >
             ✕
           </button>

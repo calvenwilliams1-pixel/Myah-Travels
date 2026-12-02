@@ -51,8 +51,8 @@ export default function SectionEditor({
       {/* Section header — sticky (UI Pass 3): in a long section the
           title and delete action stay visible under the admin
           header while the days scroll. */}
-      <div className="sticky top-[var(--admin-header-h,4.25rem)] z-10 -mt-1 flex items-start justify-between gap-4 border-b border-gray-100 bg-white pb-2">
-        <div className="flex-1 min-w-0">
+      <div className="sticky top-[var(--admin-header-h,4.25rem)] z-10 -mt-1 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-gray-100 bg-white pb-2">
+        <div className="flex-1 min-w-0 basis-48">
           <AutosaveTextField
             value={section.title}
             onSave={(v) => updateSection({ title: v })}
@@ -60,7 +60,7 @@ export default function SectionEditor({
             placeholder="Section title"
           />
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex flex-wrap items-center gap-1">
           {onMove && total > 1 && (
             <>
               <Button

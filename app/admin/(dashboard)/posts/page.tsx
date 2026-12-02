@@ -18,21 +18,21 @@ export default async function PostsPage({ searchParams }: { searchParams: { filt
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <h2 className="text-2xl font-semibold">Blog Posts</h2>
-        <div className="flex gap-3 items-center">
+        <div className="flex flex-wrap gap-3 items-center">
           <div className="flex gap-1">
             <Link href={`/admin/posts?filter=active${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={`px-3 py-1 rounded text-xs ${filter === "active" ? "bg-primary text-white" : "bg-gray-100"}`}>Active</Link>
             <Link href={`/admin/posts?filter=deleted${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={`px-3 py-1 rounded text-xs ${filter === "deleted" ? "bg-red-600 text-white" : "bg-gray-100"}`}>Deleted</Link>
           </div>
-          <form className="flex gap-2">
+          <form className="flex flex-wrap gap-2">
             <input type="hidden" name="filter" value={filter} />
             <input
               type="text"
               name="q"
               defaultValue={q}
               placeholder="Search by title..."
-              className="px-3 py-1.5 border border-gray-300 rounded text-sm"
+              className="min-w-0 flex-1 basis-40 px-3 py-1.5 border border-gray-300 rounded text-sm"
             />
             <Button type="submit" variant="secondary" size="sm">Search</Button>
           </form>
@@ -48,7 +48,7 @@ export default async function PostsPage({ searchParams }: { searchParams: { filt
             {
               header: "Title",
               accessor: (post: any) => (
-                <Link href={`/admin/posts/${post.id}`} className="font-medium hover:text-primary">
+                <Link href={`/admin/posts/${post.id}`} className="font-medium hover:text-primary break-words">
                   {post.title}
                 </Link>
               ),

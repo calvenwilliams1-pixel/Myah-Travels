@@ -69,7 +69,7 @@ export default function CleanTipTapRenderer({ content, allowHtmlString = false }
     if (!html) return null;
     return (
       <div
-        className="prose prose-sm sm:prose-base max-w-none"
+        className="prose prose-sm sm:prose-base max-w-none [overflow-wrap:anywhere]"
         dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html, PURIFY_CONFIG) }}
       />
     );
@@ -88,7 +88,7 @@ export default function CleanTipTapRenderer({ content, allowHtmlString = false }
     }
     return (
       <div
-        className="prose prose-sm sm:prose-base max-w-none"
+        className="prose prose-sm sm:prose-base max-w-none [overflow-wrap:anywhere]"
         dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(content, PURIFY_CONFIG) }}
       />
     );

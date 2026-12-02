@@ -25,8 +25,15 @@ export default function CalloutRenderer({ data, style }: CalloutRendererProps) {
       }}
     >
       <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-        <span>{VARIANT_ICONS[data.variant]}</span>
-        <span style={{ color: style.calloutTextColor }}>
+        <span style={{ flexShrink: 0 }}>{VARIANT_ICONS[data.variant]}</span>
+        <span
+          style={{
+            color: style.calloutTextColor,
+            flex: 1,
+            minWidth: 0,
+            overflowWrap: "anywhere",
+          }}
+        >
           {data.text || "Empty callout"}
         </span>
       </div>

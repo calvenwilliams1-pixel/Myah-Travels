@@ -50,10 +50,10 @@ export default function ExpandableText({
 
   return (
     <div className="relative bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-      <h3 className="font-semibold text-gray-900">
+      <h3 className="font-semibold text-gray-900 break-words">
         <span aria-hidden="true">{icon}</span> {title}
       </h3>
-      {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
+      {description && <p className="mt-1 text-sm text-gray-600 break-words [overflow-wrap:anywhere]">{description}</p>}
       <div className={expanded ? "" : "wall-text-clamp line-clamp-3"}>
         {children}
       </div>

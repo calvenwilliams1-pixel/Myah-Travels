@@ -350,7 +350,7 @@ export default function NoticesManager({
               <p className="flex-1 min-w-0 font-medium truncate">{notice.title}</p>
               <span className="text-xs text-gray-500 shrink-0">{fmtDate(notice.createdAt)}</span>
             </div>
-            <p className="mt-1 text-sm text-gray-600 line-clamp-2 whitespace-pre-wrap">
+            <p className="mt-1 text-sm text-gray-600 line-clamp-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
               {notice.content}
             </p>
             {notice.isExpired ? (

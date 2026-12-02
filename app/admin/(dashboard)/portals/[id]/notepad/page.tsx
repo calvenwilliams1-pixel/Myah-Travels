@@ -114,7 +114,7 @@ export default function NotepadPage() {
               if (e.key === "Enter") fetchEntries(searchQuery);
             }}
             placeholder="Search notes or tags..."
-            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm"
+            className="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg text-sm"
           />
           <Button onClick={() => fetchEntries(searchQuery)}>Search</Button>
           {searchQuery && (
@@ -145,8 +145,8 @@ export default function NotepadPage() {
           {entries.map((entry) => (
             <Card key={entry.id} padding="md">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex-1">
-                  <p className="text-gray-800 whitespace-pre-wrap">{entry.content}</p>
+                <div className="flex-1 min-w-0">
+                  <p className="text-gray-800 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{entry.content}</p>
                   {entry.tags && (() => {
                     const links: TagPersonLink[] = entry.person_links
                       ? (() => { try { return JSON.parse(entry.person_links); } catch { return []; } })()
@@ -165,7 +165,7 @@ export default function NotepadPage() {
                               <Link
                                 key={i}
                                 href={`/admin/clients/people/${link.personId}`}
-                                className="text-xs px-2 py-0.5 bg-primary/10 text-primary rounded-full hover:bg-primary/20"
+                                className="text-xs px-2 py-0.5 bg-primary/10 text-primary rounded-full hover:bg-primary/20 break-all"
                               >
                                 {trimmed}
                               </Link>
@@ -174,7 +174,7 @@ export default function NotepadPage() {
                           return (
                             <span
                               key={i}
-                              className="text-xs px-2 py-0.5 bg-primary/10 text-primary rounded-full"
+                              className="text-xs px-2 py-0.5 bg-primary/10 text-primary rounded-full break-all"
                             >
                               {trimmed}
                             </span>

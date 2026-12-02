@@ -80,11 +80,11 @@ function NoticeCard({ notice }: { notice: PortalWallNotice }) {
             Important
           </span>
         )}
-        <h3 className="font-semibold text-gray-900">{notice.title}</h3>
+        <h3 className="min-w-0 font-semibold text-gray-900 break-words">{notice.title}</h3>
         {date && <span className="ml-auto shrink-0 text-xs text-gray-500">{date}</span>}
       </div>
       <div
-        className={`mt-1 text-sm text-gray-700 whitespace-pre-wrap ${
+        className={`mt-1 text-sm text-gray-700 whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
           expanded ? "" : "wall-text-clamp line-clamp-2"
         }`}
       >

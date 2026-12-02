@@ -40,7 +40,7 @@ export default function QuickFactsRenderer({ data, style }: QuickFactsRendererPr
                     padding: "10px 16px 10px 0",
                     fontWeight: 600,
                     color: style.quickFactsLabelColor,
-                    whiteSpace: "nowrap",
+                    overflowWrap: "anywhere",
                     verticalAlign: "top",
                     fontSize: "14px",
                   }}
@@ -51,6 +51,7 @@ export default function QuickFactsRenderer({ data, style }: QuickFactsRendererPr
                   style={{
                     padding: "10px 0",
                     color: style.quickFactsValueColor,
+                    overflowWrap: "anywhere",
                     fontSize: "14px",
                   }}
                 >

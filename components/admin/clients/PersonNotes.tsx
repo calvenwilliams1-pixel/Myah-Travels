@@ -94,7 +94,7 @@ export default function PersonNotes({ personId, portalId, scopeLabel }: PersonNo
         notes.map((n) => (
           <Card key={n.id}>
             <div className="flex items-start gap-3">
-              <p className="flex-1 text-sm text-gray-800 whitespace-pre-wrap">{n.content}</p>
+              <p className="flex-1 min-w-0 text-sm text-gray-800 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{n.content}</p>
               <button
                 onClick={() => remove(n.id)}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-red-400 hover:text-red-600"

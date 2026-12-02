@@ -2,6 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Long unbroken strings (URLs, tokens) inside rich text must wrap
+   instead of widening the page — bug hunt pass 3, 2026-12-02.
+   overflow-wrap inherits, so one rule covers every prose surface
+   (public posts, /m preview, wall text, library guides). Normal
+   text is unaffected: breaks only happen where a word cannot fit. */
+.prose {
+  overflow-wrap: anywhere;
+}
+
 /*
  * UI style plan, Pass 1a — design tokens.
  *

@@ -348,7 +348,7 @@ export default function NoticesManager({
             </p>
             <span className="text-ui-caption text-ui-muted shrink-0">{fmtDate(notice.createdAt)}</span>
           </div>
-          <p className="mt-1 text-ui-secondary text-ui-muted line-clamp-2 whitespace-pre-wrap">
+          <p className="mt-1 text-ui-secondary text-ui-muted line-clamp-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {notice.content}
           </p>
           {notice.isExpired ? (

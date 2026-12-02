@@ -100,7 +100,7 @@ export default function DocumentViewer({ title, url, kind, triggerLabel = "View"
             className="flex items-center gap-2 bg-white px-4 py-3 shadow"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-semibold text-gray-900 truncate flex-1">{title}</h3>
+            <h3 className="font-semibold text-gray-900 truncate flex-1 min-w-0">{title}</h3>
             <button
               type="button"
               onClick={handlePrint}

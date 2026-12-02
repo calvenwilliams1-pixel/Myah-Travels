@@ -28,7 +28,7 @@ export default function ForgetPersonButton({ personId, personLabel }: ForgetPers
   }
 
   return (
-    <Button variant="danger" onClick={handleForget} disabled={isDeleting}>
+    <Button variant="danger" onClick={handleForget} disabled={isDeleting} className="shrink-0">
       {isDeleting ? "Forgetting..." : "Forget this client"}
     </Button>
   );

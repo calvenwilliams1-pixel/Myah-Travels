@@ -17,6 +17,7 @@ export default function TitleRenderer({ data, style }: TitleRendererProps) {
         fontSize: style.headingFontSize,
         fontWeight: style.headingFontWeight,
         margin: style.headingMargin,
+        overflowWrap: "anywhere",
       }}
     >
       {data.text || "Untitled Section"}

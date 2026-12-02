@@ -24,15 +24,15 @@ export default async function PersonPage({ params }: { params: { personId: strin
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-64">
           <Link href="/admin/clients" className="text-sm text-gray-500 hover:text-primary">
             ← All clients
           </Link>
-          <h2 className="text-2xl font-semibold mt-1">
+          <h2 className="text-2xl font-semibold mt-1 break-words">
             {person.canonicalName || "(no name)"}
           </h2>
-          <p className="text-sm text-gray-500">{person.email}</p>
+          <p className="text-sm text-gray-500 break-all">{person.email}</p>
         </div>
         <ForgetPersonButton personId={person.id} personLabel={person.canonicalName || person.email} />
       </div>

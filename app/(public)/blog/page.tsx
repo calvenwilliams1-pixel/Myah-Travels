@@ -24,9 +24,9 @@ export default async function BlogPage() {
           {posts.map((post: any) => (
             <Card key={post.id} padding="md">
               <Link href={`/blog/${post.slug}`} className="block hover:text-primary">
-                <h2 className="text-xl font-semibold mb-2">{post.title}</h2>
+                <h2 className="text-xl font-semibold mb-2 break-words">{post.title}</h2>
                 {post.excerpt && (
-                  <p className="text-gray-600 text-sm mb-3">{post.excerpt}</p>
+                  <p className="text-gray-600 text-sm mb-3 break-words [overflow-wrap:anywhere]">{post.excerpt}</p>
                 )}
                 <p className="text-xs text-gray-500">
                   {(() => { const d = post.publishedAt ?? post.createdAt; return d ? new Date(d).toLocaleDateString() : 'Not available'; })()}
