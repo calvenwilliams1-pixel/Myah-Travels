@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import AutosaveTextField from "@/components/ui/autosave/AutosaveTextField";
@@ -132,8 +132,29 @@ export interface Itinerary {
   timezone: string | null;
   themePack: string | null;
   themeArt: string | null;
+  /** Content version (bumped by DB triggers on every child write). */
+  revision?: number;
   sections: Section[];
 }
+
+// ============================================
+// CONFLICT-SAFE SAVING (Risky fix #1)
+// ============================================
+//
+// Desktop saves send the itinerary revision they are based on; the
+// server rejects a stale save 409 stale_edit instead of silently
+// overwriting a phone edit (mirrors /api/m). Saves are queued one at a
+// time so two autosave fields can't race each other's baseline, and
+// each success advances the baseline from the response's
+// itineraryRevision. On a stale_edit the guard throws (autosave fields
+// keep their browser draft and show their error state) and the editor
+// shows the reload banner — same pattern as the post editor.
+export interface ItinerarySaveGuard {
+  patch: (url: string, data: Record<string, unknown>) => Promise<Response>;
+}
+
+export const STALE_EDIT_MESSAGE =
+  "This trip changed on another device. Reload to see the latest.";
 
 export interface PortalBounds {
   departureDate: string | null;
@@ -162,9 +183,63 @@ export default function ItineraryEditor({
   const [showAddSection, setShowAddSection] = useState(false);
   const [themePacksOn, setThemePacksOn] = useState(false);
 
+  // Conflict guard state (Risky fix #1): the revision our edits are
+  // based on, advanced by every successful save; once a save 409s the
+  // editor is stale and further saves stop until reload.
+  const revisionRef = useRef<number | null>(null);
+  const conflictRef = useRef(false);
+  const [conflict, setConflict] = useState(false);
+  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  const saveGuard = useMemo<ItinerarySaveGuard>(
+    () => ({
+      patch(url, data) {
+        const run = async (): Promise<Response> => {
+          if (conflictRef.current) throw new Error(STALE_EDIT_MESSAGE);
+          const rev = revisionRef.current;
+          const body = rev != null ? { ...data, expectedRevision: rev } : data;
+          const res = await fetch(url, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (res.status === 409) {
+            const j = await res
+              .clone()
+              .json()
+              .catch(() => null);
+            if (j?.code === "stale_edit") {
+              conflictRef.current = true;
+              setConflict(true);
+              throw new Error(STALE_EDIT_MESSAGE);
+            }
+            return res;
+          }
+          if (res.ok) {
+            const j = await res
+              .clone()
+              .json()
+              .catch(() => null);
+            if (typeof j?.itineraryRevision === "number") {
+              revisionRef.current = j.itineraryRevision;
+            }
+          }
+          return res;
+        };
+        const p = saveQueueRef.current.then(run, run);
+        saveQueueRef.current = p.catch(() => {});
+        return p;
+      },
+    }),
+    []
+  );
+
   async function fetchItinerary() {
     const res = await fetch(`/api/itineraries/${itineraryId}`);
     const data = await res.json();
+    if (typeof data.itinerary?.revision === "number") {
+      revisionRef.current = data.itinerary.revision;
+    }
     setItinerary(data.itinerary);
     setThemePacksOn(data.themePacksEnabled === true);
     if (data.portal) {
@@ -181,46 +256,44 @@ export default function ItineraryEditor({
   }, [itineraryId]);
 
   async function updateTitle(title: string) {
-    await fetch(`/api/itineraries/${itineraryId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title }),
-    });
+    // Autosave onSave: a stale_edit throw keeps the browser draft and
+    // shows the field's error state; the banner explains the reload.
+    await saveGuard.patch(`/api/itineraries/${itineraryId}`, { title });
   }
 
   async function updateTheme(themePreset: string | null) {
-    await fetch(`/api/itineraries/${itineraryId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ themePreset }),
-    });
+    try {
+      await saveGuard.patch(`/api/itineraries/${itineraryId}`, { themePreset });
+    } catch {
+      return; // conflict banner is showing; don't refetch over it
+    }
     fetchItinerary();
   }
 
   async function updateFontPairing(fontPairing: string | null) {
-    await fetch(`/api/itineraries/${itineraryId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fontPairing }),
-    });
+    try {
+      await saveGuard.patch(`/api/itineraries/${itineraryId}`, { fontPairing });
+    } catch {
+      return;
+    }
     fetchItinerary();
   }
 
   async function updateLook(patch: LookPatch) {
-    await fetch(`/api/itineraries/${itineraryId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
+    try {
+      await saveGuard.patch(`/api/itineraries/${itineraryId}`, { ...patch });
+    } catch {
+      return;
+    }
     fetchItinerary();
   }
 
   async function updateTimezone(timezone: string | null) {
-    await fetch(`/api/itineraries/${itineraryId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ timezone }),
-    });
+    try {
+      await saveGuard.patch(`/api/itineraries/${itineraryId}`, { timezone });
+    } catch {
+      return;
+    }
     fetchItinerary();
   }
 
@@ -309,6 +382,26 @@ export default function ItineraryEditor({
           </Button>
         </div>
       </div>
+
+      {/* Conflict banner (Risky fix #1): a save was rejected because
+          the trip changed on another device. Drafts stay in this
+          browser; reloading shows the latest. */}
+      {conflict && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
+          <p className="font-medium text-amber-900">
+            This trip changed on another device
+          </p>
+          <p className="text-sm text-amber-800 mt-1">
+            Saving is paused so nothing gets overwritten. Your unsaved
+            words are kept in this browser — reload to see the latest.
+          </p>
+          <div className="flex gap-3 mt-3">
+            <Button size="sm" onClick={() => window.location.reload()}>
+              Reload to see the latest
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Look (theme pack) — hidden entirely when the kill switch
           is off, so Classic stays the only look she can pick. */}
@@ -462,6 +555,7 @@ export default function ItineraryEditor({
             key={section.id}
             section={section}
             portalBounds={portalBounds}
+            saveGuard={saveGuard}
             onChanged={fetchItinerary}
             onDelete={() => deleteSection(section.id)}
             index={idx}

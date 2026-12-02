@@ -13,11 +13,12 @@ import TimezoneSelect from "./TimezoneSelect";
 import StaysEditor from "./StaysEditor";
 import AddDayForm from "./AddDayForm";
 import DaysEditor from "./DaysEditor";
-import type { Section, PortalBounds } from "./ItineraryEditor";
+import type { Section, PortalBounds, ItinerarySaveGuard } from "./ItineraryEditor";
 
 interface SectionEditorProps {
   section: Section;
   portalBounds: PortalBounds;
+  saveGuard: ItinerarySaveGuard;
   onChanged: () => void;
   onDelete: () => void;
   /** Section reorder (parity fix slice D): position in the list. */
@@ -29,6 +30,7 @@ interface SectionEditorProps {
 export default function SectionEditor({
   section,
   portalBounds,
+  saveGuard,
   onChanged,
   onDelete,
   index = 0,
@@ -39,11 +41,7 @@ export default function SectionEditor({
   const [showAddDay, setShowAddDay] = useState(false);
 
   async function updateSection(data: Partial<Section>) {
-    await fetch(`/api/sections/${section.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    await saveGuard.patch(`/api/sections/${section.id}`, { ...data });
   }
 
   return (
@@ -189,6 +187,7 @@ export default function SectionEditor({
           sectionId={section.id}
           stays={section.stays}
           days={section.days}
+          saveGuard={saveGuard}
           onChanged={onChanged}
         />
       </div>
@@ -236,6 +235,7 @@ export default function SectionEditor({
         <DaysEditor
           sectionId={section.id}
           days={section.days}
+          saveGuard={saveGuard}
           onChanged={onChanged}
           itineraryId={section.itineraryId}
         />

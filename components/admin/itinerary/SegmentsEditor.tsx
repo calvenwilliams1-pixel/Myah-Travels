@@ -12,7 +12,7 @@ import CopySegmentModal from "./CopySegmentModal";
 import SnippetPicker from "./SnippetPicker";
 import { REFERENCE_TYPES } from "@/lib/itineraries/referenceTypes";
 import TravelLegFields, { type TravelLegDraft, type TravelMode } from "./TravelLegFields";
-import type { Segment, TravelLeg } from "./ItineraryEditor";
+import type { Segment, TravelLeg, ItinerarySaveGuard } from "./ItineraryEditor";
 import PhotoField from "@/components/shared/PhotoField";
 import { kindForSegmentType } from "@/lib/itinerary-photos-shared";
 
@@ -21,6 +21,7 @@ interface SegmentsEditorProps {
   itineraryId: number;
   segments: Segment[];
   orderMode: string;
+  saveGuard: ItinerarySaveGuard;
   onChanged: () => void;
 }
 
@@ -39,6 +40,7 @@ export default function SegmentsEditor({
   itineraryId,
   segments,
   orderMode,
+  saveGuard,
   onChanged,
 }: SegmentsEditorProps) {
   const [showCopyModal, setShowCopyModal] = React.useState(false);
@@ -66,6 +68,7 @@ export default function SegmentsEditor({
         <SegmentRow
           key={seg.id}
           segment={seg}
+          saveGuard={saveGuard}
           onChanged={onChanged}
           orderMode={orderMode}
           index={idx}
@@ -88,6 +91,7 @@ export default function SegmentsEditor({
 
 function SegmentRow({
   segment,
+  saveGuard,
   onChanged,
   orderMode,
   index,
@@ -95,6 +99,7 @@ function SegmentRow({
   dayId,
 }: {
   segment: Segment;
+  saveGuard: ItinerarySaveGuard;
   onChanged: () => void;
   orderMode: string;
   index: number;
@@ -107,11 +112,7 @@ function SegmentRow({
   const style = TYPE_STYLES[segment.type] || TYPE_STYLES.activity;
 
   async function update(data: Partial<Segment>) {
-    await fetch(`/api/segments/${segment.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    await saveGuard.patch(`/api/segments/${segment.id}`, { ...data });
   }
 
   async function remove() {

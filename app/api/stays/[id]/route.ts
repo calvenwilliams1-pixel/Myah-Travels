@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
 import { updateStay, getStayById, getSectionById } from "@/lib/itineraries";
+import {
+  guardDesktopItineraryWrite,
+  readItineraryRevision,
+  staleEditResponse,
+} from "@/lib/itineraries/conflict";
 import { recordStaySave } from "@/lib/suggestions/record";
 import { db } from "@/lib/db";
 import { itineraryStays } from "@/drizzle/schema";
@@ -13,6 +18,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
   const body = await req.json();
+  // Conflict guard (Risky fix #1): a save based on a stale revision is
+  // rejected instead of silently overwriting a phone edit. Strips
+  // expectedRevision from the body before it reaches the write.
+  const guard = await guardDesktopItineraryWrite("stay", id, body);
+  if (!guard.ok) return NextResponse.json(staleEditResponse(guard.currentRevision), { status: 409 });
   // Read the pre-save values first: recording is change-only (the
   // /api/m rule), so it needs the old name/address/kind to move the
   // counts. The editor saves one field at a time, so missing fields
@@ -30,7 +40,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       kind: body.kind ?? before?.kind,
     }
   );
-  return NextResponse.json({ success: true });
+  return NextResponse.json({
+    success: true,
+    itineraryRevision: guard.itineraryId
+      ? await readItineraryRevision(guard.itineraryId)
+      : undefined,
+  });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) { try {

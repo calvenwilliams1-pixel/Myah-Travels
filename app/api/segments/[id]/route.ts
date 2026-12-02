@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
 import { updateSegment, getSegmentById, getDayById, getSectionById } from "@/lib/itineraries";
+import {
+  guardDesktopItineraryWrite,
+  readItineraryRevision,
+  staleEditResponse,
+} from "@/lib/itineraries/conflict";
 import { recordSegmentSave } from "@/lib/suggestions/record";
 import { db } from "@/lib/db";
 import { itinerarySegments } from "@/drizzle/schema";
@@ -13,6 +18,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
   const body = await req.json();
+  // Conflict guard (Risky fix #1): a save based on a stale revision is
+  // rejected instead of silently overwriting a phone edit. Strips
+  // expectedRevision from the body before it reaches the write.
+  const guard = await guardDesktopItineraryWrite("segment", id, body);
+  if (!guard.ok) return NextResponse.json(staleEditResponse(guard.currentRevision), { status: 409 });
   // Change-only recording (the /api/m rule): read pre-save values,
   // then record the effective title/location. Allowlist only —
   // never descriptions. recordSegmentSave swallows its failures.
@@ -25,7 +35,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       location: body.location !== undefined ? body.location : before?.location,
     }
   );
-  return NextResponse.json({ success: true });
+  return NextResponse.json({
+    success: true,
+    itineraryRevision: guard.itineraryId
+      ? await readItineraryRevision(guard.itineraryId)
+      : undefined,
+  });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) { try {

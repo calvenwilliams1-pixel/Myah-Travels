@@ -9,11 +9,12 @@ import AddSegmentForm from "./AddSegmentForm";
 import SegmentsEditor from "./SegmentsEditor";
 import BlockList from "./BlockList";
 import BulkAddForm from "./BulkAddForm";
-import type { Day } from "./ItineraryEditor";
+import type { Day, ItinerarySaveGuard } from "./ItineraryEditor";
 
 interface DaysEditorProps {
   sectionId: number;
   days: Day[];
+  saveGuard: ItinerarySaveGuard;
   onChanged: () => void;
   itineraryId: number;
 }
@@ -21,6 +22,7 @@ interface DaysEditorProps {
 export default function DaysEditor({
   sectionId,
   days,
+  saveGuard,
   onChanged,
   itineraryId,
 }: DaysEditorProps) {
@@ -35,7 +37,7 @@ export default function DaysEditor({
   return (
     <div className="space-y-3">
       {days.map((day) => (
-        <DayRow key={day.id} day={day} onChanged={onChanged} itineraryId={itineraryId} />
+        <DayRow key={day.id} day={day} saveGuard={saveGuard} onChanged={onChanged} itineraryId={itineraryId} />
       ))}
     </div>
   );
@@ -43,10 +45,12 @@ export default function DaysEditor({
 
 function DayRow({
   day,
+  saveGuard,
   onChanged,
   itineraryId,
 }: {
   day: Day;
+  saveGuard: ItinerarySaveGuard;
   onChanged: () => void;
   itineraryId: number;
 }) {
@@ -54,11 +58,7 @@ function DayRow({
   const [showBulkAdd, setShowBulkAdd] = useState(false);
 
   async function update(data: Partial<Day>) {
-    await fetch(`/api/days/${day.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    await saveGuard.patch(`/api/days/${day.id}`, { ...data });
   }
 
   async function remove() {
@@ -198,6 +198,7 @@ function DayRow({
         itineraryId={itineraryId}
         segments={day.segments}
         orderMode={day.orderMode}
+        saveGuard={saveGuard}
         onChanged={onChanged}
       />
 

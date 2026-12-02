@@ -11,13 +11,14 @@ import AutosaveTextField from "@/components/ui/autosave/AutosaveTextField";
 import AutosaveSelectField from "@/components/ui/autosave/AutosaveSelectField";
 import { portLineFromTitle } from "@/lib/itineraries/sailingTitles";
 import { daysBetweenISODate } from "@/lib/itineraries/dates";
-import type { Stay } from "./ItineraryEditor";
+import type { Stay, ItinerarySaveGuard } from "./ItineraryEditor";
 import PhotoField from "@/components/shared/PhotoField";
 
 interface StaysEditorProps {
   sectionId: number;
   stays: Stay[];
   days: Array<{ date: string; title: string | null }>;
+  saveGuard: ItinerarySaveGuard;
   onChanged: () => void;
 }
 
@@ -40,6 +41,7 @@ export default function StaysEditor({
   sectionId,
   stays,
   days,
+  saveGuard,
   onChanged,
 }: StaysEditorProps) {
   if (stays.length === 0) {
@@ -58,6 +60,7 @@ export default function StaysEditor({
           sectionId={sectionId}
           stay={stay}
           days={days}
+          saveGuard={saveGuard}
           onChanged={onChanged}
         />
       ))}
@@ -69,11 +72,13 @@ function StayRow({
   sectionId,
   stay,
   days,
+  saveGuard,
   onChanged,
 }: {
   sectionId: number;
   stay: Stay;
   days: Array<{ date: string; title: string | null }>;
+  saveGuard: ItinerarySaveGuard;
   onChanged: () => void;
 }) {
   const kind = stay.kind || "hotel";
@@ -82,11 +87,7 @@ function StayRow({
   const [transfers, setTransfers] = useState<boolean>(stay.transfersIncluded ?? false);
 
   async function update(data: Partial<Stay>) {
-    await fetch(`/api/stays/${stay.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    await saveGuard.patch(`/api/stays/${stay.id}`, { ...data });
   }
 
   async function remove() {
