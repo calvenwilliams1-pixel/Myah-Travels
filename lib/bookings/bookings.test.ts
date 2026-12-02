@@ -330,4 +330,50 @@ describe("booking DB round-trip", () => {
       .where(eq(bookingReservations.bookingId, id));
     expect(orphans).toHaveLength(0);
   });
+
+  it("trims text at commit — spaces survive inside words, not around them", async () => {
+    const draft = buildBookingFromItinerary(fakeItinerary, null, [{ name: `Tester ${uniq()}` }]);
+    draft.itineraryId = null; // fake itinerary id would violate the FK
+    draft.clientName = "  Draft Client  ";
+    draft.reservations[0].supplierName = "  West Jet  ";
+    const id = await createBooking(draft);
+    createdIds.push(id);
+
+    const created = await getBooking(id);
+    expect(created!.booking.clientName).toBe("Draft Client");
+    expect(created!.reservations[0].supplierName).toBe("West Jet");
+
+    await updateBooking(id, {
+      bookedBy: "   ",
+      clientName: "  Spaced Client  ",
+      reservations: created!.reservations.map((r, i) => ({
+        id: r.id,
+        supplierName: i === 0 ? "  Air Canada  " : r.supplierName,
+        confirmationNumber: i === 0 ? "   " : r.confirmationNumber,
+        productType: r.productType,
+        departDate: r.departDate,
+        departTime: r.departTime,
+        departCity: r.departCity,
+        returnDate: r.returnDate,
+        returnTime: r.returnTime,
+        returnCity: r.returnCity,
+        propertyName: r.propertyName,
+        roomServiceText: r.roomServiceText,
+        flightDetails: r.flightDetails,
+        remarks: r.remarks,
+        publishedFare: r.publishedFare,
+        sellingFare: r.sellingFare,
+        taxAmount: r.taxAmount,
+        commission: r.commission,
+      })),
+    });
+    const updated = await getBooking(id);
+    expect(updated!.booking.bookedBy).toBe("Myah");
+    expect(updated!.booking.clientName).toBe("Spaced Client");
+    expect(updated!.reservations[0].supplierName).toBe("Air Canada");
+    expect(updated!.reservations[0].confirmationNumber).toBeNull();
+
+    await deleteBooking(id);
+    createdIds.splice(createdIds.indexOf(id), 1);
+  });
 });

@@ -12,6 +12,7 @@ import {
 import { getFullItinerary } from "@/lib/itineraries";
 import {
   buildBookingFromItinerary,
+  clean,
   type BookingDraft,
   type ReservationDraft,
 } from "./prefill";
@@ -99,19 +100,19 @@ function reservationValues(bookingId: number, r: ReservationDraft, sortOrder: nu
   return {
     bookingId,
     sortOrder,
-    supplierName: r.supplierName,
-    confirmationNumber: r.confirmationNumber,
-    productType: r.productType,
-    departDate: r.departDate,
-    departTime: r.departTime,
-    departCity: r.departCity,
-    returnDate: r.returnDate,
-    returnTime: r.returnTime,
-    returnCity: r.returnCity,
-    propertyName: r.propertyName,
-    roomServiceText: r.roomServiceText,
-    flightDetails: r.flightDetails,
-    remarks: r.remarks,
+    supplierName: clean(r.supplierName),
+    confirmationNumber: clean(r.confirmationNumber),
+    productType: clean(r.productType),
+    departDate: clean(r.departDate),
+    departTime: clean(r.departTime),
+    departCity: clean(r.departCity),
+    returnDate: clean(r.returnDate),
+    returnTime: clean(r.returnTime),
+    returnCity: clean(r.returnCity),
+    propertyName: clean(r.propertyName),
+    roomServiceText: clean(r.roomServiceText),
+    flightDetails: clean(r.flightDetails),
+    remarks: clean(r.remarks),
     publishedFare: r.publishedFare,
     sellingFare: r.sellingFare,
     taxAmount: r.taxAmount,
@@ -124,11 +125,11 @@ export async function createBooking(draft: BookingDraft): Promise<number> {
     const [booking] = tx
       .insert(bookings)
       .values({
-        bookedBy: draft.bookedBy || "Myah",
-        clientName: draft.clientName,
-        paxNames: draft.paxNames,
-        tripStart: draft.tripStart,
-        tripEnd: draft.tripEnd,
+        bookedBy: clean(draft.bookedBy) ?? "Myah",
+        clientName: clean(draft.clientName),
+        paxNames: clean(draft.paxNames),
+        tripStart: clean(draft.tripStart),
+        tripEnd: clean(draft.tripEnd),
         itineraryId: draft.itineraryId,
         copiedFields: serializeCopied([]),
         updatedAt: sql`CURRENT_TIMESTAMP`,
@@ -200,11 +201,11 @@ export async function updateBooking(id: number, data: BookingUpdate): Promise<vo
   db.transaction((tx) => {
     tx.update(bookings)
       .set({
-        ...(data.bookedBy !== undefined ? { bookedBy: data.bookedBy || "Myah" } : {}),
-        ...(data.clientName !== undefined ? { clientName: data.clientName } : {}),
-        ...(data.paxNames !== undefined ? { paxNames: data.paxNames } : {}),
-        ...(data.tripStart !== undefined ? { tripStart: data.tripStart } : {}),
-        ...(data.tripEnd !== undefined ? { tripEnd: data.tripEnd } : {}),
+        ...(data.bookedBy !== undefined ? { bookedBy: clean(data.bookedBy) ?? "Myah" } : {}),
+        ...(data.clientName !== undefined ? { clientName: clean(data.clientName) } : {}),
+        ...(data.paxNames !== undefined ? { paxNames: clean(data.paxNames) } : {}),
+        ...(data.tripStart !== undefined ? { tripStart: clean(data.tripStart) } : {}),
+        ...(data.tripEnd !== undefined ? { tripEnd: clean(data.tripEnd) } : {}),
         updatedAt: sql`CURRENT_TIMESTAMP`,
       })
       .where(eq(bookings.id, id))

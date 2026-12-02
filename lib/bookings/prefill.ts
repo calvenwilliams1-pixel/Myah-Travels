@@ -52,7 +52,7 @@ export interface PrefillPortal {
 
 type AnyRow = Record<string, any>;
 
-function clean(value: unknown): string | null {
+export function clean(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed ? trimmed : null;

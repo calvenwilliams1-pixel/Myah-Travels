@@ -93,7 +93,12 @@ export default function BookingEditorMobile({
     return Number.isFinite(n) ? n : null;
   }
 
-  function str(value: string): string | null {
+  // Trim-or-null, applied ONLY when a value is committed (save
+  // payload, header display) — never on keystrokes, or the space
+  // between words is eaten while typing ("Air Canada" would
+  // become "AirCanada").
+  function str(value: string | null | undefined): string | null {
+    if (typeof value !== "string") return null;
     const t = value.trim();
     return t ? t : null;
   }
@@ -116,19 +121,19 @@ export default function BookingEditorMobile({
           tripEnd: str(tripEnd),
           reservations: items.map((r) => ({
             id: r.id,
-            supplierName: r.supplierName,
-            confirmationNumber: r.confirmationNumber,
-            productType: r.productType,
-            departDate: r.departDate,
-            departTime: r.departTime,
-            departCity: r.departCity,
-            returnDate: r.returnDate,
-            returnTime: r.returnTime,
-            returnCity: r.returnCity,
-            propertyName: r.propertyName,
-            roomServiceText: r.roomServiceText,
-            flightDetails: r.flightDetails,
-            remarks: r.remarks,
+            supplierName: str(r.supplierName),
+            confirmationNumber: str(r.confirmationNumber),
+            productType: str(r.productType),
+            departDate: str(r.departDate),
+            departTime: str(r.departTime),
+            departCity: str(r.departCity),
+            returnDate: str(r.returnDate),
+            returnTime: str(r.returnTime),
+            returnCity: str(r.returnCity),
+            propertyName: str(r.propertyName),
+            roomServiceText: str(r.roomServiceText),
+            flightDetails: str(r.flightDetails),
+            remarks: str(r.remarks),
             publishedFare: r.publishedFare,
             sellingFare: r.sellingFare,
             taxAmount: r.taxAmount,
@@ -165,7 +170,7 @@ export default function BookingEditorMobile({
         type={type}
         className={INPUT_CLASSES}
         value={value ?? ""}
-        onChange={(e) => onChange(str(e.target.value))}
+        onChange={(e) => onChange(e.target.value)}
       />
     </Field>
   );
@@ -263,8 +268,8 @@ export default function BookingEditorMobile({
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="font-sans text-ui-row font-semibold text-ui-text">
               Reservation {i + 1}
-              {r.propertyName || r.supplierName ? (
-                <span className="font-normal text-ui-muted"> — {r.propertyName ?? r.supplierName}</span>
+              {str(r.propertyName) || str(r.supplierName) ? (
+                <span className="font-normal text-ui-muted"> — {str(r.propertyName) ?? str(r.supplierName)}</span>
               ) : null}
             </h2>
             <div className="flex gap-1">
@@ -312,7 +317,7 @@ export default function BookingEditorMobile({
                 className={TEXTAREA_CLASSES}
                 rows={2}
                 value={r.flightDetails ?? ""}
-                onChange={(e) => patchItem(r._key, { flightDetails: str(e.target.value) })}
+                onChange={(e) => patchItem(r._key, { flightDetails: e.target.value })}
               />
             </Field>
             <Field label="Remarks" htmlFor={`${r._key}-remarks`}>
@@ -321,7 +326,7 @@ export default function BookingEditorMobile({
                 className={TEXTAREA_CLASSES}
                 rows={2}
                 value={r.remarks ?? ""}
-                onChange={(e) => patchItem(r._key, { remarks: str(e.target.value) })}
+                onChange={(e) => patchItem(r._key, { remarks: e.target.value })}
               />
             </Field>
           </div>
