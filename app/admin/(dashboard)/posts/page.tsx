@@ -1,9 +1,11 @@
 import React from "react";
 import Link from "next/link";
+import { PenLine, Search, Trash2 } from "lucide-react";
 import { getPosts } from "@/lib/content";
 import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
 import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
 import FeedAdminControls from "@/components/admin/FeedAdminControls";
 import { deletePostAction, restorePostAction } from "./actions";
 
@@ -111,6 +113,23 @@ export default async function PostsPage({ searchParams }: { searchParams: { filt
           data={posts}
           keyExtractor={(post) => post.id}
           emptyMessage={q ? "No posts match that search." : "No posts yet. Create your first post!"}
+          emptyState={
+            q ? (
+              <EmptyState icon={Search} title="No posts match that search." />
+            ) : filter === "deleted" ? (
+              <EmptyState icon={Trash2} title="Nothing deleted." />
+            ) : (
+              <EmptyState
+                icon={PenLine}
+                title="No posts yet. Create your first post!"
+                action={
+                  <Link href="/admin/posts/new">
+                    <Button>Write your first post</Button>
+                  </Link>
+                }
+              />
+            )
+          }
         />
       </Card>
     </div>

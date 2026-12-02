@@ -1,11 +1,13 @@
 import React from "react";
 import Link from "next/link";
+import { ArrowUpRight, Map } from "lucide-react";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { itineraries, portals } from "@/drizzle/schema";
 import { and, isNull, eq, like, desc } from "drizzle-orm";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import UseAsTemplateButton from "@/components/admin/itineraries/UseAsTemplateButton";
 import NewBookingSheetButton from "@/components/admin/bookings/NewBookingSheetButton";
 
@@ -87,7 +89,11 @@ export default async function ItineraryLibraryPage({
 
       {rows.length === 0 ? (
         <Card>
-          <p className="text-gray-500 italic text-center py-8">No itineraries found.</p>
+          <EmptyState
+            icon={Map}
+            tone="sky"
+            title={q || filter !== "all" ? "No itineraries found." : "No itineraries yet."}
+          />
         </Card>
       ) : (
         <div className="space-y-2">
@@ -117,7 +123,7 @@ export default async function ItineraryLibraryPage({
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    <Button variant="ghost" size="sm">Preview ↗</Button>
+                    <Button variant="ghost" size="sm" icon={ArrowUpRight}>Preview</Button>
                   </Link>
                   <UseAsTemplateButton
                     itineraryId={r.id}

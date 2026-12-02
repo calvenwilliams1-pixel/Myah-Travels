@@ -1,9 +1,11 @@
 import React from "react";
 import Link from "next/link";
+import { Award } from "lucide-react";
 import { getAllSettings, getCertifications } from "@/lib/settings";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import PalettePicker from "./PalettePicker";
 import FontPicker from "./FontPicker";
 import LogoPicker from "./LogoPicker";
@@ -228,7 +230,7 @@ export default async function SettingsPage({
             emptyMessage="No certifications added."
           />
         ) : (
-          <p className="text-gray-500 text-sm">No certifications yet.</p>
+          <EmptyState size="sm" icon={Award} title="No certifications yet." />
         )}
       </Card>
     </div>

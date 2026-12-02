@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { Search, Users } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 interface Person {
   id: number;
@@ -71,10 +73,17 @@ export default function ClientsPeopleList() {
           <p className="text-sm text-gray-500 text-center py-6">Loading...</p>
         </Card>
       ) : people.length === 0 ? (
-        <Card>
-          <p className="text-sm text-gray-500 text-center py-6">
-            {query ? "No matching clients." : "No clients yet. Adding a portal member creates a client record."}
-          </p>
+        <Card padding="none">
+          {query ? (
+            <EmptyState icon={Search} tone="emerald" title="No matching clients." />
+          ) : (
+            <EmptyState
+              icon={Users}
+              tone="emerald"
+              title="No clients yet."
+              body="Adding a portal member creates a client record."
+            />
+          )}
         </Card>
       ) : (
         <div className="space-y-2">

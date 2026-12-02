@@ -2,6 +2,16 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  LibraryBig,
+  Pencil,
+  X,
+} from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 
 interface FolderNode {
   id: number;
@@ -146,15 +156,15 @@ export default function FolderTree({ onChanged }: FolderTreeProps) {
                 e.stopPropagation();
                 toggleExpand(node.id);
               }}
-              className="w-4 text-xs text-gray-500"
+              className="inline-flex w-4 items-center justify-center text-gray-500"
               aria-label={isExpanded ? "Collapse" : "Expand"}
             >
-              {isExpanded ? "▾" : "▸"}
+              <Icon icon={isExpanded ? ChevronDown : ChevronRight} size={14} />
             </button>
           ) : (
             <span className="w-4" />
           )}
-          <span className="text-base">📁</span>
+          <Icon icon={Folder} size={16} className="shrink-0" />
           {isEditing ? (
             <input
               type="text"
@@ -179,11 +189,11 @@ export default function FolderTree({ onChanged }: FolderTreeProps) {
               e.stopPropagation();
               setEditing({ id: node.id, name: node.name });
             }}
-            className="opacity-0 group-hover:opacity-100 text-xs text-gray-500 hover:text-gray-800 px-1"
+            className="inline-flex items-center justify-center opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-800 px-1"
             aria-label="Rename"
             title="Rename"
           >
-            ✎
+            <Icon icon={Pencil} size={12} />
           </button>
           <button
             type="button"
@@ -191,11 +201,11 @@ export default function FolderTree({ onChanged }: FolderTreeProps) {
               e.stopPropagation();
               deleteFolder(node.id, node.name);
             }}
-            className="opacity-0 group-hover:opacity-100 text-xs text-red-500 hover:text-red-700 px-1"
+            className="inline-flex items-center justify-center opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-700 px-1"
             aria-label="Delete"
             title="Delete"
           >
-            ×
+            <Icon icon={X} size={14} />
           </button>
         </div>
         {isExpanded && hasChildren && (
@@ -228,7 +238,7 @@ export default function FolderTree({ onChanged }: FolderTreeProps) {
           onClick={() => navigateTo(null)}
         >
           <span className="w-4" />
-          <span className="text-base">📚</span>
+          <Icon icon={LibraryBig} size={16} className="shrink-0" />
           <span className="flex-1">All files</span>
         </div>
 
@@ -239,14 +249,14 @@ export default function FolderTree({ onChanged }: FolderTreeProps) {
           onClick={navigateToUnfiled}
         >
           <span className="w-4" />
-          <span className="text-base">📄</span>
+          <Icon icon={FileText} size={16} className="shrink-0" />
           <span className="flex-1">Unfiled</span>
         </div>
 
         {creating && creating.parentId === null && (
           <div className="flex items-center gap-1 px-2 py-1" style={{ paddingLeft: "20px" }}>
             <span className="w-4" />
-            <span className="text-base">📁</span>
+            <Icon icon={Folder} size={16} className="shrink-0" />
             <input
               type="text"
               value={creating.name}

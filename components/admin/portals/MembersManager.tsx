@@ -2,8 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { Check, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Table } from "@/components/ui/Table";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import BanMemberButton from "@/app/admin/(dashboard)/portals/BanMemberButton";
 
 export interface MemberRow {
@@ -122,7 +125,10 @@ function ViewSummary({ member }: { member: MemberRow }) {
     <span className="inline-flex flex-col text-xs text-gray-500">
       {v.lastVisitedAt && <span>Last visited {fmtDate(v.lastVisitedAt)}</span>}
       {v.offlineReadyAt && (
-        <span>Offline ready ✓ · {fmtDate(v.offlineReadyAt)}</span>
+        <span>
+          Offline ready <Icon icon={Check} size={12} className="inline" /> ·{" "}
+          {fmtDate(v.offlineReadyAt)}
+        </span>
       )}
       {v.documentsTotal > 0 && (
         <span>
@@ -265,7 +271,7 @@ export default function MembersManager({
           DOM is harmless. */}
       <div className="sm:hidden">
         {members.length === 0 ? (
-          <p className="text-sm text-gray-500 py-4">No members yet.</p>
+          <EmptyState size="sm" icon={Users} tone="emerald" title="No members yet" body="Add the first one." />
         ) : (
           <>
             <label className="flex items-center gap-2 text-sm text-gray-700 pb-3 cursor-pointer">
@@ -374,6 +380,9 @@ export default function MembersManager({
         data={members}
         keyExtractor={(m) => m.id}
         emptyMessage="No members yet."
+        emptyState={
+          <EmptyState size="sm" icon={Users} tone="emerald" title="No members yet" body="Add the first one." />
+        }
       />
       </div>
 

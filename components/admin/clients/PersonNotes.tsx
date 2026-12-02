@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { NotebookPen, X } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 
 interface Note {
   id: number;
@@ -81,7 +84,12 @@ export default function PersonNotes({ personId, portalId, scopeLabel }: PersonNo
       {isLoading ? (
         <p className="text-sm text-gray-500">Loading...</p>
       ) : notes.length === 0 ? (
-        <p className="text-sm text-gray-500 italic">No notes yet.</p>
+        <EmptyState
+          size="sm"
+          icon={NotebookPen}
+          title="Nothing here yet"
+          body="Add what you'll want to remember next time."
+        />
       ) : (
         notes.map((n) => (
           <Card key={n.id}>
@@ -89,10 +97,10 @@ export default function PersonNotes({ personId, portalId, scopeLabel }: PersonNo
               <p className="flex-1 text-sm text-gray-800 whitespace-pre-wrap">{n.content}</p>
               <button
                 onClick={() => remove(n.id)}
-                className="text-red-400 hover:text-red-600 text-sm"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-red-400 hover:text-red-600"
                 aria-label="Delete note"
               >
-                ✕
+                <Icon icon={X} size={16} />
               </button>
             </div>
             {n.createdAt && (

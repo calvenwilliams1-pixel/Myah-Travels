@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import AutocompleteField from "@/components/ui/AutocompleteField";
+import { Icon } from "@/components/ui/Icon";
 import { FIELD_KEYS } from "@/lib/suggestions/field-keys";
 import AutosaveDateField from "@/components/ui/autosave/AutosaveDateField";
 import AutosaveTimeField from "@/components/ui/autosave/AutosaveTimeField";
@@ -121,10 +123,10 @@ function StayRow({
         </div>
         <button
           onClick={remove}
-          className="text-red-500 hover:text-red-700 text-sm px-2"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-red-500 hover:text-red-700"
           aria-label="Delete stay"
         >
-          ✕
+          <Icon icon={X} size={16} />
         </button>
       </div>
 

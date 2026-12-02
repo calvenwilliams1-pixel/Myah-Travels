@@ -1,8 +1,10 @@
 import React from "react";
 import Link from "next/link";
+import { ArrowRight, ClipboardList } from "lucide-react";
 import { requireAuth } from "@/lib/auth";
 import { listBookings } from "@/lib/bookings";
 import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
 import NewBookingSheetButton from "@/components/admin/bookings/NewBookingSheetButton";
 
 export const dynamic = "force-dynamic";
@@ -30,9 +32,11 @@ export default async function BookingsPage() {
 
       {rows.length === 0 ? (
         <Card>
-          <p className="py-8 text-center italic text-gray-500">
-            No booking sheets yet. Create one here, or from any itinerary.
-          </p>
+          <EmptyState
+            icon={ClipboardList}
+            title="No booking sheets yet. Create one here, or from any itinerary."
+            action={<NewBookingSheetButton />}
+          />
         </Card>
       ) : (
         <div className="space-y-2">
@@ -54,8 +58,9 @@ export default async function BookingsPage() {
                       .join(" · ")}
                   </p>
                 </div>
-                <Link href={`/admin/bookings/${r.id}`} className="shrink-0 text-sm text-primary hover:underline">
-                  Open sheet →
+                <Link href={`/admin/bookings/${r.id}`} className="inline-flex shrink-0 items-center gap-1 text-sm text-primary hover:underline">
+                  Open sheet
+                  <ArrowRight size={14} aria-hidden="true" />
                 </Link>
               </div>
             </Card>

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Chip, type ChipTone } from "@/components/ui/Chip";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 
 export interface MemberCardData {
@@ -179,7 +179,12 @@ export default function MemberCard({
       {!paused && (member.lastVisitedAt || member.documentsOpened > 0 || member.itineraryUpdatedSinceView || member.offlineReadyAt) && (
         <div className="text-ui-caption text-ui-muted mt-1 space-y-1">
           {member.lastVisitedAt && <p>Last visited {fmtDate(member.lastVisitedAt)}</p>}
-          {member.offlineReadyAt && <p>Offline ready ✓ · {fmtDate(member.offlineReadyAt)}</p>}
+          {member.offlineReadyAt && (
+            <p>
+              Offline ready <Icon icon={Check} size={14} className="inline" /> ·{" "}
+              {fmtDate(member.offlineReadyAt)}
+            </p>
+          )}
           {member.documentsTotal > 0 && (
             <p>
               Opened {member.documentsOpened} of {member.documentsTotal}{" "}

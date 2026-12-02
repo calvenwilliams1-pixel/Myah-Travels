@@ -2,9 +2,12 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
+import { NotebookPen, X } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import type { TagPersonLink } from "@/lib/notepad/resolve-tag-person-links";
 import NotepadEntryForm from "@/components/admin/notepad/NotepadEntryForm";
 import PortalTabs from "@/components/admin/portals/PortalTabs";
@@ -131,10 +134,11 @@ export default function NotepadPage() {
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
       ) : entries.length === 0 ? (
-        <Card>
-          <p className="text-gray-500 text-center py-8">
-            {searchQuery ? "No matching entries." : "No notes yet. Add your first one above."}
-          </p>
+        <Card padding="none">
+          <EmptyState
+            icon={NotebookPen}
+            title={searchQuery ? "No matching entries." : "No notes yet. Add your first one above."}
+          />
         </Card>
       ) : (
         <div className="space-y-3">
@@ -185,9 +189,10 @@ export default function NotepadPage() {
                 </div>
                 <button
                   onClick={() => handleDelete(entry.id)}
-                  className="text-red-500 hover:text-red-700 text-sm"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-red-500 hover:text-red-700"
+                  aria-label="Delete note"
                 >
-                  ✕
+                  <Icon icon={X} size={16} />
                 </button>
               </div>
             </Card>

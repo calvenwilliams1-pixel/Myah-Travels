@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { Megaphone } from "lucide-react";
 import type { MobileNotice } from "@/lib/mobile-api/notices";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 /**
  * Notices manager (desktop, parity pass 2026-12-01): the phone
@@ -315,10 +317,10 @@ export default function NoticesManager({
       )}
 
       {notices.length === 0 && (
-        <p className="text-gray-500 text-center py-8">
-          No notices yet. Notices show at the top of the client wall — good for meeting
-          times, changes, and reminders.
-        </p>
+        <EmptyState
+          icon={Megaphone}
+          title="No notices yet. Notices show at the top of the client wall — good for meeting times, changes, and reminders."
+        />
       )}
 
       <div className="space-y-2">

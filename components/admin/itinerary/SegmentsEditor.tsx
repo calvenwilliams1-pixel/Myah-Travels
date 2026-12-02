@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import AutosaveTextField from "@/components/ui/autosave/AutosaveTextField";
 import AutosaveTextareaField from "@/components/ui/autosave/AutosaveTextareaField";
 import AutocompleteField from "@/components/ui/AutocompleteField";
@@ -258,10 +260,10 @@ function SegmentRow({
             <button
               type="button"
               onClick={remove}
-              className="text-red-500 hover:text-red-700 text-xs"
+              className="inline-flex h-11 w-11 items-center justify-center text-red-500 hover:text-red-700"
               aria-label="Delete segment"
             >
-              ✕
+              <Icon icon={X} size={16} />
             </button>
           </div>
 

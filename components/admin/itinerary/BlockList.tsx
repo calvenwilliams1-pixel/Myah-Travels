@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import AddBlockForm from "./AddBlockForm";
 import type { ItineraryBlock } from "./ItineraryEditor";
 
@@ -88,10 +90,10 @@ export default function BlockList({
               )}
               <button
                 onClick={() => removeBlock(b.id)}
-                className="text-red-500 hover:text-red-700 text-xs"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-red-500 hover:text-red-700"
                 aria-label="Delete block"
               >
-                ✕
+                <Icon icon={X} size={16} />
               </button>
             </div>
           ))}

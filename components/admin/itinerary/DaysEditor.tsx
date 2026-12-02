@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import AutosaveTextField from "@/components/ui/autosave/AutosaveTextField";
 import AddSegmentForm from "./AddSegmentForm";
 import SegmentsEditor from "./SegmentsEditor";
@@ -157,10 +159,10 @@ function DayRow({
         )}
         <button
           onClick={remove}
-          className="text-red-500 hover:text-red-700 text-sm"
+          className="inline-flex h-11 w-11 items-center justify-center text-red-500 hover:text-red-700"
           aria-label="Delete day"
         >
-          ✕
+          <Icon icon={X} size={16} />
         </button>
       </div>
 

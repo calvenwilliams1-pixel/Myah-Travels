@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { X } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import {
   PHOTO_CATEGORIES,
   PHOTO_FOLDER,
@@ -151,9 +153,9 @@ export default function MediaDetailsModal({
                         type="button"
                         aria-label={`Remove #${t}`}
                         onClick={() => setTags((prev) => prev.filter((x) => x !== t))}
-                        className="text-primary/70 hover:text-primary"
+                        className="inline-flex items-center justify-center text-primary/70 hover:text-primary"
                       >
-                        ×
+                        <Icon icon={X} size={12} />
                       </button>
                     </span>
                   ))}

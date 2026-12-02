@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import { Input } from "@/components/ui/Input";
+import { Icon } from "@/components/ui/Icon";
 import AutocompleteInput from "@/components/ui/AutocompleteInput";
 import { FIELD_KEYS } from "@/lib/suggestions/field-keys";
 import BookingParseForm from "./BookingParseForm";
@@ -97,10 +99,11 @@ export default function TravelLegFields({
             type="button"
             onClick={onRemove}
             disabled={!canRemove}
-            className={`text-xs ${canRemove ? "text-red-500 hover:text-red-700" : "text-gray-300 cursor-not-allowed"}`}
+            className={`inline-flex items-center gap-1 text-xs ${canRemove ? "text-red-500 hover:text-red-700" : "text-gray-300 cursor-not-allowed"}`}
             title={canRemove ? "Remove leg" : "Cannot remove the last leg"}
           >
-            ✕ Remove
+            <Icon icon={X} size={12} />
+            Remove
           </button>
         )}
       </div>

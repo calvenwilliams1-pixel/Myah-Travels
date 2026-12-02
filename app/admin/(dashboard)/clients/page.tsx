@@ -1,10 +1,12 @@
 import React from "react";
 import Link from "next/link";
+import { Inbox, Search } from "lucide-react";
 import { getClients } from "@/lib/clients";
 import { requireAuth } from "@/lib/auth";
 import { Table } from "@/components/ui/Table";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import ClientsPeopleList from "@/components/admin/clients/ClientsPeopleList";
 
 export const dynamic = "force-dynamic";
@@ -129,6 +131,17 @@ export default async function ClientsPage({
           data={clients}
           keyExtractor={(client) => client.id}
           emptyMessage="No inquiries yet."
+          emptyState={
+            searchParams?.search?.trim() ? (
+              <EmptyState icon={Search} title="Nothing matches that search." />
+            ) : (
+              <EmptyState
+                icon={Inbox}
+                title="No inquiries yet."
+                body="When someone fills in the contact form, they'll appear here — and you'll get an email too."
+              />
+            )
+          }
         />
       </Card>
     </div>

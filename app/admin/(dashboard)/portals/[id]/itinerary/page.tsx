@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { Map } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/toast/ToastProvider";
 import PortalTabs from "@/components/admin/portals/PortalTabs";
@@ -186,10 +188,8 @@ export default function ItineraryListPage() {
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
       ) : itineraries.length === 0 ? (
-        <Card>
-          <p className="text-gray-500 text-center py-8">
-            No itineraries yet. Create your first one!
-          </p>
+        <Card padding="none">
+          <EmptyState icon={Map} tone="sky" title="No itineraries yet. Create your first one!" />
         </Card>
       ) : (
         <div className="space-y-3">

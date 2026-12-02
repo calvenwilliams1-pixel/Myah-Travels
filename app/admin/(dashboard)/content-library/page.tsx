@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { FolderOpen, Luggage, X } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import AddContentModal from "@/components/admin/content-library/AddContentModal";
 import EditContentModal from "@/components/admin/content-library/EditContentModal";
 
@@ -186,35 +189,36 @@ export default function ContentLibraryPage() {
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
       ) : items.length === 0 && !filtering ? (
-        <Card>
-          <div className="text-center py-8">
-            <p className="font-medium">Nothing saved yet.</p>
-            <p className="text-sm text-gray-600 mt-1">
-              Save a guide, checklist or file once, then drop it onto any trip.
-            </p>
-            <Button className="mt-4" onClick={() => setShowAddModal(true)}>
-              Add your first one
-            </Button>
-          </div>
+        <Card padding="none">
+          <EmptyState
+            icon={FolderOpen}
+            tone="amber"
+            title="Nothing saved yet."
+            body="Save a guide, checklist or file once, then drop it onto any trip."
+            action={
+              <Button onClick={() => setShowAddModal(true)}>Add your first one</Button>
+            }
+          />
         </Card>
       ) : items.length === 0 ? (
-        <Card>
-          <div className="text-center py-8">
-            <p className="font-medium">No matching items</p>
-            <p className="text-sm text-gray-600 mt-1">
-              Try a different search, or show everything.
-            </p>
-            <Button
-              variant="secondary"
-              className="mt-4"
-              onClick={() => {
-                setSearch("");
-                setCategory("all");
-              }}
-            >
-              Show all
-            </Button>
-          </div>
+        <Card padding="none">
+          <EmptyState
+            icon={FolderOpen}
+            tone="amber"
+            title="No matching items"
+            body="Try a different search, or show everything."
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSearch("");
+                  setCategory("all");
+                }}
+              >
+                Show all
+              </Button>
+            }
+          />
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -247,10 +251,10 @@ export default function ContentLibraryPage() {
                   </button>
                   <button
                     onClick={() => requestDelete(item)}
-                    className="text-red-500 hover:text-red-700 text-sm"
+                    className="inline-flex h-11 w-11 items-center justify-center text-red-500 hover:text-red-700"
                     aria-label="Delete item"
                   >
-                    ✕
+                    <Icon icon={X} size={16} />
                   </button>
                 </div>
               </div>
@@ -313,12 +317,13 @@ export default function ContentLibraryPage() {
               Add “{tripPicker.title}” to a trip
             </h3>
             {portals.length === 0 ? (
-              <div className="text-center py-6">
-                <p className="font-medium">No trips yet</p>
-                <p className="text-sm text-gray-600 mt-1">
-                  Create a portal first, then add this to it.
-                </p>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={Luggage}
+                tone="amber"
+                title="No trips yet"
+                body="Create a portal first, then add this to it."
+              />
             ) : (
               <div className="space-y-2">
                 {portals.map((portal) => {

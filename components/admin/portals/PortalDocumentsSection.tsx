@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 /**
  * Private documents (desktop, parity pass 2026-12-01): the phone
@@ -191,9 +193,13 @@ export default function PortalDocumentsSection({ portalId }: { portalId: number 
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
       ) : documents.length === 0 ? (
-        <p className="text-gray-500 text-center py-6">
-          No documents yet. Add confirmations and vouchers here.
-        </p>
+        <EmptyState
+          size="sm"
+          icon={FileText}
+          tone="stone"
+          title="No documents yet"
+          body="Add confirmations and vouchers here."
+        />
       ) : (
         <div className="space-y-2">
           {documents.map((d) => (

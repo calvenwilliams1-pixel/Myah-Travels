@@ -926,11 +926,11 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                 Add hashtags
               </span>
             ) : (
-              <span className="flex flex-wrap gap-1.5">
+              <span className="flex flex-wrap gap-2">
                 {currentTags.map((t) => (
                   <span
                     key={t}
-                    className="rounded-full border border-ui-border-strong bg-surface px-2.5 py-1 font-sans text-ui-caption font-medium text-ui-text"
+                    className="rounded-full border border-ui-border-strong bg-surface px-3 py-1 font-sans text-ui-caption font-medium text-ui-text"
                   >
                     #{t}
                   </span>
@@ -948,15 +948,15 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
             <p className="font-sans text-ui-secondary font-medium text-ui-text">
               Hashtags
             </p>
-            <p className="text-ui-caption text-ui-muted mt-0.5 mb-2">
+            <p className="text-ui-caption text-ui-muted mt-1 mb-2">
               Add hashtags to find this later.
             </p>
             {currentTags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mb-2">
+              <div className="flex flex-wrap gap-2 mb-2">
                 {currentTags.map((t) => (
                   <span
                     key={t}
-                    className="inline-flex items-center gap-1 rounded-full border border-ui-border-strong bg-surface pl-2.5 pr-1 py-1 font-sans text-ui-caption font-medium text-ui-text"
+                    className="inline-flex items-center gap-1 rounded-full border border-ui-border-strong bg-surface pl-3 pr-1 py-1 font-sans text-ui-caption font-medium text-ui-text"
                   >
                     #{t}
                     <button
@@ -1180,7 +1180,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                 setFolderSheetOpen(true);
               }}
               aria-haspopup="dialog"
-              className="shrink-0 ml-2 inline-flex h-11 items-center gap-1.5 rounded-ui px-2 font-sans text-ui-secondary font-medium text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="shrink-0 ml-2 inline-flex h-11 items-center gap-2 rounded-ui px-2 font-sans text-ui-secondary font-medium text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Folder size={18} aria-hidden="true" />
               Folders
@@ -1189,7 +1189,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
               type="button"
               onClick={openTagSheet}
               aria-haspopup="dialog"
-              className="shrink-0 ml-2 inline-flex h-11 items-center gap-1.5 rounded-ui px-2 font-sans text-ui-secondary font-medium text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="shrink-0 ml-2 inline-flex h-11 items-center gap-2 rounded-ui px-2 font-sans text-ui-secondary font-medium text-ui-muted hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Tag size={18} aria-hidden="true" />
               Tags
@@ -1211,7 +1211,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                 type="button"
                 onClick={() => chooseFolder("all")}
                 aria-pressed={folderFilter === "all"}
-                className={`shrink-0 rounded-full border px-3 py-2 text-ui-secondary font-medium font-sans inline-flex items-center gap-1.5 ${
+                className={`shrink-0 rounded-full border px-3 py-2 text-ui-secondary font-medium font-sans inline-flex items-center gap-2 ${
                   folderFilter === "all"
                     ? "bg-primary text-[var(--color-on-primary)] border-primary"
                     : "bg-surface text-ui-text border-ui-border-strong"
@@ -1258,7 +1258,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                 type="button"
                 onClick={clearTag}
                 aria-label={`Remove hashtag filter #${activeTag}`}
-                className="inline-flex items-center gap-1.5 rounded-full bg-primary text-[var(--color-on-primary)] px-3 min-h-9 font-sans text-ui-secondary font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="inline-flex items-center gap-2 rounded-full bg-primary text-[var(--color-on-primary)] px-3 min-h-9 font-sans text-ui-secondary font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 #{activeTag}
                 <X size={14} aria-hidden="true" />
@@ -1345,7 +1345,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                   </span>
                 )}
                 {item.folderName && folderFilter === "all" && (
-                  <span className="flex items-center gap-1 text-ui-caption text-ui-muted truncate mt-0.5">
+                  <span className="flex items-center gap-1 text-ui-caption text-ui-muted truncate mt-1">
                     <Folder size={11} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{item.folderName}</span>
                   </span>
@@ -1463,7 +1463,7 @@ export default function PhotosScreen({ initial }: { initial: LibraryPhotoList })
                           type="button"
                           disabled={folderBusy}
                           onClick={() => void deleteFolderFromSheet(f.id)}
-                          className="rounded-ui bg-[var(--color-danger,#b3261e)] px-3 min-h-11 font-sans text-ui-secondary font-medium text-white disabled:opacity-50"
+                          className="rounded-ui bg-danger px-3 min-h-11 font-sans text-ui-secondary font-medium text-white disabled:opacity-50"
                         >
                           {folderBusy ? "Deleting…" : "Delete folder"}
                         </button>

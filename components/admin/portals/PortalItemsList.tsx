@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { LayoutGrid, X } from "lucide-react";
 import { canBeFull, resolveDisplayMode } from "@/lib/portal-items/display-mode";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 
 interface PortalItem {
   id: number;
@@ -88,7 +91,13 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
   }
 
   if (orderedItems.length === 0) {
-    return <p className="text-gray-500 text-center py-8">No content attached yet.</p>;
+    return (
+      <EmptyState
+        size="sm"
+        icon={LayoutGrid}
+        title="Nothing on the wall yet. Add your first item above."
+      />
+    );
   }
 
   return (
@@ -184,10 +193,10 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
 
           <button
             onClick={() => removeItem(item.id)}
-            className="text-red-500 hover:text-red-700 text-sm"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-red-500 hover:text-red-700"
             aria-label="Remove item"
           >
-            ✕
+            <Icon icon={X} size={16} />
           </button>
         </div>
       ))}

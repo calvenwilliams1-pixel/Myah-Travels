@@ -13,6 +13,14 @@ interface TableProps<T> {
   onRowClick?: (row: T) => void;
   rowClassName?: string | ((row: T) => string);
   emptyMessage?: string;
+  /**
+   * Parity fix slice H (2026-12-01): rich empty state (the shared
+   * EmptyState primitive — icon well, friendly line, one CTA) for
+   * desktop list pages, mirroring the /m lists. When set it renders
+   * instead of the plain emptyMessage text; callers that pass only
+   * emptyMessage keep the old plain line.
+   */
+  emptyState?: React.ReactNode;
 }
 
 export function Table<T>({
@@ -22,8 +30,10 @@ export function Table<T>({
   onRowClick,
   rowClassName,
   emptyMessage = "No data found",
+  emptyState,
 }: TableProps<T>) {
   if (data.length === 0) {
+    if (emptyState != null) return <>{emptyState}</>;
     return (
       <div className="text-center py-8 text-gray-500">
         {emptyMessage}
