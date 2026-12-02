@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import UseAsTemplateSheet from "./UseAsTemplateSheet";
+import BookingSheetTripButton from "./BookingSheetTripButton";
 
 export interface TripCardData {
   id: number;
@@ -22,7 +23,8 @@ function fmtDate(iso: string | null): string {
   });
 }
 
-/** Trip cards with the use-as-template action (slice D). */
+/** Trip cards with the use-as-template action (slice D) and the
+ * booking-sheet action (slice E). */
 export default function TripsList({ trips }: { trips: TripCardData[] }) {
   const [templateFor, setTemplateFor] = useState<TripCardData | null>(null);
 
@@ -52,13 +54,16 @@ export default function TripsList({ trips }: { trips: TripCardData[] }) {
               {trip.updatedSinceView && <p>Updated since they last looked</p>}
             </div>
           </Link>
-          <button
-            type="button"
-            onClick={() => setTemplateFor(trip)}
-            className="mt-3 font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            Use as template
-          </button>
+          <div className="mt-1 flex flex-wrap items-start gap-x-4">
+            <button
+              type="button"
+              onClick={() => setTemplateFor(trip)}
+              className="font-sans text-ui-secondary font-medium text-[var(--color-primary-text)] min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Use as template
+            </button>
+            <BookingSheetTripButton itineraryId={trip.id} />
+          </div>
         </div>
       ))}
 

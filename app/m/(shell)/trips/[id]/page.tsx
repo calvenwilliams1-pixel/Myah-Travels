@@ -22,6 +22,7 @@ import StaysSection from "@/components/mobile/StaysSection";
 import PeopleSection from "@/components/mobile/PeopleSection";
 import DocumentsSection from "@/components/mobile/DocumentsSection";
 import RememberPortal from "@/components/mobile/RememberPortal";
+import BookingSheetTripButton from "@/components/mobile/BookingSheetTripButton";
 import type { MemberCardData } from "@/components/mobile/MemberCard";
 import type { StayCardData } from "@/components/mobile/StaySheet";
 import { BackLink } from "@/components/ui/BackLink";
@@ -146,6 +147,7 @@ export default async function MobileTripPage({
             {label}
           </a>
         ))}
+        <BookingSheetTripButton itineraryId={itineraryId} variant="pill" />
         {portalId !== null && (
           <Link
             href={`/m/portals/${portalId}/preview`}

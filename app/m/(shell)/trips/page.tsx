@@ -1,10 +1,12 @@
 import React from "react";
 import Link from "next/link";
-import { Map } from "lucide-react";
+import { ClipboardList, Map } from "lucide-react";
 import { getTripsOverview } from "@/lib/tracking";
+import { listBookings } from "@/lib/bookings";
 import NewTripButton from "@/components/mobile/NewTripButton";
 import TripsList from "@/components/mobile/TripsList";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconBadge } from "@/components/ui/IconBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,7 @@ export default async function MobileTripsPage({
       : "all";
   const q = (searchParams?.q ?? "").trim();
   const trips = await getTripsOverview({ filter, q });
+  const bookingCount = (await listBookings()).length;
 
   const filterLink = (value: string, label: string) => {
     const params = new URLSearchParams();
@@ -51,6 +54,25 @@ export default async function MobileTripsPage({
     <div>
       <h1 className="font-sans text-ui-title font-semibold text-ui-text mb-4">Trips</h1>
       <NewTripButton />
+
+      {/* Booking Sheets entry (parity fix slice E): the desktop
+          Itinerary Library's booking-sheet flow, phone-shaped. */}
+      <Link
+        href="/m/bookings"
+        className="mb-4 flex items-center gap-3 rounded-ui-lg border border-ui-border bg-surface p-4 shadow-card transition duration-press hover:border-primary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+      >
+        <IconBadge icon={ClipboardList} tone="amber" size="lg" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-sans text-ui-row font-semibold text-ui-text">
+            Booking sheets
+          </span>
+          <span className="block font-sans text-ui-secondary text-ui-muted mt-1">
+            {bookingCount > 0
+              ? `${bookingCount} ${bookingCount === 1 ? "sheet" : "sheets"} for ClientLinq`
+              : "Copy-ready sheets for ClientLinq invoicing"}
+          </span>
+        </span>
+      </Link>
 
       <form className="flex gap-2 mb-3" action="/m/trips" method="get">
         {filter !== "all" && <input type="hidden" name="filter" value={filter} />}
