@@ -12,6 +12,7 @@ import { eq, and, or, isNull, isNotNull, desc, ne } from "drizzle-orm";
 import crypto from "crypto";
 import { queueEmail, queueBulkEmails, isEmailSuppressed } from "@/lib/email";
 import { magicLinkEmail, portalNoticeEmail, globalAnnouncementEmail } from "@/lib/email/templates";
+import { unsubscribeUrlFor } from "@/lib/email/unsubscribe";
 import { getInviteCopy, loadEmailIdentity, formatExpiryLabel } from "@/lib/wording";
 // (Settings are read straight from the table here — lib/settings
 // uses React's cache(), which only exists in the server runtime.)
@@ -834,7 +835,7 @@ export async function createPortalNotice(
         if (seenEmails.has(normalizedEmail)) continue;
         seenEmails.add(normalizedEmail);
 
-        const email = globalAnnouncementEmail(member.name, data.title, data.content, identity.siteName);
+        const email = globalAnnouncementEmail(member.name, data.title, data.content, identity.siteName, unsubscribeUrlFor(member.email));
         emails.push({
           toEmail: member.email,
           subject: email.subject,

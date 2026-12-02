@@ -111,6 +111,7 @@ export default function PortalWall({
     <div
       className="min-h-screen bg-gray-50"
       data-has-inline-tile={hasInlineDerivedTile ? "true" : "false"}
+      data-has-glance={hasGlance ? "true" : "false"}
     >
       <PortalPrintSetup enabled={hasInlineDerivedTile} />
 

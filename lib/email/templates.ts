@@ -401,7 +401,8 @@ export function globalAnnouncementEmail(
   memberName: string | null,
   announcementTitle: string,
   announcementContent: string,
-  siteName?: string | null
+  siteName?: string | null,
+  unsubscribeUrl?: string | null
 ): { subject: string; html: string } {
   const name = resolveSiteName(siteName);
   const safeName = escapeHtml(memberName || "there");
@@ -419,7 +420,7 @@ export function globalAnnouncementEmail(
     <p style="color: #999; font-size: 12px; margin-top: 30px;">
       You're receiving this because you're a member of a ${name} travel portal.
       <br>
-      <a href="${SITE_URL}/unsubscribe" style="color: #999;">Unsubscribe from global announcements</a>
+      <a href="${escapeHtml(unsubscribeUrl || `${SITE_URL}/unsubscribe`)}" style="color: #999;">Unsubscribe from global announcements</a>
     </p>
   `;
 

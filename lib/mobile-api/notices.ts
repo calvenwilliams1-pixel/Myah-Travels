@@ -26,6 +26,7 @@ import { getPortalById, getPortalMembers, getPortalNotices, isNoticeExpired } fr
 import { isEmailSuppressed } from "@/lib/email";
 import { loadEmailIdentity } from "@/lib/wording";
 import { globalAnnouncementEmail, portalNoticeEmail } from "@/lib/email/templates";
+import { unsubscribeUrlFor } from "@/lib/email/unsubscribe";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type NoticeRow = typeof portalNotices.$inferSelect;
@@ -195,7 +196,7 @@ export async function prepareNoticeEmails(
     const prepared: PreparedNoticeEmail[] = [];
     for (const r of recipients) {
       if (await isEmailSuppressed(r.email)) continue;
-      const email = globalAnnouncementEmail(r.name, input.title, input.content, identity.siteName);
+      const email = globalAnnouncementEmail(r.name, input.title, input.content, identity.siteName, unsubscribeUrlFor(r.email));
       prepared.push({
         memberId: r.memberId,
         toEmail: r.email,
