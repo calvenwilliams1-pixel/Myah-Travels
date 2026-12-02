@@ -81,9 +81,16 @@ export function buildPortalManifest(
       departureDate: portal.departureDate,
       returnDate: portal.returnDate,
     }),
-    id: `/portal/${portal.slug}/`,
-    scope: `/portal/${portal.slug}/`,
-    start_url: `/portal/${portal.slug}/?source=pwa`,
+    // Canonical portal URLs carry NO trailing slash (Next's default:
+    // /portal/<slug>/ 308-redirects to /portal/<slug>, and every link
+    // in the app uses the no-slash form). Manifest scope matching is a
+    // string-prefix test, so a trailing-slash scope (/portal/<slug>/)
+    // left the wall itself outside the installed app (bug-hunt
+    // pass1-pwa R7). Scope/id/start_url use the canonical form; the
+    // scope still prefix-covers the itinerary subpaths.
+    id: `/portal/${portal.slug}`,
+    scope: `/portal/${portal.slug}`,
+    start_url: `/portal/${portal.slug}?source=pwa`,
     display: "standalone",
     theme_color: colours.primary,
     background_color: colours.primary,

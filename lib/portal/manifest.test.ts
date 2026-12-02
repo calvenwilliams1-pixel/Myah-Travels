@@ -32,9 +32,9 @@ describe("buildPortalManifest", () => {
       );
       expect(manifest.name).toBe("Our Japan Trip");
       expect(manifest.short_name).toBe("Tokyo 2027");
-      expect(manifest.id).toBe("/portal/japan-honeymoon/");
-      expect(manifest.scope).toBe("/portal/japan-honeymoon/");
-      expect(manifest.start_url).toBe("/portal/japan-honeymoon/?source=pwa");
+      expect(manifest.id).toBe("/portal/japan-honeymoon");
+      expect(manifest.scope).toBe("/portal/japan-honeymoon");
+      expect(manifest.start_url).toBe("/portal/japan-honeymoon?source=pwa");
       expect(manifest.display).toBe("standalone");
       expect(manifest.theme_color).toBe(PACK_COLOURS[packId]);
       expect(manifest.background_color).toBe(PACK_COLOURS[packId]);
@@ -58,6 +58,39 @@ describe("buildPortalManifest", () => {
       { primary: "#374151" }
     );
     expect(manifest.name).toBe("Japan Honeymoon");
+  });
+});
+
+describe("buildPortalManifest scope (bug-hunt pass1-pwa R7)", () => {
+  const manifest = buildPortalManifest(
+    portal,
+    { packId: "japan", baseCity: "Tokyo" },
+    { primary: "#1D3557" }
+  );
+
+  it("scope prefix-covers the canonical wall URL (no trailing slash)", () => {
+    expect("/portal/japan-honeymoon".startsWith(manifest.scope)).toBe(true);
+  });
+
+  it("scope prefix-covers itinerary subpaths", () => {
+    expect("/portal/japan-honeymoon/itinerary/9".startsWith(manifest.scope)).toBe(true);
+  });
+
+  it("start_url lands inside scope", () => {
+    const startPath = manifest.start_url.split("?")[0];
+    expect(startPath.startsWith(manifest.scope)).toBe(true);
+    expect(startPath).toBe("/portal/japan-honeymoon");
+  });
+
+  it("id is inside scope and distinct per portal", () => {
+    expect(manifest.id.startsWith(manifest.scope)).toBe(true);
+    const other = buildPortalManifest(
+      { ...portal, slug: "kyoto-autumn" },
+      { packId: "japan", baseCity: "Kyoto" },
+      { primary: "#1D3557" }
+    );
+    expect(other.id).not.toBe(manifest.id);
+    expect(other.scope).toBe("/portal/kyoto-autumn");
   });
 });
 
