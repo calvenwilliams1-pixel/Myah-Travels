@@ -5,6 +5,12 @@
 // runs for every non-admin; portal-private files stay gated behind
 // membership of the owning portal. Real DB + real files, tagged
 // fixtures, cleaned up children-first (no FK cascades).
+//
+// Bugfix slice A (2026-12-02): custom portal hero photos (pass-1 B1)
+// and itinerary image-block photos (pass-4 B1) 403'd for the portal's
+// own clients — the route had no hero tier and no itinerary-blocks
+// tier. Both tiers now authorize a member of the owning portal,
+// matching the segment/stay tier's ownership rule.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -14,6 +20,10 @@ import path from "path";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  itineraries,
+  itineraryBlocks,
+  itineraryDays,
+  itinerarySections,
   portalItems,
   portalMembers,
   portalSessions,
@@ -42,13 +52,39 @@ const PUBLIC_REL = `itinerary-photos/auditfix-public-${TAG}.webp`;
 const PRIVATE_REL = `itinerary-photos/auditfix-private-${TAG}.webp`;
 const OWN_REL = `itinerary-photos/auditfix-own-${TAG}.webp`;
 const UNREF_REL = `itinerary-photos/auditfix-unref-${TAG}.webp`;
-const ALL_RELS = [PUBLIC_REL, PRIVATE_REL, OWN_REL, UNREF_REL];
+// Slice A fixtures: portal hero photos + itinerary image-block photos.
+const HERO_A_REL = `itinerary-photos/auditfix-hero-a-${TAG}.webp`;
+const HERO_A_VARIANT_REL = `itinerary-photos/auditfix-hero-a-${TAG}-1100.webp`;
+const HERO_B_REL = `portal-hero/auditfix-hero-b-${TAG}.webp`;
+const BLOCK_A_REL = `itinerary/auditfix-block-a-${TAG}.webp`;
+const BLOCK_B_REL = `itinerary/auditfix-block-b-${TAG}.webp`;
+const ALL_RELS = [
+  PUBLIC_REL,
+  PRIVATE_REL,
+  OWN_REL,
+  UNREF_REL,
+  HERO_A_REL,
+  HERO_A_VARIANT_REL,
+  HERO_B_REL,
+  BLOCK_A_REL,
+  BLOCK_B_REL,
+];
 
 let portalAId = 0; // the member's portal
 let portalBId = 0; // someone else's portal
 let memberId = 0;
+let memberBId = 0;
 let postId = 0;
+let itineraryAId = 0;
+let itineraryBId = 0;
+let sectionAId = 0;
+let sectionBId = 0;
+let dayAId = 0;
+let dayBId = 0;
+let blockAId = 0;
+let blockBId = 0;
 let memberCookie: { name: string; value: string };
+let memberBCookie: { name: string; value: string };
 
 async function getFile(
   rel: string,
@@ -64,13 +100,23 @@ async function getFile(
 
 beforeAll(async () => {
   // Files on disk (bytes don't matter; the route serves by extension).
-  fs.mkdirSync(path.join(UPLOADS_DIR, "itinerary-photos"), { recursive: true });
+  for (const dir of ["itinerary-photos", "portal-hero", "itinerary"]) {
+    fs.mkdirSync(path.join(UPLOADS_DIR, dir), { recursive: true });
+  }
   for (const rel of ALL_RELS) {
     fs.writeFileSync(path.join(UPLOADS_DIR, rel), Buffer.from("auditfix-fixture"));
   }
 
-  const [portalA] = await createPortal({ name: `Auditfix A ${TAG}` });
-  const [portalB] = await createPortal({ name: `Auditfix B ${TAG}` });
+  // Hero A stored bare-relative (the phone/desktop pick form); hero B
+  // stored /api/uploads/-prefixed (the pasted form) — both must serve.
+  const [portalA] = await createPortal({
+    name: `Auditfix A ${TAG}`,
+    heroImage: HERO_A_REL,
+  });
+  const [portalB] = await createPortal({
+    name: `Auditfix B ${TAG}`,
+    heroImage: `/api/uploads/${HERO_B_REL}`,
+  });
   portalAId = portalA.id;
   portalBId = portalB.id;
 
@@ -96,6 +142,30 @@ beforeAll(async () => {
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
   });
   memberCookie = { name: `portal_session_${portalAId}`, value: raw };
+
+  // Member of portal B (the "other portal" caller for slice A tiers).
+  const emailB = `auditfix-member-b-${TAG}@example.com`;
+  await db.insert(portalMembers).values({
+    portalId: portalBId,
+    email: emailB,
+    name: "Auditfix Member B",
+    status: "active",
+  });
+  const [memberB] = await db
+    .select({ id: portalMembers.id })
+    .from(portalMembers)
+    .where(eq(portalMembers.email, emailB))
+    .limit(1);
+  memberBId = memberB.id;
+
+  const rawB = randomBytes(32).toString("base64url");
+  await db.insert(portalSessions).values({
+    id: hashToken(rawB),
+    portalId: portalBId,
+    memberId: memberBId,
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+  });
+  memberBCookie = { name: `portal_session_${portalBId}`, value: rawB };
 
   // Published post referencing the public file (block JSON needle).
   const slug = `auditfix-post-${TAG}`;
@@ -139,13 +209,82 @@ beforeAll(async () => {
     filePath: OWN_REL,
     isVisible: true,
   });
+
+  // Slice A: one itinerary per portal, each with an image block.
+  // Block A stores the prefixed form (desktop editor); block B the
+  // bare form — both must serve to their own portal's members only.
+  const [itinA] = await db
+    .insert(itineraries)
+    .values({ portalId: portalAId, title: `Auditfix trip A ${TAG}` })
+    .returning({ id: itineraries.id });
+  itineraryAId = itinA.id;
+  const [itinB] = await db
+    .insert(itineraries)
+    .values({ portalId: portalBId, title: `Auditfix trip B ${TAG}` })
+    .returning({ id: itineraries.id });
+  itineraryBId = itinB.id;
+
+  const [secA] = await db
+    .insert(itinerarySections)
+    .values({ itineraryId: itineraryAId, title: `Auditfix section A ${TAG}` })
+    .returning({ id: itinerarySections.id });
+  sectionAId = secA.id;
+  const [secB] = await db
+    .insert(itinerarySections)
+    .values({ itineraryId: itineraryBId, title: `Auditfix section B ${TAG}` })
+    .returning({ id: itinerarySections.id });
+  sectionBId = secB.id;
+
+  const [dayA] = await db
+    .insert(itineraryDays)
+    .values({ sectionId: sectionAId, date: "2027-05-01", dayNumber: 1 })
+    .returning({ id: itineraryDays.id });
+  dayAId = dayA.id;
+  const [dayB] = await db
+    .insert(itineraryDays)
+    .values({ sectionId: sectionBId, date: "2027-05-01", dayNumber: 1 })
+    .returning({ id: itineraryDays.id });
+  dayBId = dayB.id;
+
+  const [blockA] = await db
+    .insert(itineraryBlocks)
+    .values({
+      itineraryId: itineraryAId,
+      dayId: dayAId,
+      blockType: "image",
+      slot: "after-morning",
+      imageUrl: `/api/uploads/${BLOCK_A_REL}`,
+    })
+    .returning({ id: itineraryBlocks.id });
+  blockAId = blockA.id;
+  const [blockB] = await db
+    .insert(itineraryBlocks)
+    .values({
+      itineraryId: itineraryBId,
+      dayId: dayBId,
+      blockType: "image",
+      slot: "after-morning",
+      imageUrl: BLOCK_B_REL,
+    })
+    .returning({ id: itineraryBlocks.id });
+  blockBId = blockB.id;
 });
 
 afterAll(async () => {
+  await db.delete(itineraryBlocks).where(eq(itineraryBlocks.id, blockAId));
+  await db.delete(itineraryBlocks).where(eq(itineraryBlocks.id, blockBId));
+  await db.delete(itineraryDays).where(eq(itineraryDays.id, dayAId));
+  await db.delete(itineraryDays).where(eq(itineraryDays.id, dayBId));
+  await db.delete(itinerarySections).where(eq(itinerarySections.id, sectionAId));
+  await db.delete(itinerarySections).where(eq(itinerarySections.id, sectionBId));
+  await db.delete(itineraries).where(eq(itineraries.id, itineraryAId));
+  await db.delete(itineraries).where(eq(itineraries.id, itineraryBId));
   await db.delete(portalSessions).where(eq(portalSessions.memberId, memberId));
+  await db.delete(portalSessions).where(eq(portalSessions.memberId, memberBId));
   await db.delete(portalItems).where(eq(portalItems.portalId, portalAId));
   await db.delete(portalItems).where(eq(portalItems.portalId, portalBId));
   await db.delete(portalMembers).where(eq(portalMembers.id, memberId));
+  await db.delete(portalMembers).where(eq(portalMembers.id, memberBId));
   await db.delete(posts).where(eq(posts.id, postId));
   await db.delete(portals).where(eq(portals.id, portalAId));
   await db.delete(portals).where(eq(portals.id, portalBId));
@@ -181,5 +320,45 @@ describe("uploads route public tier with portal session (audit B2)", () => {
 
   it("portal member GET of an unreferenced file is 403 (unchanged)", async () => {
     expect(await getFile(UNREF_REL, [memberCookie])).toBe(403);
+  });
+});
+
+describe("uploads route hero + itinerary-block tiers (slice A)", () => {
+  it("own-portal member GET of the portal hero photo is 200 (pass-1 B1)", async () => {
+    expect(await getFile(HERO_A_REL, [memberCookie])).toBe(200);
+  });
+
+  it("own-portal member GET of a hero variant is 200", async () => {
+    expect(await getFile(HERO_A_VARIANT_REL, [memberCookie])).toBe(200);
+  });
+
+  it("other-portal member GET of the hero photo is 403", async () => {
+    expect(await getFile(HERO_A_REL, [memberBCookie])).toBe(403);
+  });
+
+  it("anonymous GET of the hero photo is 401", async () => {
+    expect(await getFile(HERO_A_REL, [])).toBe(401);
+  });
+
+  it("prefixed stored hero form serves its own member (200) and denies others (403)", async () => {
+    expect(await getFile(HERO_B_REL, [memberBCookie])).toBe(200);
+    expect(await getFile(HERO_B_REL, [memberCookie])).toBe(403);
+  });
+
+  it("own-portal member GET of an itinerary image-block photo is 200 (pass-4 B1)", async () => {
+    expect(await getFile(BLOCK_A_REL, [memberCookie])).toBe(200);
+  });
+
+  it("other-portal member GET of a block photo is 403", async () => {
+    expect(await getFile(BLOCK_A_REL, [memberBCookie])).toBe(403);
+  });
+
+  it("anonymous GET of a block photo is 401", async () => {
+    expect(await getFile(BLOCK_A_REL, [])).toBe(401);
+  });
+
+  it("bare stored block form serves its own member (200) and denies others (403)", async () => {
+    expect(await getFile(BLOCK_B_REL, [memberBCookie])).toBe(200);
+    expect(await getFile(BLOCK_B_REL, [memberCookie])).toBe(403);
   });
 });

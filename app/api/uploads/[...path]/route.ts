@@ -5,8 +5,8 @@ import { isPublicCertificationFile, isPublicSettingsFile } from "@/lib/welcome-s
 import { validatePortalSession, isPortalSessionCookieName } from "@/lib/portal";
 import { recordView } from "@/lib/tracking";
 import { db } from "@/lib/db";
-import { portalItems, contentLibrary, media, portalMembers, posts, guides, reviews, itineraries, itinerarySections, itineraryDays, itinerarySegments, itineraryStays } from "@/drizzle/schema";
-import { eq, and, like, or, isNull, sql } from "drizzle-orm";
+import { portalItems, contentLibrary, media, portalMembers, posts, guides, reviews, portals, itineraries, itinerarySections, itineraryDays, itinerarySegments, itineraryStays, itineraryBlocks } from "@/drizzle/schema";
+import { eq, and, like, or, isNull, sql, inArray } from "drizzle-orm";
 import fs from "fs/promises";
 import path from "path";
 
@@ -26,6 +26,55 @@ const MIME: Record<string, string> = {
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".txt": "text/plain",
 };
+
+/**
+ * Normalize a stored file reference (portals.hero_image,
+ * itinerary_blocks.image_url) to the uploads-relative base path:
+ * strip the /api/uploads/ prefix and any derived-variant suffix
+ * (-2400/-1100/-320), exactly as the segment/stay tier matches
+ * on base path. Returns null for values that cannot be an
+ * uploads file (external URLs, static /images assets, traversal)
+ * — those never reach this route, so the check fails closed.
+ */
+function normalizeStoredRef(stored: string | null | undefined): string | null {
+  if (!stored) return null;
+  let value = stored.trim();
+  if (value.startsWith("/api/uploads/")) {
+    value = value.slice("/api/uploads/".length);
+  }
+  if (
+    value === "" ||
+    value.includes("..") ||
+    value.includes("\\") ||
+    value.startsWith("/") ||
+    value.includes("://")
+  ) {
+    return null;
+  }
+  return value.replace(/-(2400|1100|320)\.webp$/, ".webp");
+}
+
+/**
+ * Every stored form a reference to this file may take: bare
+ * relative path and /api/uploads/-prefixed, base path and each
+ * derived variant. Block image_url is stored prefixed by the
+ * desktop editor (buildPublicUrl) but a pasted or library-picked
+ * value can be bare or carry the -1100 form — match them all
+ * exactly (no LIKE: suffix/wildcard widening is R4, not a
+ * pattern to copy into new tiers).
+ */
+function storedFormsFor(rel: string): string[] {
+  const base = rel.replace(/-(2400|1100|320)\.webp$/, ".webp");
+  const rels = new Set<string>([rel, base]);
+  if (base.endsWith(".webp")) {
+    for (const suffix of ["-2400", "-1100", "-320"]) {
+      rels.add(base.replace(/\.webp$/, `${suffix}.webp`));
+    }
+  }
+  const forms: string[] = [];
+  for (const r of rels) forms.push(r, `/api/uploads/${r}`);
+  return forms;
+}
 
 export async function GET(
   _req: NextRequest,
@@ -199,6 +248,32 @@ export async function GET(
         break;
       }
 
+      // The portal's hero photo lives on the portals row, not
+      // portal_items — the wall renders it for the portal's own
+      // clients (HeroBanner), so a member of this portal may
+      // fetch it (bug hunt B1, 2026-12-02: custom hero photos
+      // 403'd for their own clients). Stored forms vary (bare
+      // relative path from desktop/phone, /api/uploads/-prefixed
+      // when pasted) — normalize both sides to base path and
+      // compare exactly. Deliberately no isActive/deletedAt
+      // check, matching the tiers around it: session validation
+      // already gates membership live, and archived portals keep
+      // serving files by direct URL (R2 — Cal's call, not this
+      // fix's).
+      const requestedBase = rel.replace(/-(2400|1100|320)\.webp$/, ".webp");
+      const heroRow = await db
+        .select({ heroImage: portals.heroImage })
+        .from(portals)
+        .where(eq(portals.id, session.portalId))
+        .limit(1);
+      if (heroRow.length > 0) {
+        const heroRel = normalizeStoredRef(heroRow[0].heroImage);
+        if (heroRel !== null && heroRel === requestedBase) {
+          attached = true;
+          break;
+        }
+      }
+
       // Itinerary card photos live on segment/stay rows, not
       // portal_items. The -1100/-320 variants are derived from the
       // stored 1600 path, so match on the base path. Note: this
@@ -239,6 +314,34 @@ export async function GET(
           attached = true;
           break;
         }
+      }
+
+      // Itinerary image-block photos live on itinerary_blocks
+      // rows (image_url, stored as /api/uploads/<rel> by the
+      // desktop block editor; the files land under itinerary/,
+      // not itinerary-photos/, so this tier is not prefix-gated
+      // like the segment/stay one above). Ownership runs through
+      // the itinerary's portal_id — the same rule as segment/
+      // stay photos (bug hunt pass 4 B1, 2026-12-02: block
+      // photos 403'd for the portal's own clients). Match every
+      // stored form exactly; deliberately no itineraries.
+      // deletedAt filter, mirroring the segment/stay tier (R3 —
+      // Cal's call, not this fix's). Only image blocks carry an
+      // image_url, so matching on the reference is the check.
+      const blockHit = await db
+        .select({ id: itineraryBlocks.id })
+        .from(itineraryBlocks)
+        .innerJoin(itineraries, eq(itineraryBlocks.itineraryId, itineraries.id))
+        .where(
+          and(
+            eq(itineraries.portalId, session.portalId),
+            inArray(itineraryBlocks.imageUrl, storedFormsFor(rel))
+          )
+        )
+        .limit(1);
+      if (blockHit.length > 0) {
+        attached = true;
+        break;
       }
     }
 

@@ -39,6 +39,15 @@ const nextConfig = {
       dynamic: 0,
     },
     serverActions: {
+      // Desktop Media upload (uploadMediaAction) is the app's only
+      // file-receiving server action. Next 14.2 defaults the action
+      // body limit to 1 MB, which rejected normal phone photos
+      // (2–8 MB) before app code ran (bug hunt pass 4 B2,
+      // 2026-12-02). 25mb sits above the app's own caps
+      // (processItineraryPhoto 20 MB, saveFile docs 20 MB, images
+      // 10 MB) so those stay the real limit, with multipart
+      // overhead covered.
+      bodySizeLimit: "25mb",
       allowedOrigins: [
         "localhost:3000",
         "localhost:3001",
