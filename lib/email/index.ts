@@ -241,6 +241,9 @@ export async function getEmailsByIds(ids: number[]) {
   }
 }
 
+// Display list for the queue pages (desktop + /m): oldest 50 failed
+// rows. The cap is display-only — retryFailedEmails below does not
+// use this and retries every failed row.
 export async function getFailedEmails() {
   try {
     return await db
@@ -301,16 +304,18 @@ export async function markEmailFailed(
 
 export async function retryFailedEmails(): Promise<number> {
   try {
-    const failed = await getFailedEmails();
+    // One atomic update over every failed row: retried mail gets a
+    // fresh attempt budget (attempts reset to 0), not just a status
+    // flip — otherwise the next failure increments past MAX_ATTEMPTS
+    // and the row fails again after a single try. No row cap: "retry
+    // all" means all.
+    const retried = await db
+      .update(emailQueue)
+      .set({ status: "pending", attempts: 0, errorMessage: null })
+      .where(eq(emailQueue.status, "failed"))
+      .returning({ id: emailQueue.id });
 
-    for (const email of failed) {
-      await db
-        .update(emailQueue)
-        .set({ status: "pending", errorMessage: null })
-        .where(eq(emailQueue.id, email.id));
-    }
-
-    return failed.length;
+    return retried.length;
   } catch (error) {
     console.error("Failed to retry emails:", error);
     return 0;
