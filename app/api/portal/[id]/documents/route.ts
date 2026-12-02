@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
 import { requireAuth } from "@/lib/auth";
-import { db } from "@/lib/db";
-import { idempotencyKeys } from "@/drizzle/schema";
 import { MobileApiError } from "@/lib/mobile-api";
 import {
   hashUpload,
@@ -10,6 +7,7 @@ import {
   purgeExpiredDocumentTombstones,
   uploadDocumentComposite,
 } from "@/lib/mobile-api/documents";
+import { withIdempotencyClaim } from "@/lib/mobile-api/idempotency-claim";
 import { getPortalById, getPortalDocuments } from "@/lib/portal";
 import { portalApiError, requireDesktopIdempotencyKey } from "@/lib/portal/api-errors";
 
@@ -51,7 +49,11 @@ export async function GET(
   }
 }
 
-/** Upload a document (multipart); idempotency hash covers the bytes. */
+/**
+ * Upload a document (multipart); idempotency hash covers the bytes.
+ * Claim-first (Risky fix #11): concurrent same-key uploads execute
+ * exactly once.
+ */
 export async function POST(
   req: NextRequest,
   { params }: { params: { id: string } }
@@ -73,54 +75,27 @@ export async function POST(
     const bytes = Buffer.from(await file.arrayBuffer());
     const requestHash = hashUpload(bytes, portalId, file.name);
 
-    const existing = await db
-      .select()
-      .from(idempotencyKeys)
-      .where(and(
-        eq(idempotencyKeys.key, key),
-        eq(idempotencyKeys.endpoint, endpoint),
-        eq(idempotencyKeys.userId, Number(user.id))
-      ))
-      .limit(1);
-    if (existing.length > 0) {
-      if (existing[0].requestHash !== requestHash) {
-        throw new MobileApiError(
-          409,
-          "idempotency_conflict",
-          "Something went wrong saving. Please try again."
-        );
-      }
-      return NextResponse.json(
-        existing[0].responseJson ? JSON.parse(existing[0].responseJson) : null,
-        {
-          status: existing[0].status ?? 201,
-          headers: { "Idempotency-Replayed": "true" },
-        }
-      );
-    }
-
-    const result = await uploadDocumentComposite({
-      portalId,
-      file,
-      title: typeof title === "string" ? title : undefined,
-      acknowledgeNotId,
+    const result = await withIdempotencyClaim({
+      key,
+      endpoint,
+      userId: Number(user.id),
+      requestHash,
+      execute: () =>
+        uploadDocumentComposite({
+          portalId,
+          file,
+          title: typeof title === "string" ? title : undefined,
+          acknowledgeNotId,
+        }),
     });
 
-    if (result.status >= 200 && result.status < 300) {
-      await db
-        .insert(idempotencyKeys)
-        .values({
-          key,
-          endpoint,
-          requestHash,
-          userId: Number(user.id),
-          responseJson: JSON.stringify(result.payload),
-          status: result.status,
-        })
-        .onConflictDoNothing();
+    if (!result.replayed) {
+      purgeExpiredDocumentTombstones().catch(() => {});
     }
-    purgeExpiredDocumentTombstones().catch(() => {});
-    return NextResponse.json(result.payload, { status: result.status });
+    return NextResponse.json(result.payload, {
+      status: result.status,
+      ...(result.replayed ? { headers: { "Idempotency-Replayed": "true" } } : {}),
+    });
   } catch (e) {
     return portalApiError(e);
   }

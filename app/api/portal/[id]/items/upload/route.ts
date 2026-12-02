@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { idempotencyKeys, portalItems } from "@/drizzle/schema";
+import { portalItems } from "@/drizzle/schema";
 import { MobileApiError } from "@/lib/mobile-api";
 import {
   hashWallUpload,
   purgeExpiredPortalItemTombstones,
   uploadWallItemComposite,
 } from "@/lib/mobile-api/wall-upload";
+import { withIdempotencyClaim } from "@/lib/mobile-api/idempotency-claim";
 import type { DisplayMode } from "@/lib/portal-items/display-mode";
 import { portalApiError, requireDesktopIdempotencyKey } from "@/lib/portal/api-errors";
 
@@ -23,6 +24,8 @@ const CATEGORIES = ["guide", "checklist", "faq", "alert", "document", "other"];
  * keeps its legacy path for Word/Excel). The desktop-only category
  * picker is applied to the created row afterwards. Idempotency hash
  * covers file bytes + portal + title, so a retry replays.
+ * Claim-first (Risky fix #11): concurrent same-key uploads execute
+ * exactly once.
  */
 export async function POST(
   req: NextRequest,
@@ -58,71 +61,45 @@ export async function POST(
       typeof title === "string" ? title : ""
     );
 
-    const existing = await db
-      .select()
-      .from(idempotencyKeys)
-      .where(and(
-        eq(idempotencyKeys.key, key),
-        eq(idempotencyKeys.endpoint, endpoint),
-        eq(idempotencyKeys.userId, Number(user.id))
-      ))
-      .limit(1);
-    if (existing.length > 0) {
-      if (existing[0].requestHash !== requestHash) {
-        throw new MobileApiError(
-          409,
-          "idempotency_conflict",
-          "Something went wrong saving. Please try again."
-        );
-      }
-      return NextResponse.json(
-        existing[0].responseJson ? JSON.parse(existing[0].responseJson) : null,
-        {
-          status: existing[0].status ?? 201,
-          headers: { "Idempotency-Replayed": "true" },
+    const result = await withIdempotencyClaim({
+      key,
+      endpoint,
+      userId: Number(user.id),
+      requestHash,
+      execute: async () => {
+        const created = await uploadWallItemComposite({
+          portalId,
+          file,
+          bytes,
+          title: typeof title === "string" ? title : undefined,
+          description: typeof description === "string" ? description : undefined,
+          displayMode,
+          acknowledgeNotId,
+        });
+        // Desktop keeps its category picker; the phone has none. Apply it
+        // to the row the composite just created.
+        const itemId = (created.payload as { item?: { id?: number } }).item?.id;
+        if (
+          typeof itemId === "number" &&
+          typeof category === "string" &&
+          CATEGORIES.includes(category)
+        ) {
+          await db
+            .update(portalItems)
+            .set({ category })
+            .where(eq(portalItems.id, itemId));
         }
-      );
-    }
-
-    const result = await uploadWallItemComposite({
-      portalId,
-      file,
-      bytes,
-      title: typeof title === "string" ? title : undefined,
-      description: typeof description === "string" ? description : undefined,
-      displayMode,
-      acknowledgeNotId,
+        return created;
+      },
     });
 
-    // Desktop keeps its category picker; the phone has none. Apply it
-    // to the row the composite just created.
-    const itemId = (result.payload as { item?: { id?: number } }).item?.id;
-    if (
-      typeof itemId === "number" &&
-      typeof category === "string" &&
-      CATEGORIES.includes(category)
-    ) {
-      await db
-        .update(portalItems)
-        .set({ category })
-        .where(eq(portalItems.id, itemId));
+    if (!result.replayed) {
+      purgeExpiredPortalItemTombstones().catch(() => {});
     }
-
-    if (result.status >= 200 && result.status < 300) {
-      await db
-        .insert(idempotencyKeys)
-        .values({
-          key,
-          endpoint,
-          requestHash,
-          userId: Number(user.id),
-          responseJson: JSON.stringify(result.payload),
-          status: result.status,
-        })
-        .onConflictDoNothing();
-    }
-    purgeExpiredPortalItemTombstones().catch(() => {});
-    return NextResponse.json(result.payload, { status: result.status });
+    return NextResponse.json(result.payload, {
+      status: result.status,
+      ...(result.replayed ? { headers: { "Idempotency-Replayed": "true" } } : {}),
+    });
   } catch (e) {
     return portalApiError(e);
   }

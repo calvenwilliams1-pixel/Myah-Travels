@@ -1,13 +1,11 @@
 import { NextRequest } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { idempotencyKeys } from "@/drizzle/schema";
 import { MobileApiError } from "@/lib/mobile-api";
 import {
   hashWallUpload,
   purgeExpiredPortalItemTombstones,
   uploadWallItemComposite,
 } from "@/lib/mobile-api/wall-upload";
+import { withIdempotencyClaim } from "@/lib/mobile-api/idempotency-claim";
 import {
   checkOrigin,
   mobileError,
@@ -22,7 +20,8 @@ export const dynamic = "force-dynamic";
 /**
  * "Add to wall" upload (multipart). Same carve-out as documents:
  * the idempotency hash covers the file bytes + portal + title, so
- * a retried upload replays instead of duplicating.
+ * a retried upload replays instead of duplicating. Claim-first
+ * (Risky fix #11): concurrent same-key uploads execute exactly once.
  */
 export async function POST(
   req: NextRequest,
@@ -58,55 +57,29 @@ export async function POST(
       typeof title === "string" ? title : ""
     );
 
-    const existing = await db
-      .select()
-      .from(idempotencyKeys)
-      .where(and(
-        eq(idempotencyKeys.key, key),
-        eq(idempotencyKeys.endpoint, endpoint),
-        eq(idempotencyKeys.userId, user.id)
-      ))
-      .limit(1);
-    if (existing.length > 0) {
-      if (existing[0].requestHash !== requestHash) {
-        throw new MobileApiError(
-          409,
-          "idempotency_conflict",
-          "Something went wrong saving. Please try again."
-        );
-      }
-      return mobileJson(
-        existing[0].responseJson ? JSON.parse(existing[0].responseJson) : null,
-        existing[0].status ?? 201,
-        { "Idempotency-Replayed": "true" }
-      );
-    }
-
-    const result = await uploadWallItemComposite({
-      portalId,
-      file,
-      bytes,
-      title: typeof title === "string" ? title : undefined,
-      description: typeof description === "string" ? description : undefined,
-      displayMode,
-      acknowledgeNotId,
+    const result = await withIdempotencyClaim({
+      key,
+      endpoint,
+      userId: user.id,
+      requestHash,
+      execute: () =>
+        uploadWallItemComposite({
+          portalId,
+          file,
+          bytes,
+          title: typeof title === "string" ? title : undefined,
+          description: typeof description === "string" ? description : undefined,
+          displayMode,
+          acknowledgeNotId,
+        }),
     });
 
-    if (result.status >= 200 && result.status < 300) {
-      await db
-        .insert(idempotencyKeys)
-        .values({
-          key,
-          endpoint,
-          requestHash,
-          userId: user.id,
-          responseJson: JSON.stringify(result.payload),
-          status: result.status,
-        })
-        .onConflictDoNothing();
+    if (!result.replayed) {
+      purgeExpiredPortalItemTombstones().catch(() => {});
     }
-    purgeExpiredPortalItemTombstones().catch(() => {});
-    return mobileJson(result.payload, result.status);
+    return mobileJson(result.payload, result.status, {
+      ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),
+    });
   } catch (err) {
     return mobileError(err);
   }

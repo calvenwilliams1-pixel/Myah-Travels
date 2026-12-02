@@ -13,6 +13,13 @@ import { sql } from "drizzle-orm";
  * (and never a cross-user 409). requestHash (SHA-256 of the canonical
  * request body) detects a key reused with a different body. Rows are
  * purged after 7 days.
+ *
+ * Claim rows (Risky fix #11, 2026-12-02, pass1-r1 R10): the async
+ * upload routes insert the row FIRST with status/response NULL to
+ * claim the key, then fill both in on success (or delete the row
+ * on failure). A row with status NULL therefore means "execution
+ * in progress" — never a completed result. Completed rows always
+ * carry a 2xx status. See lib/mobile-api/idempotency-claim.ts.
  */
 export const idempotencyKeys = sqliteTable(
   "idempotency_keys",

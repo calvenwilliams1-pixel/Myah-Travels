@@ -1,8 +1,6 @@
 import { NextRequest } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { idempotencyKeys } from "@/drizzle/schema";
 import { MobileApiError, withIdempotency } from "@/lib/mobile-api";
+import { withIdempotencyClaim } from "@/lib/mobile-api/idempotency-claim";
 import {
   checkJsonContentType,
   checkOrigin,
@@ -38,7 +36,8 @@ export async function GET() {
  * Create a saved item. JSON body = a written note; multipart = a
  * file upload (single-step: file + fields in one request, the
  * Idempotency-Key makes upload-retry safe — same carve-out as the
- * wall upload).
+ * wall upload). The file branch is claim-first (Risky fix #11):
+ * concurrent same-key uploads execute exactly once.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -67,52 +66,24 @@ export async function POST(req: NextRequest) {
       const bytes = Buffer.from(await file.arrayBuffer());
       const requestHash = hashLibraryUpload(bytes, title, category ?? "");
 
-      const existing = await db
-        .select()
-        .from(idempotencyKeys)
-        .where(and(
-          eq(idempotencyKeys.key, key),
-          eq(idempotencyKeys.endpoint, endpoint),
-          eq(idempotencyKeys.userId, user.id)
-        ))
-        .limit(1);
-      if (existing.length > 0) {
-        if (existing[0].requestHash !== requestHash) {
-          throw new MobileApiError(
-            409,
-            "idempotency_conflict",
-            "Something went wrong saving. Please try again."
-          );
-        }
-        return mobileJson(
-          existing[0].responseJson ? JSON.parse(existing[0].responseJson) : null,
-          existing[0].status ?? 201,
-          { "Idempotency-Replayed": "true" }
-        );
-      }
-
-      const result = await createLibraryFileItem({
-        file,
-        bytes,
-        title,
-        description: typeof descriptionRaw === "string" ? descriptionRaw : undefined,
-        category,
+      const result = await withIdempotencyClaim({
+        key,
+        endpoint,
+        userId: user.id,
+        requestHash,
+        execute: () =>
+          createLibraryFileItem({
+            file,
+            bytes,
+            title,
+            description: typeof descriptionRaw === "string" ? descriptionRaw : undefined,
+            category,
+          }),
       });
 
-      if (result.status >= 200 && result.status < 300) {
-        await db
-          .insert(idempotencyKeys)
-          .values({
-            key,
-            endpoint,
-            requestHash,
-            userId: user.id,
-            responseJson: JSON.stringify(result.payload),
-            status: result.status,
-          })
-          .onConflictDoNothing();
-      }
-      return mobileJson(result.payload, result.status);
+      return mobileJson(result.payload, result.status, {
+        ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),
+      });
     }
 
     checkJsonContentType(req);

@@ -1,8 +1,6 @@
 import { NextRequest } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { idempotencyKeys } from "@/drizzle/schema";
 import { MobileApiError } from "@/lib/mobile-api";
+import { withIdempotencyClaim } from "@/lib/mobile-api/idempotency-claim";
 import {
   checkOrigin,
   mobileError,
@@ -21,6 +19,8 @@ export const dynamic = "force-dynamic";
  * Replace a saved item's file (multipart, same kind only — a PDF
  * for a PDF, a photo for a photo). Same idempotency carve-out as
  * the wall upload: the hash covers the file bytes + item id.
+ * Claim-first (Risky fix #11): concurrent same-key uploads
+ * execute exactly once.
  */
 export async function POST(
   req: NextRequest,
@@ -42,46 +42,17 @@ export async function POST(
     const bytes = Buffer.from(await file.arrayBuffer());
     const requestHash = hashLibraryUpload(bytes, String(id), "");
 
-    const existing = await db
-      .select()
-      .from(idempotencyKeys)
-      .where(and(
-        eq(idempotencyKeys.key, key),
-        eq(idempotencyKeys.endpoint, endpoint),
-        eq(idempotencyKeys.userId, user.id)
-      ))
-      .limit(1);
-    if (existing.length > 0) {
-      if (existing[0].requestHash !== requestHash) {
-        throw new MobileApiError(
-          409,
-          "idempotency_conflict",
-          "Something went wrong saving. Please try again."
-        );
-      }
-      return mobileJson(
-        existing[0].responseJson ? JSON.parse(existing[0].responseJson) : null,
-        existing[0].status ?? 200,
-        { "Idempotency-Replayed": "true" }
-      );
-    }
+    const result = await withIdempotencyClaim({
+      key,
+      endpoint,
+      userId: user.id,
+      requestHash,
+      execute: () => replaceLibraryFileItem({ id, file, bytes }),
+    });
 
-    const result = await replaceLibraryFileItem({ id, file, bytes });
-
-    if (result.status >= 200 && result.status < 300) {
-      await db
-        .insert(idempotencyKeys)
-        .values({
-          key,
-          endpoint,
-          requestHash,
-          userId: user.id,
-          responseJson: JSON.stringify(result.payload),
-          status: result.status,
-        })
-        .onConflictDoNothing();
-    }
-    return mobileJson(result.payload, result.status);
+    return mobileJson(result.payload, result.status, {
+      ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),
+    });
   } catch (err) {
     return mobileError(err);
   }
