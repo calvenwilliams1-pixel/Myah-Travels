@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { QRCodeSVG } from "qrcode.react";
@@ -12,16 +12,45 @@ export default function EnrollTotpForm() {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  // Re-enrolment (2FA already on) asks for the password first.
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  // 5 wrong codes cancel the pending setup; offer a fresh start.
+  const [cancelled, setCancelled] = useState(false);
+
+  const start = useCallback(async (pw?: string) => {
+    setError(null);
+    const res = await fetch("/api/auth/enroll-2fa/start", {
+      method: "POST",
+      ...(pw
+        ? {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: pw }),
+          }
+        : {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (
+        data.code === "password_required" ||
+        data.code === "password_incorrect" ||
+        data.code === "password_locked"
+      ) {
+        setNeedsPassword(true);
+      }
+      setError(data.error || "Failed to start enrollment");
+      return;
+    }
+    setNeedsPassword(false);
+    setCancelled(false);
+    setCode("");
+    setSecret(data.secret);
+    setOtpauthUrl(data.otpauthUrl);
+  }, []);
 
   useEffect(() => {
-    fetch("/api/auth/enroll-2fa/start", { method: "POST" })
-      .then((r) => r.json())
-      .then((d) => {
-        setSecret(d.secret);
-        setOtpauthUrl(d.otpauthUrl);
-      })
-      .catch(() => setError("Failed to start enrollment"));
-  }, []);
+    start().catch(() => setError("Failed to start enrollment"));
+  }, [start]);
 
   async function confirm() {
     if (!/^\d{6}$/.test(code)) {
@@ -38,14 +67,46 @@ export default function EnrollTotpForm() {
     const data = await res.json();
     if (!res.ok) {
       setError(data.error || "Invalid code");
+      if (data.code === "enrollment_cancelled") setCancelled(true);
       setIsSaving(false);
       return;
     }
     router.push("/admin");
   }
 
+  if (needsPassword) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-gray-600">
+          Two-factor authentication is already on for this account. Enter your
+          password to set it up again.
+        </p>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Password
+          </label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+            autoComplete="current-password"
+          />
+        </div>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <Button onClick={() => start(password)} disabled={!password}>
+          Continue
+        </Button>
+      </div>
+    );
+  }
+
   if (!secret) {
-    return <p className="text-sm text-gray-500">Generating secret...</p>;
+    return error ? (
+      <p className="text-sm text-red-600">{error}</p>
+    ) : (
+      <p className="text-sm text-gray-500">Generating secret...</p>
+    );
   }
 
   return (
@@ -81,9 +142,13 @@ export default function EnrollTotpForm() {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <Button onClick={confirm} disabled={isSaving || code.length !== 6}>
-        {isSaving ? "Confirming..." : "Enable 2FA"}
-      </Button>
+      {cancelled ? (
+        <Button onClick={() => start()}>Start again</Button>
+      ) : (
+        <Button onClick={confirm} disabled={isSaving || code.length !== 6}>
+          {isSaving ? "Confirming..." : "Enable 2FA"}
+        </Button>
+      )}
     </div>
   );
 }
