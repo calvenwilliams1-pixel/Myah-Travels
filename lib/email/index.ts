@@ -205,9 +205,13 @@ export async function claimEmailsForProcessing(limit = 50): Promise<number[]> {
     // (Note: this reasoning relies on single-connection serialization, not WAL.
     // If this ever moves behind a connection pool, revisit — a pool would allow
     // true concurrent writes and the atomicity would then depend on the SQL.)
+    // The claim also stamps lastAttemptAt: stuck-recovery ages rows by that
+    // stamp, so without it a first-attempt email that sat pending >15 min
+    // looked "stuck" the instant it was claimed and the next minute's
+    // recovery reset it mid-send — a duplicate send (pass4-jobs R1).
     const claimed = await db
       .update(emailQueue)
-      .set({ status: "processing" })
+      .set({ status: "processing", lastAttemptAt: new Date().toISOString() })
       .where(
         inArray(
           emailQueue.id,
@@ -349,11 +353,20 @@ export async function recoverStuckProcessingEmails(): Promise<number> {
     for (const row of stuck) {
       const stamp = row.lastAttemptAt ?? row.createdAt;
       if (stamp && Date.now() - parseDbTime(stamp) > STUCK_PROCESSING_MS) {
-        await db
+        // Guard on status too: the snapshot above can be stale by the
+        // time this runs — another run may have just marked the row
+        // sent/failed, and resetting it to pending would re-send it.
+        const reset = await db
           .update(emailQueue)
           .set({ status: "pending" })
-          .where(eq(emailQueue.id, row.id));
-        recovered += 1;
+          .where(
+            and(
+              eq(emailQueue.id, row.id),
+              eq(emailQueue.status, "processing")
+            )
+          )
+          .returning({ id: emailQueue.id });
+        recovered += reset.length;
       }
     }
     return recovered;
