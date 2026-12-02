@@ -3,7 +3,14 @@
 // Runs against the clone's real site.db; every group key is
 // snapshotted and restored exactly.
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+
+// lib/settings wraps getAllSettings in React cache(), which only
+// exists in the RSC runtime — identity-mock it for tests.
+vi.mock("react", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, cache: (fn: unknown) => fn };
+});
 import { randomUUID } from "crypto";
 import { inArray, like } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -16,6 +23,7 @@ import {
   type SettingsPatchInput,
 } from "./settings";
 import type { SettingsGroup } from "@/lib/settings/groups";
+import { setMultipleSettings, setSetting } from "@/lib/settings";
 
 const ALL_KEYS = [
   "site_name",
@@ -245,6 +253,50 @@ describe("colours group", () => {
     }
     expect(caught).toBeInstanceOf(MobileApiError);
     expect((caught as MobileApiError).status).toBe(400);
+  });
+
+  it("stores palette hexes in canonical lowercase", async () => {
+    await setRaw({ primary_color: "#123456", accent_color: "#abcdef" });
+    const before = getSettingsGroupForMobile("colours");
+    const res = patch("colours", { baseHash: before.hash, palette: "Coastal" });
+    expect(res.status).toBe(200);
+    expect(await rawOf("primary_color")).toBe("#0077b6");
+    expect(await rawOf("accent_color")).toBe("#ffb703");
+  });
+
+  it("survives a desktop-style case flip without a spurious 409 (pass2 R4)", async () => {
+    // Phone palette pick stored uppercase (legacy); phone holds hash H.
+    await setRaw({ primary_color: "#0077B6", accent_color: "#FFB703" });
+    const before = getSettingsGroupForMobile("colours");
+    // A desktop colour-input save rewrites the same colours lowercase.
+    await setRaw({ primary_color: "#0077b6", accent_color: "#ffb703" });
+    const res = patch("colours", { baseHash: before.hash, palette: "Desert" });
+    expect(res.status).toBe(200);
+    expect(await rawOf("primary_color")).toBe("#8b5e3c");
+    expect(await rawOf("accent_color")).toBe("#ff7043");
+  });
+
+  it("still 409s when the colour really changed under a stale hash", async () => {
+    await setRaw({ primary_color: "#0077B6", accent_color: "#FFB703" });
+    const before = getSettingsGroupForMobile("colours");
+    await setRaw({ primary_color: "#1B4332", accent_color: "#4CAF50" });
+    const res = patch("colours", { baseHash: before.hash, palette: "Desert" });
+    expect(res.status).toBe(409);
+  });
+
+  it("desktop settings writes store canonical lowercase, other keys byte-exact", async () => {
+    await setMultipleSettings({
+      primary_color: "#0077B6",
+      accent_color: "#FFB703",
+      secondary_color: "#E8B84B",
+      footer_text: "#ABCDEF",
+    });
+    expect(await rawOf("primary_color")).toBe("#0077b6");
+    expect(await rawOf("accent_color")).toBe("#ffb703");
+    expect(await rawOf("secondary_color")).toBe("#e8b84b");
+    expect(await rawOf("footer_text")).toBe("#ABCDEF");
+    await setSetting("accent_color", "#2563EB");
+    expect(await rawOf("accent_color")).toBe("#2563eb");
   });
 });
 

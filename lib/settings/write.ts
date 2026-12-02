@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { activityLog, settings } from "@/drizzle/schema";
 import { groupKeys, type SettingsGroup } from "./groups";
+import { normalizeSettingValue } from "./normalize";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Exec = typeof db | Tx;
@@ -71,7 +72,8 @@ export function writeGroupSettings(
 
   for (const key of groupKeys(group)) {
     if (!(key in writes)) continue;
-    const next = writes[key];
+    // Colour keys store canonical lowercase hex (bug-hunt pass2 R4).
+    const next = normalizeSettingValue(key, writes[key]);
     if (next === (previous[key] ?? "")) {
       // No-op for this key (a missing row reads as "").
       values[key] = previous[key];

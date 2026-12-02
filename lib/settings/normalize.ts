@@ -134,10 +134,41 @@ export function derivePalette(
   return match ? match.name : "custom";
 }
 
-/** Hexes for a palette name (case-insensitive), or null. */
+/**
+ * Canonical stored form for a hex colour: lowercase, matching
+ * what <input type="color"> returns. Palette constants are
+ * mixed-case; storing them verbatim let a desktop settings save
+ * flip the case of a phone-picked colour and spuriously 409 the
+ * phone (bug-hunt pass2 R4). Non-hex values pass through
+ * byte-exact.
+ */
+export function normalizeHexColor(value: string): string {
+  return HEX_RE.test(value) ? value.toLowerCase() : value;
+}
+
+/** Settings keys whose values are hex colours. */
+export const COLOR_SETTING_KEYS: ReadonlySet<string> = new Set([
+  "primary_color",
+  "accent_color",
+  "secondary_color",
+]);
+
+/**
+ * The value to store for a settings key: colour keys are
+ * canonicalized to lowercase hex, everything else is byte-exact.
+ * Applied at every settings write path (desktop form, phone
+ * groups, setup) so stored colours have one case.
+ */
+export function normalizeSettingValue(key: string, value: string): string {
+  return COLOR_SETTING_KEYS.has(key) ? normalizeHexColor(value) : value;
+}
+
+/** Hexes for a palette name (case-insensitive), or null. Canonical lowercase. */
 export function paletteHexes(name: string): { primary: string; accent: string } | null {
   const palette: Palette | null = getPalette(name);
-  return palette ? { primary: palette.primary, accent: palette.accent } : null;
+  return palette
+    ? { primary: normalizeHexColor(palette.primary), accent: normalizeHexColor(palette.accent) }
+    : null;
 }
 
 /** Case-insensitive hex equality (prod stores lowercase). */

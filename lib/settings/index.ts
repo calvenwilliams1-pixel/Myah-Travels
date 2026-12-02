@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { settings, certifications } from "@/drizzle/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import { cache } from "react";
+import { normalizeSettingValue } from "./normalize";
 
 export const getAllSettings = cache(async (): Promise<Record<string, string>> => {
   const result = await db.select().from(settings);
@@ -18,11 +19,13 @@ export async function getSetting(key: string): Promise<string | null> {
 }
 
 export async function setSetting(key: string, value: string): Promise<void> {
+  // Colour keys store canonical lowercase hex (bug-hunt pass2 R4).
+  const stored = normalizeSettingValue(key, value);
   await db.insert(settings)
-    .values({ key, value, updatedAt: new Date().toISOString() })
+    .values({ key, value: stored, updatedAt: new Date().toISOString() })
     .onConflictDoUpdate({
       target: settings.key,
-      set: { value, updatedAt: new Date().toISOString() },
+      set: { value: stored, updatedAt: new Date().toISOString() },
     });
 }
 
@@ -34,7 +37,9 @@ export async function setSetting(key: string, value: string): Promise<void> {
 export async function setMultipleSettings(data: Record<string, string>): Promise<void> {
   const now = new Date().toISOString();
   db.transaction((tx) => {
-    for (const [key, value] of Object.entries(data)) {
+    for (const [key, rawValue] of Object.entries(data)) {
+      // Colour keys store canonical lowercase hex (bug-hunt pass2 R4).
+      const value = normalizeSettingValue(key, rawValue);
       tx.insert(settings)
         .values({ key, value, updatedAt: now })
         .onConflictDoUpdate({
