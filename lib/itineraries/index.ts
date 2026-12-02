@@ -8,7 +8,7 @@ import {
   itineraryTravelLegs,
   itineraryBlocks,
 } from "@/drizzle/schema";
-import { eq, ne, and, isNull, desc, asc, inArray } from "drizzle-orm";
+import { eq, ne, and, isNull, desc, asc, inArray, sql } from "drizzle-orm";
 import { getLegsForSegments, getLegsForSegment } from "./travelLegs";
 import { addDaysToISODate, todayISOInTimezone } from "./dates";
 import { getBlocksForDays, getBlocksForItinerary } from "./blocks";
@@ -103,8 +103,24 @@ export async function createItinerary(portalId: number, title: string, themePres
 }
 
 export async function updateItinerary(id: number, data: { title?: string; themePreset?: string | null; fontPairing?: string | null; timezone?: string | null; themePack?: string | null; themeArt?: string | null }) {
+  // Row-level changes bump the read-tracking revision too (bug-hunt
+  // pass2 R3): the child-table triggers (0036) can't see writes to the
+  // itineraries row itself, so a theme/font/title/timezone change was
+  // invisible to "updated since they last looked" and to the phone's
+  // stale-edit 409. Bump only on a real change — a no-op save (same
+  // values, empty patch) must not flag the trip as updated or 409 a
+  // phone editor that happens to be open. Both surfaces land here
+  // (desktop PATCH /api/itineraries/[id], phone /api/m theme route).
+  const [current] = await db.select().from(itineraries)
+    .where(eq(itineraries.id, id))
+    .limit(1);
+  if (!current) return [];
+  const changed = (Object.keys(data) as (keyof typeof data)[]).some(
+    (key) => data[key] !== undefined && data[key] !== current[key]
+  );
+  if (!changed) return [current];
   return db.update(itineraries)
-    .set({ ...data, updatedAt: new Date().toISOString() })
+    .set({ ...data, revision: sql`${itineraries.revision} + 1`, updatedAt: new Date().toISOString() })
     .where(eq(itineraries.id, id))
     .returning();
 }
