@@ -1009,6 +1009,117 @@ describe("patchPostComposite moveBlock", () => {
 });
 
 // ---------------------------------------------------------------------
+// Staged removal on published posts (bug-hunt pass1-r1 R14): the
+// phone editor stages a section removal and sends it in the same
+// explicit-Save PATCH as the typing (doc) and any sheet edits
+// (blockPatches). These pin that one PATCH applies all of it
+// atomically — the editor fix depends on it.
+// ---------------------------------------------------------------------
+
+describe("patchPostComposite staged removal (R14)", () => {
+  async function richPost() {
+    const post = makePost();
+    const richContent = JSON.stringify({
+      blocks: [
+        { id: "t", type: "title", data: { text: "T", level: 1 } },
+        { id: "h", type: "hero", data: { imageUrl: "", alt: "" } },
+        { id: "qf", type: "quickFacts", data: { facts: [{ label: "A", value: "B" }] } },
+        {
+          id: "b1",
+          type: "body",
+          data: { tiptapJson: JSON.stringify({ version: 1, content: docWithText("Old words") }) },
+        },
+        { id: "v", type: "verdict", data: { text: "Great", rating: 4 } },
+      ],
+      templateId: "story",
+    });
+    await db.update(posts).set({ content: richContent }).where(eq(posts.id, post.id));
+    return post;
+  }
+
+  function bodyTextOf(content: string): string {
+    const blocks = JSON.parse(content).blocks as { type: string; data: { tiptapJson?: string } }[];
+    return blocks.find((b) => b.type === "body")?.data.tiptapJson ?? "";
+  }
+
+  it("one PATCH carries doc + blockPatches + removeBlockIds atomically", async () => {
+    const post = await richPost();
+    const pub = tx((t) =>
+      publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 1 }))
+    );
+    const rev = (pub.payload as { revision: number }).revision;
+    const { hashBlockData } = await import("@/lib/blocks/block-hash");
+    const res = tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: rev,
+          doc: docWithText("New words from the explicit save"),
+          blockPatches: [
+            {
+              id: "v",
+              baseHash: hashBlockData({ text: "Great", rating: 4 }),
+              data: { text: "Great", rating: 5 },
+            },
+          ],
+          removeBlockIds: ["qf"],
+        })
+      )
+    );
+    const payload = res.payload as {
+      revision: number;
+      removedBlocks: { block: { id: string }; index: number }[];
+    };
+    // Exactly one revision bump for the whole staged save.
+    expect(payload.revision).toBe(rev + 1);
+    expect(payload.removedBlocks).toHaveLength(1);
+    expect(payload.removedBlocks[0].block.id).toBe("qf");
+    expect(payload.removedBlocks[0].index).toBe(2);
+
+    const detail = await getPostForMobile(post.id);
+    const blocks = JSON.parse(detail.post.content).blocks as {
+      id: string;
+      data: { rating?: number };
+    }[];
+    expect(blocks.map((b) => b.id)).toEqual(["t", "h", "b1", "v"]);
+    expect(bodyTextOf(detail.post.content)).toContain(
+      "New words from the explicit save"
+    );
+    expect(blocks.find((b) => b.id === "v")?.data.rating).toBe(5);
+  });
+
+  it("a stale combined PATCH writes nothing (no partial staged save)", async () => {
+    const post = await richPost();
+    const pub = tx((t) =>
+      publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 1 }))
+    );
+    const rev = (pub.payload as { revision: number }).revision;
+    try {
+      tx((t) =>
+        patchPostComposite(
+          t,
+          post.id,
+          parsePatchPost({
+            expectedRevision: rev - 1,
+            doc: docWithText("Should never land"),
+            removeBlockIds: ["qf"],
+          })
+        )
+      );
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as MobileApiError).status).toBe(409);
+    }
+    const detail = await getPostForMobile(post.id);
+    const blocks = JSON.parse(detail.post.content).blocks as { id: string }[];
+    expect(blocks.map((b) => b.id)).toEqual(["t", "h", "qf", "b1", "v"]);
+    expect(bodyTextOf(detail.post.content)).toContain("Old words");
+    expect(detail.post.revision).toBe(rev);
+  });
+});
+
+// ---------------------------------------------------------------------
 // Parity slice B (2026-12-01): post meta, deleted list, scheduling.
 // ---------------------------------------------------------------------
 

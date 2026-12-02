@@ -41,6 +41,14 @@ import {
 } from "@/lib/client/datetime-local";
 import EditorToolbar from "./EditorToolbar";
 import { hashBlockData } from "@/lib/blocks/block-hash";
+import {
+  flushDecision,
+  stageRemoval,
+  unstageRemoval,
+  pendingRemovalIds,
+  clearSentRemovals,
+  type StagedRemovals,
+} from "@/lib/client/post-editor-save";
 import { blockPreview } from "@/lib/blocks/block-preview";
 import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
 import {
@@ -112,6 +120,9 @@ interface LocalDraft {
   updatedAt: number;
   /** Full local blocks when section edits are unsynced. */
   blocks?: BlockData[] | null;
+  /** Section removals staged on a published post, awaiting the
+   * explicit Save (pass1-r1 R14); absent in older drafts. */
+  removedBlocks?: { block: BlockData; index: number; label: string }[] | null;
   /** Post meta (parity slice B); absent in drafts from older builds. */
   excerpt?: string;
   instagramUrl?: string;
@@ -261,6 +272,12 @@ export default function MobilePostEditor({
   const dirtyBlocksRef = useRef<
     Map<string, { data: Record<string, unknown>; baseHash: string; hash: string }>
   >(new Map());
+  // Section removals staged on a published post (pass1-r1 R14):
+  // the block is already out of the local list; its id rides the
+  // next explicit Save as removeBlockIds, so removing a section
+  // never flushes half-typed text live. Drafts remove
+  // immediately (autosave), as before.
+  const pendingRemovalsRef = useRef<StagedRemovals<BlockData>>(new Map());
   const [sheetBlockId, setSheetBlockId] = useState<string | null>(null);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
@@ -394,6 +411,11 @@ export default function MobilePostEditor({
             })),
           }
         : {}),
+      // Removals staged on a published post ride the explicit
+      // Save in the same atomic PATCH as the typing (R14).
+      ...(pendingRemovalsRef.current.size > 0
+        ? { removeBlockIds: pendingRemovalIds(pendingRemovalsRef.current) }
+        : {}),
     };
   }, [editable, editor]);
 
@@ -406,7 +428,14 @@ export default function MobilePostEditor({
       baseRevision: revisionRef.current,
       updatedAt: Date.now(),
       blocks:
-        dirtyBlocksRef.current.size > 0 ? blocksRef.current : null,
+        dirtyBlocksRef.current.size > 0 ||
+        pendingRemovalsRef.current.size > 0
+          ? blocksRef.current
+          : null,
+      removedBlocks:
+        pendingRemovalsRef.current.size > 0
+          ? [...pendingRemovalsRef.current.values()]
+          : null,
       excerpt: metaRef.current.excerpt,
       instagramUrl: metaRef.current.instagramUrl,
       youtubeUrl: metaRef.current.youtubeUrl,
@@ -480,6 +509,17 @@ export default function MobilePostEditor({
               }
             }
           }
+          // Staged removals the server just applied are done; one
+          // staged during this save stays pending for the next.
+          if (payload.removeBlockIds) {
+            clearSentRemovals(
+              pendingRemovalsRef.current,
+              payload.removeBlockIds
+            );
+            for (const id of payload.removeBlockIds) {
+              serverBlockHashesRef.current.delete(id);
+            }
+          }
           // Adopt the server's normalized meta (parity slice B):
           // empty excerpt/links come back as null, tags as the
           // stored spellings.
@@ -506,6 +546,7 @@ export default function MobilePostEditor({
           const cleanNow = currentPayload();
           if (
             !cleanNow.blockPatches &&
+            !cleanNow.removeBlockIds &&
             cleanNow.doc === undefined &&
             cleanNow.excerpt === undefined &&
             cleanNow.instagramUrl === undefined &&
@@ -580,6 +621,37 @@ export default function MobilePostEditor({
   const markDirtyRef = useRef(markDirty);
   markDirtyRef.current = markDirty;
 
+  // Serialize an action behind the save engine (pass1-r1 R14):
+  // wait out any in-flight save, flush pending edits, and report
+  // success only when the server holds the latest text at
+  // revisionRef. Publish used to proceed on a queued or failed
+  // save and trip a spurious "changed on another device" 409
+  // (or publish stale text). The proceed/retry/blocked call is
+  // flushDecision (lib/client/post-editor-save, unit-tested).
+  const flushSaves = useCallback(async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      for (let i = 0; i < 30 && inFlightRef.current; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      if (inFlightRef.current) return false;
+      if (conflictRef.current) return false;
+      const saved = await doSave();
+      const decision = flushDecision({
+        saved,
+        conflict: conflictRef.current,
+        inFlight: inFlightRef.current,
+        queued: queuedRef.current,
+        composing: composingRef.current,
+      });
+      if (decision === "proceed") return true;
+      if (decision === "blocked") return false;
+      // "retry": a save is on the wire (or deferred by IME
+      // composition) — wait a beat and flush again.
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return false;
+  }, [doSave]);
+
   // Rebuild dirty-block entries by comparing a blocks array
   // against the server-acknowledged hashes (local-draft restore).
   const rebuildDirtyBlocks = useCallback((next: BlockData[]) => {
@@ -621,6 +693,9 @@ export default function MobilePostEditor({
         serverBlockHashesRef.current = new Map();
       }
       dirtyBlocksRef.current.clear();
+      // Adopted server state wins wholesale — staged removals
+      // against the old list must not ride a later save.
+      pendingRemovalsRef.current.clear();
     },
     []
   );
@@ -674,6 +749,17 @@ export default function MobilePostEditor({
         if (local.blocks) {
           setBlocks(local.blocks);
           rebuildDirtyBlocks(local.blocks);
+        }
+        if (local.removedBlocks) {
+          for (const e of local.removedBlocks) {
+            if (typeof e.block.id === "string") {
+              stageRemoval(pendingRemovalsRef.current, e.block.id, e);
+            }
+          }
+          setRemovedThisSession((prev) => [
+            ...prev,
+            ...local.removedBlocks!.filter((e) => !isBlockDataEmpty(e.block)),
+          ]);
         }
         setTimeout(() => markDirtyRef.current(), 0);
       } else {
@@ -991,6 +1077,10 @@ export default function MobilePostEditor({
       baseRevision: revisionRef.current,
       updatedAt: Date.now(),
       blocks: blocksRef.current,
+      removedBlocks:
+        pendingRemovalsRef.current.size > 0
+          ? [...pendingRemovalsRef.current.values()]
+          : null,
       excerpt: metaRef.current.excerpt,
       instagramUrl: metaRef.current.instagramUrl,
       youtubeUrl: metaRef.current.youtubeUrl,
@@ -1052,6 +1142,19 @@ export default function MobilePostEditor({
       setBlocks(restorePrompt.blocks);
       rebuildDirtyBlocks(restorePrompt.blocks);
     }
+    if (restorePrompt.removedBlocks) {
+      for (const e of restorePrompt.removedBlocks) {
+        if (typeof e.block.id === "string") {
+          stageRemoval(pendingRemovalsRef.current, e.block.id, e);
+        }
+      }
+      setRemovedThisSession((prev) => [
+        ...prev,
+        ...restorePrompt.removedBlocks!.filter(
+          (e) => !isBlockDataEmpty(e.block)
+        ),
+      ]);
+    }
     resolveNextRef.current = true;
     setRestorePrompt(null);
     markDirty();
@@ -1087,10 +1190,23 @@ export default function MobilePostEditor({
     setBusyAction(true);
     setError(null);
     try {
-      // Flush pending edits first so Publish acts on the latest text.
+      // Flush pending edits first so Publish acts on the latest
+      // text. Publish must never run on a stale revision: when
+      // the flush fails for any reason (conflict banner already
+      // up, or a save error doSave surfaced), stop here instead
+      // of publishing old text or tripping a spurious 409 (R14).
       if (statusRef.current !== "published") {
-        const saved = await doSave();
-        if (!saved && conflictRef.current) return;
+        const saved = await flushSaves();
+        if (!saved) {
+          if (!conflictRef.current) {
+            setError(
+              (prev) =>
+                prev ??
+                "Your latest changes couldn't be saved, so the post wasn't published. Check your connection and try again."
+            );
+          }
+          return;
+        }
       }
       const { ok, status: code, data } = await postAction(
         `/api/m/posts/${postId}/publish`,
@@ -1378,13 +1494,47 @@ export default function MobilePostEditor({
     setPickerOpen(false);
   }
 
-  // Remove a locked section (2026-11-30). Flushes pending edits
-  // first so the revision is current; the server validates the id
-  // and echoes the removed block + index for the undo toast. The
-  // removed block also stays in a session "Put back" list until
-  // the editor closes (blocks-editable plan).
+  // Remove a locked section (2026-11-30). On drafts: flushes
+  // pending edits first so the revision is current; the server
+  // validates the id and echoes the removed block + index for
+  // the undo toast. The removed block also stays in a session
+  // "Put back" list until the editor closes (blocks-editable
+  // plan).
+  //
+  // On a PUBLISHED post the removal is staged instead (pass1-r1
+  // R14): published posts save explicitly, so flushing here
+  // pushed half-typed text live along with the removal. The
+  // block leaves the local list now and its id rides the next
+  // "Save changes" as removeBlockIds; undo before that save is
+  // a pure local un-stage (putBackSection).
   async function removeSectionById(id: string, label: string) {
     if (busyAction) return;
+    if (statusRef.current === "published") {
+      const list = blocksRef.current;
+      const index = list ? list.findIndex((b) => b.id === id) : -1;
+      if (!list || index < 0) return;
+      const block = list[index];
+      // A pending sheet commit for this block is moot once removed.
+      dirtyBlocksRef.current.delete(id);
+      stageRemoval(pendingRemovalsRef.current, id, { block, index, label });
+      setBlocks(list.filter((b) => b.id !== id));
+      // A new structural op replaces the move-undo slot.
+      setMoveToast(null);
+      if (moveToastTimer.current) clearTimeout(moveToastTimer.current);
+      // Still-empty sections never enrol in "Put back" — there
+      // is nothing to lose (add-section plan). The undo toast
+      // still shows as confirmation.
+      if (!isBlockDataEmpty(block)) {
+        setRemovedThisSession((prev) => [...prev, { block, index, label }]);
+      }
+      if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
+      setRemovedToast({ block, index, label });
+      removedToastTimer.current = setTimeout(() => setRemovedToast(null), 6000);
+      // Published: markDirty only flags "Not saved yet" and
+      // writes the local net — the Save changes button appears.
+      markDirty();
+      return;
+    }
     setBusyAction(true);
     setError(null);
     try {
@@ -1459,6 +1609,39 @@ export default function MobilePostEditor({
     index: number;
     label: string;
   }) {
+    // A removal staged on a published post hasn't reached the
+    // server yet — putting it back is a local un-stage, no
+    // request (R14). Once the explicit Save lands, the id is no
+    // longer staged and this falls through to the server
+    // restore below.
+    if (
+      typeof entry.block.id === "string" &&
+      unstageRemoval(pendingRemovalsRef.current, entry.block.id)
+    ) {
+      setBlocks((prev) => {
+        if (!prev) return prev;
+        const next = [...prev];
+        next.splice(Math.min(entry.index, next.length), 0, entry.block);
+        return next;
+      });
+      setRemovedThisSession((prev) =>
+        prev.filter((e) => e.block.id !== entry.block.id)
+      );
+      if (removedToast?.block.id === entry.block.id) {
+        setRemovedToast(null);
+        if (removedToastTimer.current) clearTimeout(removedToastTimer.current);
+      }
+      // Back to "Saved" when nothing else is pending; otherwise
+      // stay dirty (and refresh the local net without the
+      // removal).
+      if (JSON.stringify(currentPayload()) === lastHashRef.current) {
+        setSaveState("saved");
+        clearDraft(draftKey);
+      } else {
+        markDirty();
+      }
+      return;
+    }
     setBusyAction(true);
     try {
       const res = await fetch(`/api/m/posts/${postId}`, {
