@@ -7,7 +7,7 @@
 // exactly, and the dev user's password hash is restored.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, lt, lte } from "drizzle-orm";
 
 vi.mock("react", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -303,6 +303,100 @@ describe("stale entities", () => {
     const gone = await db.select().from(entities).where(eq(entities.id, staleRow[0].id));
     expect(gone.length).toBe(0);
     createdEntityIds.splice(createdEntityIds.indexOf(staleRow[0].id), 1);
+  });
+
+  // pass1-booking R7 (Risky #23): single-id prune must re-check
+  // staleness at delete time — a fresh entity, or one used again
+  // after the list loaded, is kept with removed: 0.
+  type PrunePayload = { ok: boolean; removed: number; entities: { id: number }[] };
+
+  async function insertEntity(name: string, useCount: number, lastUsedAt: string) {
+    const row = await db
+      .insert(entities)
+      .values({ kind: "stay", canonicalName: name, identity: "{}", useCount, lastUsedAt })
+      .returning({ id: entities.id });
+    createdEntityIds.push(row[0].id);
+    return row[0].id;
+  }
+  async function entityExists(id: number) {
+    const rows = await db.select().from(entities).where(eq(entities.id, id));
+    return rows.length === 1;
+  }
+
+  it("keeps a fresh entity on single-id prune (removed: 0)", async () => {
+    const id = await insertEntity(`${stamp}-fresh5`, 5, new Date().toISOString());
+    const res = await pruneStaleForMobile({ id });
+    expect(res.status).toBe(200);
+    expect((res.payload as PrunePayload).removed).toBe(0);
+    expect(await entityExists(id)).toBe(true);
+  });
+
+  it("keeps a once-used but recently touched entity (removed: 0)", async () => {
+    const id = await insertEntity(`${stamp}-recent1`, 1, new Date().toISOString());
+    const res = await pruneStaleForMobile({ id });
+    expect((res.payload as PrunePayload).removed).toBe(0);
+    expect(await entityExists(id)).toBe(true);
+  });
+
+  it("keeps a twice-used old entity (removed: 0)", async () => {
+    const old = new Date();
+    old.setDate(old.getDate() - 120);
+    const id = await insertEntity(`${stamp}-old2`, 2, old.toISOString());
+    const res = await pruneStaleForMobile({ id });
+    expect((res.payload as PrunePayload).removed).toBe(0);
+    expect(await entityExists(id)).toBe(true);
+  });
+
+  it("keeps an entity that became fresh after the list loaded", async () => {
+    const old = new Date();
+    old.setDate(old.getDate() - 120);
+    const id = await insertEntity(`${stamp}-raced`, 1, old.toISOString());
+    const list = await listStaleEntitiesForMobile();
+    expect(list.entities.map((e) => e.id)).toContain(id);
+    // Used again after the screen loaded (upsert bumps count + date).
+    await db
+      .update(entities)
+      .set({ useCount: 2, lastUsedAt: new Date().toISOString() })
+      .where(eq(entities.id, id));
+    const res = await pruneStaleForMobile({ id });
+    expect(res.status).toBe(200);
+    expect((res.payload as PrunePayload).removed).toBe(0);
+    expect(await entityExists(id)).toBe(true);
+  });
+
+  it("single-id prune of a missing id removes nothing", async () => {
+    const res = await pruneStaleForMobile({ id: 999999999 });
+    expect(res.status).toBe(200);
+    expect((res.payload as PrunePayload).removed).toBe(0);
+  });
+
+  it("all:true removes only rows still stale, keeps fresh ones", async () => {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 90);
+    // Snapshot any pre-existing stale rows so the test can put
+    // back anything all:true removed that is not a fixture here.
+    const preStale = await db
+      .select()
+      .from(entities)
+      .where(and(lte(entities.useCount, 1), lt(entities.lastUsedAt, cutoff.toISOString())));
+    const old = new Date();
+    old.setDate(old.getDate() - 120);
+    const staleId = await insertEntity(`${stamp}-all-stale`, 1, old.toISOString());
+    const freshId = await insertEntity(`${stamp}-all-fresh`, 3, new Date().toISOString());
+    try {
+      const res = await pruneStaleForMobile({ all: true });
+      expect(res.status).toBe(200);
+      expect((res.payload as PrunePayload).removed).toBeGreaterThanOrEqual(1);
+      expect(await entityExists(staleId)).toBe(false);
+      expect(await entityExists(freshId)).toBe(true);
+      createdEntityIds.splice(createdEntityIds.indexOf(staleId), 1);
+    } finally {
+      for (const row of preStale) {
+        if (!(await entityExists(row.id))) {
+          await db.insert(entities).values(row);
+        }
+      }
+    }
   });
 
   it("rejects an empty prune body", () => {

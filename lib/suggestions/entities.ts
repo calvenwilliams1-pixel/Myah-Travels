@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { entities } from "@/drizzle/schema";
-import { eq, and, like, desc, sql } from "drizzle-orm";
+import { eq, and, like, desc, lt, lte, sql } from "drizzle-orm";
 
 export interface Entity {
   id: number;
@@ -96,6 +96,38 @@ export async function getRecentEntities(kind: string, limit = 5): Promise<Entity
 
 export async function deleteEntity(id: number): Promise<void> {
   await db.delete(entities).where(eq(entities.id, id));
+}
+
+/**
+ * The stale rule both cleanup surfaces list by: used at most once
+ * and untouched for 90+ days (desktop stale-entities page and
+ * listStaleEntitiesForMobile use the same predicate).
+ */
+export function staleEntityCutoff(now: Date = new Date()): string {
+  const cutoff = new Date(now);
+  cutoff.setDate(cutoff.getDate() - 90);
+  return cutoff.toISOString();
+}
+
+/**
+ * Delete one entity only if it still meets the stale rule right
+ * now (bug-hunt pass1-booking R7). The staleness predicate rides
+ * in the DELETE itself, so an entity used again after the cleanup
+ * list loaded can never be pruned by a stale screen. Returns true
+ * when a row was removed; false when the id is missing or the
+ * entity is no longer stale.
+ */
+export async function deleteEntityIfStale(id: number): Promise<boolean> {
+  const result = await db
+    .delete(entities)
+    .where(
+      and(
+        eq(entities.id, id),
+        lte(entities.useCount, 1),
+        lt(entities.lastUsedAt, staleEntityCutoff())
+      )
+    );
+  return (result.changes ?? 0) === 1;
 }
 
 /**

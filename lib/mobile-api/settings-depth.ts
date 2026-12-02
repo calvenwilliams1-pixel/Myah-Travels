@@ -33,7 +33,7 @@ import {
 } from "@/lib/tags/aliases";
 import { addCertification, deleteCertification } from "@/lib/settings";
 import { getEmailQueueCounts, getFailedEmails, retryFailedEmails } from "@/lib/email";
-import { deleteEntity } from "@/lib/suggestions/entities";
+import { deleteEntity, deleteEntityIfStale } from "@/lib/suggestions/entities";
 import {
   getCurrentSessionId,
   hashPassword,
@@ -488,9 +488,11 @@ export function parseStalePrune(body: unknown): StalePruneInput {
 /**
  * Prune one stale entity, or every entity currently listed as
  * stale (the list is re-read server-side, so "all" can only ever
- * remove rows that still meet the stale rule). Deleting an entity
- * only removes a future suggestion; existing itineraries are
- * never affected (desktop wording).
+ * remove rows that still meet the stale rule). The single-id path
+ * re-checks the same rule at delete time, so an id from a stale
+ * screen cannot remove an entity that has been used since.
+ * Deleting an entity only removes a future suggestion; existing
+ * itineraries are never affected (desktop wording).
  */
 export async function pruneStaleForMobile(
   input: StalePruneInput
@@ -503,8 +505,10 @@ export async function pruneStaleForMobile(
       removed += 1;
     }
   } else {
-    await deleteEntity(input.id!);
-    removed = 1;
+    // Re-check staleness at delete time (pass1-booking R7): an
+    // entity used again after the list loaded is kept, and the
+    // reply says removed: 0 with the refreshed list.
+    removed = (await deleteEntityIfStale(input.id!)) ? 1 : 0;
   }
   const list = await listStaleEntitiesForMobile();
   return { status: 200, payload: { ok: true, removed, entities: list.entities } };
