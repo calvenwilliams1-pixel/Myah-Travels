@@ -1661,16 +1661,26 @@ export default function MobilePostEditor({
         if (Array.isArray(data.lockedSections)) {
           setLockedSections(data.lockedSections);
         }
+        // The server stores the normalized form of a restored
+        // block (pass1-itinerary R4) and echoes it back — adopt
+        // it so local state and block hashes match the server.
+        const serverBlock = (
+          Array.isArray(data.restoredBlocks)
+            ? (data.restoredBlocks.find(
+                (r: { block?: BlockData }) => r?.block?.id === entry.block.id
+              )?.block as BlockData | undefined)
+            : undefined
+        ) ?? entry.block;
         setBlocks((prev) => {
           if (!prev) return prev;
           const next = [...prev];
-          next.splice(Math.min(entry.index, next.length), 0, entry.block);
+          next.splice(Math.min(entry.index, next.length), 0, serverBlock);
           return next;
         });
-        if (typeof entry.block.id === "string") {
+        if (typeof serverBlock.id === "string") {
           serverBlockHashesRef.current.set(
-            entry.block.id,
-            hashBlockData(entry.block.data)
+            serverBlock.id,
+            hashBlockData(serverBlock.data)
           );
         }
         setRemovedThisSession((prev) =>

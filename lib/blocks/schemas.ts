@@ -21,9 +21,15 @@
 // grandfathered (desktop's URL mode can store external URLs).
 // blob:/data:/javascript: are never accepted as new values.
 //
-// restoreBlocks run through the same validation (closing the back
-// door shipped with block removal): known types get their schema
-// with server hard caps; unknown types pass with a size cap only.
+// restoreBlocks (undo of a removal) run through the same
+// validation as adds/patches (bug-hunt pass1-itinerary R4):
+// prepareRestoredBlocks normalizes known types through their
+// schemas (bodies through sanitizeDoc), enforces the add caps
+// (12 bodies, singletons, 60 total) on the post-restore result,
+// and lets unknown types / locked bodies back ONLY when this
+// post's saved versions prove the exact block was there before
+// (genuine undo, restored verbatim). A never-existed block is
+// an injection, not an undo.
 
 import { z } from "zod";
 import type { BlockData } from "@/types/blocks";
@@ -44,6 +50,7 @@ import {
 } from "@/lib/editor/body-content";
 import {
   bodyDocOf,
+  emptyDoc,
   isRoundTripStable,
   sanitizeDoc,
 } from "@/lib/posts/mobile-content";
@@ -355,6 +362,14 @@ function validateBody(
   if (typeof raw !== "string") {
     return { ok: false, message: "That text could not be saved." };
   }
+  // The registry's empty body default carries tiptapJson: "" —
+  // an empty section, stored as a serialized empty doc.
+  if (raw === "") {
+    return {
+      ok: true,
+      fields: { tiptapJson: serializeBodyContent(JSON.stringify(emptyDoc())) },
+    };
+  }
   const clean = sanitizeDoc(deserializeBodyContent(raw));
   if (!clean) {
     return { ok: false, message: "That text could not be saved." };
@@ -503,8 +518,27 @@ export function prepareBlockPatches(
 }
 
 // ---------------------------------------------------------------------
-// restoreBlocks validation (same schemas; hard caps, no ratchet —
-// a restored block has no stored counterpart to ratchet against)
+// restoreBlocks preparation (bug-hunt pass1-itinerary R4)
+//
+// Restore is undo of a removal, not a general block-injection
+// path. prepareRestoredBlocks enforces everything the add path
+// enforces, on the post-restore result:
+//  - per-type schemas with hard caps (no ratchet — a restored
+//    block has no stored counterpart), bodies through the same
+//    sanitizeDoc as patches; the NORMALIZED block is what gets
+//    stored, never the raw client payload;
+//  - add caps: bodies ≤ MAX_PHONE_BODY_BLOCKS, singleton types
+//    ≤ 1, total ≤ MAX_PHONE_POST_BLOCKS, hero ≤ 1. Caps are
+//    grandfathered the same way adds are: a restore may return
+//    the post to a shape it already had (current stored counts,
+//    or counts seen in this post's saved versions), but may
+//    never grow it past the cap into new territory;
+//  - unknown types (which add rejects outright) and locked
+//    bodies (docs the shared schema can't parse) come back ONLY
+//    when this post's saved versions contain the exact block
+//    (same id + type + canonical data) — a genuine undo,
+//    restored verbatim so desktop data the phone can't parse
+//    survives byte-identical. Without that proof they reject.
 // ---------------------------------------------------------------------
 
 const restoreEnvelope = z.object({
@@ -513,39 +547,285 @@ const restoreEnvelope = z.object({
   data: z.record(z.unknown()),
 });
 
+const RESTORE_FAIL = "That section couldn't be restored.";
+
+/** Canonical form for history comparison (sorted keys, nulls kept). */
+export function canonicalDataString(value: unknown): string {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(v as Record<string, unknown>).sort()) {
+        const val = (v as Record<string, unknown>)[key];
+        if (val === undefined) continue;
+        out[key] = walk(val);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(walk(value));
+}
+
+export interface RestoreHistoryEntry {
+  type: string;
+  /** canonicalDataString of the block's data in that version. */
+  canonical: string;
+}
+
 /**
- * Validate a block being restored (undo of a removal). Returns an
- * error message or null. Known editable types run their schema
- * against empty stored data (hard caps apply); title/hero/body get
- * light structural checks; unknown types pass with a size cap.
+ * What this post's saved versions prove: every block id ever
+ * stored (with its type + canonical data), plus the largest
+ * body / per-type / total counts any version held (the
+ * grandfathering ceiling for cap checks).
+ */
+export interface RestoreHistory {
+  byId: Map<string, RestoreHistoryEntry[]>;
+  maxBodyCount: number;
+  maxTotalCount: number;
+  maxCountByType: Map<string, number>;
+}
+
+export function emptyRestoreHistory(): RestoreHistory {
+  return {
+    byId: new Map(),
+    maxBodyCount: 0,
+    maxTotalCount: 0,
+    maxCountByType: new Map(),
+  };
+}
+
+/** Build restore history from stored posts.content strings. */
+export function buildRestoreHistory(contents: string[]): RestoreHistory {
+  const history = emptyRestoreHistory();
+  for (const content of contents) {
+    let blocks: unknown;
+    try {
+      blocks = (JSON.parse(content) as { blocks?: unknown }).blocks;
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(blocks)) continue; // legacy bare docs carry no blocks
+    history.maxTotalCount = Math.max(history.maxTotalCount, blocks.length);
+    const counts = new Map<string, number>();
+    for (const raw of blocks) {
+      if (!raw || typeof raw !== "object") continue;
+      const block = raw as { id?: unknown; type?: unknown; data?: unknown };
+      if (typeof block.type !== "string" || !block.type) continue;
+      counts.set(block.type, (counts.get(block.type) ?? 0) + 1);
+      if (typeof block.id === "string" && block.id) {
+        const list = history.byId.get(block.id) ?? [];
+        list.push({
+          type: block.type,
+          canonical: canonicalDataString(block.data ?? {}),
+        });
+        history.byId.set(block.id, list);
+      }
+    }
+    history.maxBodyCount = Math.max(
+      history.maxBodyCount,
+      counts.get("body") ?? 0
+    );
+    for (const [type, n] of counts) {
+      history.maxCountByType.set(
+        type,
+        Math.max(history.maxCountByType.get(type) ?? 0, n)
+      );
+    }
+  }
+  return history;
+}
+
+const HERO_SIZES = ["banner", "medium", "large", "fullscreen"] as const;
+
+/**
+ * Hero restore validation (hero has no add/patch schema — it is
+ * synced from the cover control). Mirrors the image rules: the
+ * URL must be a stored asset (or cleared), text fields cleaned
+ * and capped like image alt/caption.
+ */
+function validateHeroRestore(
+  data: Record<string, unknown>
+): ValidatorResult {
+  const url = typeof data.imageUrl === "string" ? data.imageUrl.trim() : "";
+  if (
+    url.length > BLOCK_LIMITS.image.url ||
+    (url !== "" && !isStoredAssetUrl(url))
+  ) {
+    return { ok: false, message: RESTORE_FAIL };
+  }
+  const alt = cleanField(data.alt);
+  if (alt.length > BLOCK_LIMITS.image.alt) return capError("The photo description");
+  const fields: Record<string, unknown> = { imageUrl: url, alt };
+  if (data.caption !== undefined) {
+    const caption = cleanField(data.caption);
+    if (caption.length > BLOCK_LIMITS.image.caption) return capError("The caption");
+    fields.caption = caption;
+  }
+  for (const key of ["overlayTitle", "overlaySubtitle", "overlayCaption"] as const) {
+    if (data[key] !== undefined) {
+      const value = cleanField(data[key]);
+      if (value.length > BLOCK_LIMITS.image.caption) return capError("The cover text");
+      fields[key] = value;
+    }
+  }
+  if (data.size !== undefined) {
+    if (
+      typeof data.size !== "string" ||
+      !(HERO_SIZES as readonly string[]).includes(data.size)
+    ) {
+      return { ok: false, message: RESTORE_FAIL };
+    }
+    fields.size = data.size;
+  }
+  return { ok: true, fields };
+}
+
+export interface PreparedRestore {
+  /** The exact block to store (normalized, or verbatim when proven). */
+  block: BlockData;
+  index: number;
+}
+
+export type PrepareRestoreResult =
+  | { ok: true; restores: PreparedRestore[] }
+  | { ok: false; status: number; code: string; message: string };
+
+function restoreError(message: string): PrepareRestoreResult {
+  return { ok: false, status: 400, code: "invalid_block_removal", message };
+}
+
+/**
+ * Validate + normalize blocks being restored (undo of removals)
+ * against the stored blocks and this post's saved-version
+ * history. Returns the blocks to store, or a plain-words error.
+ * Structural rules (duplicate ids, title restore, second hero
+ * vs survivors) stay in validateBlockRemoval; this adds schema
+ * validation, body sanitization, history proof, and add caps.
+ */
+export function prepareRestoredBlocks(
+  blocks: BlockData[],
+  removeBlockIds: string[] | undefined,
+  restores: { block: unknown; index: number }[],
+  history: RestoreHistory
+): PrepareRestoreResult {
+  const prepared: PreparedRestore[] = [];
+  for (const { block, index } of restores) {
+    const parsed = restoreEnvelope.safeParse(block);
+    if (!parsed.success) return restoreError(RESTORE_FAIL);
+    const { id, type, data } = parsed.data;
+    if (JSON.stringify(data).length > BLOCK_LIMITS.blockBytes) {
+      return restoreError(RESTORE_FAIL);
+    }
+    if (!Number.isInteger(index) || index < 0) return restoreError(RESTORE_FAIL);
+    if (type === "title") return restoreError("The title can't be restored that way.");
+
+    // Genuine undo: this exact block (id + type + data) was
+    // stored in a saved version of THIS post. Restore verbatim —
+    // desktop data the phone schemas would rewrite or reject
+    // (locked bodies, grandfathered URLs, future types) survives
+    // byte-identical, exactly as preservation promises.
+    const proven = (history.byId.get(id) ?? []).some(
+      (e) => e.type === type && e.canonical === canonicalDataString(data)
+    );
+    let stored: BlockData;
+    if (proven) {
+      stored = { id, type, data } as unknown as BlockData;
+    } else if (isEditablePhoneBlockType(type)) {
+      const merged = mergeBlockPatchData(type, data, {});
+      if (!merged.ok) return restoreError(RESTORE_FAIL);
+      stored = { id, type, data: merged.data } as unknown as BlockData;
+    } else if (type === "body") {
+      const validated = validateBody(data, {});
+      if (!validated.ok) return restoreError(RESTORE_FAIL);
+      stored = { id, type, data: validated.fields } as unknown as BlockData;
+    } else if (type === "hero") {
+      const validated = validateHeroRestore(data);
+      if (!validated.ok) return restoreError(RESTORE_FAIL);
+      stored = { id, type, data: validated.fields } as unknown as BlockData;
+    } else {
+      // Unknown type with no proof it ever lived in this post:
+      // the add path rejects these outright, and so does restore.
+      return restoreError(RESTORE_FAIL);
+    }
+    prepared.push({ block: stored, index });
+  }
+
+  // Add caps on the post-restore result (survivors + restores),
+  // grandfathered to shapes this post already had: the current
+  // stored counts and the largest counts in its saved versions
+  // are ceilings a genuine undo may return to, never exceed.
+  const removeSet = new Set(removeBlockIds ?? []);
+  const survivors = blocks.filter(
+    (b) => !(typeof b.id === "string" && removeSet.has(b.id))
+  );
+  const result = [...survivors, ...prepared.map((p) => p.block)];
+  const countOf = (list: BlockData[], t: string) =>
+    list.filter((b) => b.type === t).length;
+
+  if (countOf(result, "hero") > 1) {
+    return restoreError("This post already has a cover photo.");
+  }
+  const bodyLimit = Math.max(
+    MAX_PHONE_BODY_BLOCKS,
+    countOf(blocks, "body"),
+    history.maxBodyCount
+  );
+  if (countOf(result, "body") > bodyLimit) {
+    return restoreError(
+      "This post already has as many text sections as the app allows."
+    );
+  }
+  for (const t of PHONE_SINGLETON_BLOCK_TYPES) {
+    const limit = Math.max(
+      1,
+      countOf(blocks, t),
+      history.maxCountByType.get(t) ?? 0
+    );
+    if (countOf(result, t) > limit) {
+      return restoreError(
+        `This post already has a ${getBlockDefinition(t).label} section.`
+      );
+    }
+  }
+  const totalLimit = Math.max(
+    MAX_PHONE_POST_BLOCKS,
+    blocks.length,
+    history.maxTotalCount
+  );
+  if (result.length > totalLimit) {
+    return restoreError("This post has as many sections as the app allows.");
+  }
+
+  return { ok: true, restores: prepared };
+}
+
+/**
+ * Single-block restore check with no post context (used by
+ * prepareBlockAdds to assert server-generated defaults, and by
+ * tests). Same per-type schemas as prepareRestoredBlocks, but
+ * no caps and no history — so unknown types reject here; only
+ * prepareRestoredBlocks may pass them, with history proof.
  */
 export function validateRestoredBlock(block: unknown): string | null {
   const parsed = restoreEnvelope.safeParse(block);
-  if (!parsed.success) return "That section couldn't be restored.";
+  if (!parsed.success) return RESTORE_FAIL;
   const { type, data } = parsed.data;
   if (JSON.stringify(data).length > BLOCK_LIMITS.blockBytes) {
-    return "That section couldn't be restored.";
+    return RESTORE_FAIL;
   }
   if (isEditablePhoneBlockType(type)) {
-    const merged = mergeBlockPatchData(type, data, {});
-    if (!merged.ok) return "That section couldn't be restored.";
-    return null;
+    return mergeBlockPatchData(type, data, {}).ok ? null : RESTORE_FAIL;
   }
   switch (type) {
     case "title":
-      return typeof data.text === "string" ? null : "That section couldn't be restored.";
+      return typeof data.text === "string" ? null : RESTORE_FAIL;
     case "body":
-      return typeof data.tiptapJson === "string"
-        ? null
-        : "That section couldn't be restored.";
-    case "hero": {
-      const url = typeof data.imageUrl === "string" ? data.imageUrl : "";
-      return url === "" || isStoredAssetUrl(url)
-        ? null
-        : "That section couldn't be restored.";
-    }
+      return validateBody(data, {}).ok ? null : RESTORE_FAIL;
+    case "hero":
+      return validateHeroRestore(data).ok ? null : RESTORE_FAIL;
     default:
-      return null;
+      return RESTORE_FAIL;
   }
 }
 

@@ -4,8 +4,11 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  buildRestoreHistory,
+  emptyRestoreHistory,
   mergeBlockPatchData,
   prepareBlockPatches,
+  prepareRestoredBlocks,
   validateRestoredBlock,
   isStoredAssetUrl,
 } from "@/lib/blocks/schemas";
@@ -341,8 +344,21 @@ describe("validateRestoredBlock", () => {
       validateRestoredBlock({
         id: "b2",
         type: "body",
-        data: { tiptapJson: "{}" },
+        data: {
+          tiptapJson: serializeBodyContent(
+            JSON.stringify({
+              type: "doc",
+              content: [
+                { type: "paragraph", content: [{ type: "text", text: "hi" }] },
+              ],
+            })
+          ),
+        },
       })
+    ).toBeNull();
+    // The registry's empty body default (tiptapJson: "") is valid.
+    expect(
+      validateRestoredBlock({ id: "b3", type: "body", data: { tiptapJson: "" } })
     ).toBeNull();
   });
 
@@ -368,12 +384,35 @@ describe("validateRestoredBlock", () => {
         data: { variant: "danger", text: "x" },
       })
     ).not.toBeNull();
+    // Body docs go through sanitizeDoc (pass1-itinerary R4): a
+    // non-doc string and an unknown-node doc both reject.
+    expect(
+      validateRestoredBlock({
+        id: "b2",
+        type: "body",
+        data: { tiptapJson: "{}" },
+      })
+    ).not.toBeNull();
+    expect(
+      validateRestoredBlock({
+        id: "b2",
+        type: "body",
+        data: {
+          tiptapJson: serializeBodyContent(
+            JSON.stringify({
+              type: "doc",
+              content: [{ type: "futureNode", content: [] }],
+            })
+          ),
+        },
+      })
+    ).not.toBeNull();
   });
 
-  it("unknown types pass with size cap only", () => {
+  it("unknown types reject without history proof (prepareRestoredBlocks owns the proof path)", () => {
     expect(
       validateRestoredBlock({ id: "u1", type: "futureThing", data: { x: 1 } })
-    ).toBeNull();
+    ).not.toBeNull();
     expect(
       validateRestoredBlock({
         id: "u1",
@@ -381,5 +420,219 @@ describe("validateRestoredBlock", () => {
         data: { pad: "z".repeat(BLOCK_LIMITS.blockBytes) },
       })
     ).not.toBeNull();
+  });
+});
+
+describe("prepareRestoredBlocks (pass1-itinerary R4)", () => {
+  const body = (id: string, text = "words"): BlockData => ({
+    id,
+    type: "body",
+    data: {
+      tiptapJson: serializeBodyContent(
+        JSON.stringify({
+          type: "doc",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text }] },
+          ],
+        })
+      ),
+    },
+  });
+  const title: BlockData = {
+    id: "t1",
+    type: "title",
+    data: { text: "T", level: 1 },
+  };
+
+  it("normalizes editable restores and sanitizes body restores", () => {
+    const res = prepareRestoredBlocks(
+      [title, body("b1")],
+      undefined,
+      [
+        {
+          block: { id: "q1", type: "quote", data: { text: "  hi  ", author: " A " } },
+          index: 2,
+        },
+        {
+          block: {
+            id: "b2",
+            type: "body",
+            data: {
+              // Legacy bare-doc string: valid doc, non-canonical storage.
+              tiptapJson: JSON.stringify({
+                type: "doc",
+                content: [
+                  { type: "paragraph", content: [{ type: "text", text: "x" }] },
+                ],
+              }),
+            },
+          },
+          index: 3,
+        },
+      ],
+      emptyRestoreHistory()
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect((res.restores[0].block.data as { text: string }).text).toBe("hi");
+    const stored = (res.restores[1].block.data as { tiptapJson: string }).tiptapJson;
+    expect(JSON.parse(stored)).toMatchObject({ version: 1 });
+  });
+
+  it("enforces body, singleton, and total caps on the post-restore result", () => {
+    const twelve = [title, ...Array.from({ length: 12 }, (_, i) => body(`b${i}`))];
+    const over = prepareRestoredBlocks(
+      twelve,
+      undefined,
+      [{ block: body("new"), index: 2 }],
+      emptyRestoreHistory()
+    );
+    expect(over.ok).toBe(false);
+
+    const withVerdict: BlockData[] = [
+      title,
+      body("b1"),
+      { id: "v1", type: "verdict", data: { text: "Great", rating: 5 } },
+    ];
+    const dup = prepareRestoredBlocks(
+      withVerdict,
+      undefined,
+      [
+        {
+          block: { id: "v2", type: "verdict", data: { text: "Again", rating: 4 } },
+          index: 3,
+        },
+      ],
+      emptyRestoreHistory()
+    );
+    expect(dup.ok).toBe(false);
+
+    const sixty: BlockData[] = [
+      title,
+      body("b1"),
+      ...Array.from({ length: 58 }, (_, i) => ({
+        id: `q${i}`,
+        type: "quote" as const,
+        data: { text: "q", author: "A" },
+      })),
+    ];
+    const total = prepareRestoredBlocks(
+      sixty,
+      undefined,
+      [
+        {
+          block: { id: "q59", type: "quote", data: { text: "q", author: "A" } },
+          index: 60,
+        },
+      ],
+      emptyRestoreHistory()
+    );
+    expect(total.ok).toBe(false);
+  });
+
+  it("unknown types and locked bodies need exact history proof, then restore verbatim", () => {
+    const fw = {
+      id: "fw1",
+      type: "futureWidget",
+      data: { payload: "desktop" },
+    } as unknown as BlockData;
+    const locked: BlockData = {
+      id: "b2",
+      type: "body",
+      data: {
+        tiptapJson: serializeBodyContent(
+          JSON.stringify({
+            type: "doc",
+            content: [
+              {
+                type: "futureNode",
+                content: [{ type: "text", text: "locked" }],
+              },
+            ],
+          })
+        ),
+      },
+    };
+    const stored = [title, body("b1")];
+
+    // No proof: both reject.
+    expect(
+      prepareRestoredBlocks(stored, undefined, [{ block: fw, index: 2 }], emptyRestoreHistory()).ok
+    ).toBe(false);
+    expect(
+      prepareRestoredBlocks(stored, undefined, [{ block: locked, index: 2 }], emptyRestoreHistory()).ok
+    ).toBe(false);
+
+    // Proof from a saved version containing both: verbatim.
+    const history = buildRestoreHistory([
+      JSON.stringify({ blocks: [title, body("b1"), fw, locked], templateId: "story" }),
+    ]);
+    const res = prepareRestoredBlocks(
+      stored,
+      undefined,
+      [
+        { block: fw, index: 2 },
+        { block: locked, index: 3 },
+      ],
+      history
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(JSON.stringify(res.restores[0].block)).toBe(JSON.stringify(fw));
+    expect(JSON.stringify(res.restores[1].block)).toBe(JSON.stringify(locked));
+
+    // Same id, tampered data: proof fails.
+    const tampered = {
+      id: "fw1",
+      type: "futureWidget",
+      data: { payload: "tampered" },
+    } as unknown as BlockData;
+    expect(
+      prepareRestoredBlocks(stored, undefined, [{ block: tampered, index: 2 }], history).ok
+    ).toBe(false);
+  });
+
+  it("grandfathering: history counts let a genuine undo return to an over-cap shape", () => {
+    const thirteen = [title, ...Array.from({ length: 13 }, (_, i) => body(`b${i}`))];
+    const history = buildRestoreHistory([
+      JSON.stringify({ blocks: thirteen, templateId: "story" }),
+    ]);
+    const twelveNow = thirteen.slice(0, 13); // title + 12 bodies
+    const res = prepareRestoredBlocks(
+      twelveNow,
+      undefined,
+      [{ block: thirteen[13], index: 13 }],
+      history
+    );
+    expect(res.ok).toBe(true);
+  });
+
+  it("hero restores validate URL provenance; title restores reject", () => {
+    const stored = [title, body("b1")];
+    expect(
+      prepareRestoredBlocks(
+        stored,
+        undefined,
+        [
+          {
+            block: {
+              id: "h1",
+              type: "hero",
+              data: { imageUrl: "https://evil.example/x.jpg", alt: "" },
+            },
+            index: 1,
+          },
+        ],
+        emptyRestoreHistory()
+      ).ok
+    ).toBe(false);
+    expect(
+      prepareRestoredBlocks(
+        stored,
+        undefined,
+        [{ block: title, index: 0 }],
+        emptyRestoreHistory()
+      ).ok
+    ).toBe(false);
   });
 });

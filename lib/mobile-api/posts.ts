@@ -18,7 +18,7 @@
 import { and, desc, eq, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { posts, postTags, postVersions, tags } from "@/drizzle/schema";
+import { posts, postTags, postVersions, revisions, tags } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { generateSlug, normaliseTagName } from "@/lib/content";
 import { cleanSocialUrl } from "@/lib/social";
@@ -46,13 +46,16 @@ import {
 import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
 import { isEditablePhoneBlockType, BLOCK_LIMITS } from "@/lib/blocks/limits";
 import {
+  buildRestoreHistory,
   prepareBlockAdds,
   prepareBlockPatches,
-  validateRestoredBlock,
+  prepareRestoredBlocks,
   type BlockAddInput,
   type BlockPatchInput,
   type PreparedBlockAdd,
   type PreparedBlockPatch,
+  type PreparedRestore,
+  type RestoreHistory,
 } from "@/lib/blocks/schemas";
 import type { BlockData, Template } from "@/types/blocks";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
@@ -153,6 +156,42 @@ function snapshotIfPublished(tx: Tx, row: PostRow, newContent: string): void {
   tx.run(
     sql`DELETE FROM post_versions WHERE post_id = ${row.id} AND id NOT IN (SELECT id FROM post_versions WHERE post_id = ${row.id} ORDER BY id DESC LIMIT ${VERSION_KEEP})`
   );
+}
+
+/**
+ * Saved-version history for restore proof (bug-hunt
+ * pass1-itinerary R4): every post_versions snapshot (≤10 kept)
+ * plus the newest desktop revisions, parsed into the block ids
+ * this post provably held and the largest block counts it ever
+ * had. Loaded only when a patch restores blocks.
+ */
+function loadRestoreHistory(tx: Tx, postId: number): RestoreHistory {
+  const contents: string[] = [];
+  const snapshots = tx
+    .select({ content: postVersions.content })
+    .from(postVersions)
+    .where(eq(postVersions.postId, postId))
+    .orderBy(desc(postVersions.id))
+    .all();
+  for (const row of snapshots) contents.push(row.content);
+  const revs = tx
+    .select({ revisionData: revisions.revisionData })
+    .from(revisions)
+    .where(
+      and(eq(revisions.contentType, "post"), eq(revisions.contentId, postId))
+    )
+    .orderBy(desc(revisions.id))
+    .limit(50)
+    .all();
+  for (const row of revs) {
+    try {
+      const data = JSON.parse(row.revisionData) as { content?: unknown };
+      if (typeof data.content === "string") contents.push(data.content);
+    } catch {
+      // Unparseable revision rows prove nothing; skip them.
+    }
+  }
+  return buildRestoreHistory(contents);
 }
 
 // ---------------------------------------------------------------------
@@ -738,6 +777,7 @@ export function patchPostComposite(
     throw new MobileApiError(422, "overlapping_block_ops", GENERIC);
   }
   let removedBlocks: { block: BlockData; index: number }[] = [];
+  let preparedRestores: PreparedRestore[] = [];
   let preparedPatches: PreparedBlockPatch[] = [];
   let preparedAdds: PreparedBlockAdd[] = [];
   if (wantsRemoval || wantsBlockPatches || wantsAdd || wantsMove) {
@@ -774,13 +814,23 @@ export function patchPostComposite(
     if (removalError) {
       throw new MobileApiError(400, "invalid_block_removal", removalError);
     }
-    // Restored blocks run through the same schemas as patches —
-    // the undo path is not a validation back door.
-    for (const r of input.restoreBlocks ?? []) {
-      const restoreError = validateRestoredBlock(r.block);
-      if (restoreError) {
-        throw new MobileApiError(400, "invalid_block_removal", restoreError);
+    // Restored blocks are prepared like adds/patches — schemas,
+    // body sanitization, add caps, and saved-version proof for
+    // blocks the phone schemas can't validate (bug-hunt
+    // pass1-itinerary R4). The undo path is not a validation
+    // back door, and the prepared (normalized) blocks are what
+    // gets stored, never the raw client payload.
+    if ((input.restoreBlocks?.length ?? 0) > 0) {
+      const prepared = prepareRestoredBlocks(
+        shape.blocks,
+        input.removeBlockIds,
+        input.restoreBlocks as { block: unknown; index: number }[],
+        loadRestoreHistory(tx, id)
+      );
+      if (!prepared.ok) {
+        throw new MobileApiError(prepared.status, prepared.code, prepared.message);
       }
+      preparedRestores = prepared.restores;
     }
     removedBlocks = (input.removeBlockIds ?? []).map((id) => {
       const index = shape.blocks!.findIndex((b) => b.id === id);
@@ -858,9 +908,7 @@ export function patchPostComposite(
         featuredImageUrl:
           input.featuredImage !== undefined ? nextFeaturedUrl : undefined,
         removeBlockIds: input.removeBlockIds,
-        restoreBlocks: input.restoreBlocks as
-          | { block: BlockData; index: number }[]
-          | undefined,
+        restoreBlocks: preparedRestores.length ? preparedRestores : undefined,
         blockPatches: preparedPatches.map((p) => ({ id: p.id, data: p.data })),
         addBlocks: preparedAdds
           .filter((a) => !a.noop)
@@ -889,9 +937,7 @@ export function patchPostComposite(
         featuredImageUrl:
           input.featuredImage !== undefined ? nextFeaturedUrl : undefined,
         removeBlockIds: input.removeBlockIds,
-        restoreBlocks: input.restoreBlocks as
-          | { block: BlockData; index: number }[]
-          | undefined,
+        restoreBlocks: preparedRestores.length ? preparedRestores : undefined,
         blockPatches: preparedPatches.map((p) => ({ id: p.id, data: p.data })),
         addBlocks: preparedAdds
           .filter((a) => !a.noop)
@@ -959,6 +1005,12 @@ export function patchPostComposite(
         ? {
             lockedSections: detailPayload(updated).lockedSections,
             ...(wantsRemoval ? { removedBlocks } : {}),
+            // Server-stored form of restored blocks (normalized):
+            // the client adopts these so its block hashes match
+            // what the server actually saved.
+            ...(preparedRestores.length
+              ? { restoredBlocks: preparedRestores }
+              : {}),
             ...(wantsBlockPatches
               ? {
                   blockHashes: Object.fromEntries(
