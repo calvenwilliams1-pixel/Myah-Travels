@@ -21,6 +21,8 @@ import {
   getMemberLinkInfo,
   banMember,
   unbanMember,
+  removePortalMember,
+  validatePortalSession,
   getPortalSessionState,
   hashToken,
 } from "./index";
@@ -425,5 +427,49 @@ describe("getPortalSessionState (offline PWA)", () => {
     const { portal } = await setupSession(new Date(Date.now() + 3600 * 1000));
     expect((await getPortalSessionState("no-such-session", portal)).state).toBe("expired");
     expect((await getPortalSessionState(undefined, portal)).state).toBe("expired");
+  });
+
+  it("removed member with a live session row is removed (and the row survives the removal)", async () => {
+    const { portal, member, sessionId } = await setupSession(
+      new Date(Date.now() + 24 * 3600 * 1000)
+    );
+    await removePortalMember(member.id);
+
+    // removePortalMember must NOT delete the session row any more —
+    // the device needs the row to learn it was removed (not merely
+    // expired) so the offline PWA purges its cached trip (pwa R2).
+    const rows = await db.select().from(portalSessions)
+      .where(eq(portalSessions.id, hashToken(sessionId)));
+    expect(rows).toHaveLength(1);
+
+    const result = await getPortalSessionState(sessionId, portal);
+    expect(result.state).toBe("removed");
+  });
+
+  it("removed wins over expired so the purge signal is never masked", async () => {
+    const { portal, member, sessionId } = await setupSession(
+      new Date(Date.now() - 3600 * 1000)
+    );
+    await removePortalMember(member.id);
+    const result = await getPortalSessionState(sessionId, portal);
+    expect(result.state).toBe("removed");
+  });
+
+  it("a removed member's cookie no longer validates (access still cut live)", async () => {
+    const { member, sessionId } = await setupSession(
+      new Date(Date.now() + 24 * 3600 * 1000)
+    );
+    await removePortalMember(member.id);
+    expect(await validatePortalSession(sessionId)).toBeNull();
+  });
+
+  it("re-adding a removed member restores ok with the same cookie", async () => {
+    const { portal, member, sessionId } = await setupSession(
+      new Date(Date.now() + 24 * 3600 * 1000)
+    );
+    await removePortalMember(member.id);
+    expect((await getPortalSessionState(sessionId, portal)).state).toBe("removed");
+    await addPortalMember(portal.id, member.email);
+    expect((await getPortalSessionState(sessionId, portal)).state).toBe("ok");
   });
 });

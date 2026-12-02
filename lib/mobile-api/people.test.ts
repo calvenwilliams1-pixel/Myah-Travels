@@ -16,6 +16,7 @@ const createdPortalIds: number[] = [];
 
 afterAll(async () => {
   for (const id of createdPortalIds) {
+    await db.delete(portalSessions).where(eq(portalSessions.portalId, id));
     await db.delete(portalMagicLinks).where(eq(portalMagicLinks.portalId, id));
     await db.delete(portalMembers).where(eq(portalMembers.portalId, id));
     await db.delete(portals).where(eq(portals.id, id));
@@ -91,7 +92,7 @@ describe("people composites", () => {
 });
 
 describe("remove member (slice C)", () => {
-  it("soft-deletes the member, ends sessions, revokes unused links", async () => {
+  it("soft-deletes the member, cuts session access, revokes unused links", async () => {
     const portal = await makePortal();
     const res = await addMemberComposite(
       portal.id,
@@ -117,8 +118,14 @@ describe("remove member (slice C)", () => {
 
     const member = (await db.select().from(portalMembers).where(eq(portalMembers.id, memberId)))[0];
     expect(member.deletedAt).not.toBeNull();
+    // Session rows are KEPT on removal (pwa R2) so the traveller's
+    // device can learn it was removed and purge its offline cache —
+    // but the cookie must stop working immediately.
     const sessions = await db.select().from(portalSessions).where(eq(portalSessions.memberId, memberId));
-    expect(sessions).toHaveLength(0);
+    expect(sessions).toHaveLength(1);
+    const { validatePortalSession, getPortalSessionState } = await import("@/lib/portal");
+    expect(await validatePortalSession(`raw-${memberId}`)).toBeNull();
+    expect((await getPortalSessionState(`raw-${memberId}`, portal)).state).toBe("removed");
     const links = await db.select().from(portalMagicLinks).where(eq(portalMagicLinks.memberId, memberId));
     expect(links[0].revokedAt).not.toBeNull();
 

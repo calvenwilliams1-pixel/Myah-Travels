@@ -139,6 +139,11 @@ describe("stateAction", () => {
     expect(stateAction("banned", "1")).toBe("purge");
   });
 
+  it("removed purges (admin removal revokes the offline copy, pwa R2)", () => {
+    expect(stateAction("removed", "1")).toBe("purge");
+    expect(stateAction("removed", "0")).toBe("purge");
+  });
+
   it("missing or unknown state passes through", () => {
     expect(stateAction(null, "1")).toBe("passthrough");
     expect(stateAction(undefined, "1")).toBe("passthrough");
@@ -217,6 +222,10 @@ describe("isPurgeExpired / isEndedState", () => {
     expect(isEndedState("paused")).toBe(false);
     expect(isEndedState("ok")).toBe(false);
     expect(isEndedState(null)).toBe(false);
+  });
+
+  it("removed ends offline access like banned (pwa R2)", () => {
+    expect(isEndedState("removed")).toBe(true);
   });
 });
 
@@ -408,6 +417,7 @@ describe("SW sources (shipped string)", () => {
     expect(fns.stateAction("ok", "0")).toBe("passthrough");
     expect(fns.stateAction("ok", null)).toBe("passthrough");
     expect(fns.stateAction("banned", "1")).toBe("purge");
+    expect(fns.stateAction("removed", "1")).toBe("purge");
     expect(fns.stateAction("expired", "1")).toBe("keep-ribbon");
     expect(fns.stateAction(null, "1")).toBe("passthrough");
 
@@ -430,6 +440,7 @@ describe("SW sources (shipped string)", () => {
     expect(fns.isPurgeExpired("2026-12-02", "2026-12-02")).toBe(false);
     expect(fns.isPurgeExpired(null, "2026-12-02")).toBe(false);
     expect(fns.isEndedState("banned")).toBe(true);
+    expect(fns.isEndedState("removed")).toBe(true);
     expect(fns.isEndedState("ended")).toBe(true);
     expect(fns.isEndedState("expired")).toBe(false);
   });

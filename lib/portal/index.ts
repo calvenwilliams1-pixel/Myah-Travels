@@ -250,10 +250,20 @@ async function ensureTripHistory(portalId: number, personId: number): Promise<vo
 
 export async function removePortalMember(memberId: number) {
   const member = await db.select().from(portalMembers).where(eq(portalMembers.id, memberId)).limit(1);
-  
+
   if (member.length > 0) {
-    await db.delete(portalSessions).where(eq(portalSessions.memberId, memberId));
-    
+    // Session rows are deliberately KEPT (per-portal offline PWA,
+    // pwa R2): getPortalSessionState needs the row to tell a removed
+    // member apart from a merely expired session, so the client app
+    // knows to purge its offline cache — deleting the rows here made
+    // removed travellers read as "expired" and keep the saved trip
+    // forever. Access is still cut off immediately —
+    // validatePortalSession checks membership live via
+    // isMemberOfPortal, which requires deletedAt IS NULL, so a
+    // lingering cookie stops working the moment the member is
+    // removed (same philosophy as banMember). Keeping the row also
+    // means re-adding the member lets the existing cookie work
+    // again, like unban.
     await db.update(portalMagicLinks)
       .set({ revokedAt: new Date().toISOString() })
       .where(and(eq(portalMagicLinks.memberId, memberId), isNull(portalMagicLinks.usedAt), isNull(portalMagicLinks.revokedAt)));
@@ -942,17 +952,19 @@ export async function addPortalFaq(
 // SESSION VALIDATION
 // ============================================
 
-export type PortalSessionState = "ok" | "expired" | "banned";
+export type PortalSessionState = "ok" | "expired" | "banned" | "removed";
 
 /**
  * Discriminated session state for the per-portal offline PWA
  * (2026-12-01). validatePortalSession collapses every failure to
  * null, but the offline client must treat them differently:
- * "expired" keeps the saved trip readable, "banned" purges it.
+ * "expired" keeps the saved trip readable, "banned" and "removed"
+ * purge it.
  *
- * Order matters: a banned member reports "banned" even when their
- * session has also expired, so the purge signal is never masked.
- * banMember keeps session rows for exactly this lookup (see there).
+ * Order matters: a banned or removed member reports that state even
+ * when their session has also expired, so the purge signal is never
+ * masked. banMember and removePortalMember keep session rows for
+ * exactly this lookup (see there).
  */
 export async function getPortalSessionState(
   sessionId: string | undefined,
@@ -984,6 +996,15 @@ export async function getPortalSessionState(
       eq(portalMembers.portalId, session.portalId)
     ))
     .limit(1);
+
+  // Removed (soft-deleted, or the member row is gone entirely): the
+  // device must purge its offline copy (pwa R2). Checked before
+  // expiry, like banned, so the purge signal is never masked by an
+  // also-expired session. removePortalMember keeps the session row
+  // for exactly this lookup.
+  if (!memberRows[0] || memberRows[0].deletedAt) {
+    return { state: "removed", session };
+  }
 
   if (memberRows[0]?.status === "banned") {
     return { state: "banned", session };

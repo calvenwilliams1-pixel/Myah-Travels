@@ -17,11 +17,12 @@ export const dynamic = "force-dynamic";
 /**
  * Offline-PWA plumbing (2026-12-01): every portal render carries
  * `mct-portal-*` meta tags the portal service worker reads from the
- * fetched HTML — session state (ok|expired|banned|paused), purge date,
- * and whether this portal is installable. The worker only caches
- * state=ok + pwa=1 responses, keeps the cache on expired/paused, and
- * purges on banned. It never purges on the Session Expired page alone
- * (that page also renders with no cookie at all).
+ * fetched HTML — session state (ok|expired|banned|removed|paused),
+ * purge date, and whether this portal is installable. The worker
+ * only caches state=ok + pwa=1 responses, keeps the cache on
+ * expired/paused, and purges on banned/removed. It never purges on
+ * the Session Expired page alone (that page also renders with no
+ * cookie at all).
  */
 function purgeAfterISO(portal: {
   returnDate: string | null;
@@ -42,7 +43,7 @@ function PortalMetas({
   purgeAfter,
   pwa,
 }: {
-  state: "ok" | "expired" | "banned" | "paused";
+  state: "ok" | "expired" | "banned" | "removed" | "paused";
   portalId?: number | null;
   slug?: string;
   purgeAfter?: string;
@@ -74,8 +75,8 @@ export default async function PortalDashboardPage({ params }: { params: { portal
 
   const { state, session } = await getPortalSessionState(sessionId, portal);
 
-  if (state === "banned") {
-    return <SessionExpired state="banned" portal={portal} />;
+  if (state === "banned" || state === "removed") {
+    return <SessionExpired state={state} portal={portal} />;
   }
   if (state !== "ok" || !session) {
     return <SessionExpired state="expired" portal={portal} />;
@@ -221,7 +222,7 @@ async function SessionExpired({
   state,
   portal,
 }: {
-  state: "expired" | "banned";
+  state: "expired" | "banned" | "removed";
   portal: { id: number; slug: string; isPromo: boolean | null; returnDate: string | null; keepUntil: string | null } | null;
 }) {
   const wording = await getWording();

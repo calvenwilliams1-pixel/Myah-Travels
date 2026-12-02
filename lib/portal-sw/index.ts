@@ -109,7 +109,7 @@ export function stateAction(
     return pwa === "1" ? "update" : "passthrough";
   }
   if (state === "expired" || state === "paused") return "keep-ribbon";
-  if (state === "banned") return "purge";
+  if (state === "banned" || state === "removed") return "purge";
   return "passthrough";
 }
 
@@ -169,12 +169,13 @@ export function isPurgeExpired(
 }
 
 /**
- * Registry states that end offline access: banned (Pause) and
- * ended (purge date passed). Both serve /portal/ended and refuse
- * uploads; expired/paused deliberately keep the offline copy.
+ * Registry states that end offline access: banned (Pause), removed
+ * (admin removed the traveller), and ended (purge date passed).
+ * All serve /portal/ended and refuse uploads; expired/paused
+ * deliberately keep the offline copy.
  */
 export function isEndedState(state: string | null | undefined): boolean {
-  return state === "banned" || state === "ended";
+  return state === "banned" || state === "removed" || state === "ended";
 }
 
 /** Content of <meta name="..."> in an HTML string, either attr order. */
@@ -293,7 +294,7 @@ function stateAction(state, pwa) {
     return pwa === "1" ? "update" : "passthrough";
   }
   if (state === "expired" || state === "paused") return "keep-ribbon";
-  if (state === "banned") return "purge";
+  if (state === "banned" || state === "removed") return "purge";
   return "passthrough";
 }
 
@@ -330,7 +331,7 @@ function isPurgeExpired(purgeAfter, today) {
 }
 
 function isEndedState(state) {
-  return state === "banned" || state === "ended";
+  return state === "banned" || state === "removed" || state === "ended";
 }
 
 function extractMeta(html, name) {
@@ -809,7 +810,7 @@ function main() {
         await setRegistry(slug, {
           portalId: portalId ?? existing?.portalId ?? null,
           purgeAfter: null,
-          state: "banned",
+          state,
           updatedAt: new Date().toISOString(),
           revision: null,
           itineraries: [],

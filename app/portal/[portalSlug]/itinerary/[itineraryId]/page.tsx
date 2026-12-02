@@ -41,7 +41,7 @@ function PortalMetas({
   revision,
   updatedAt,
 }: {
-  state: "ok" | "expired" | "banned" | "paused";
+  state: "ok" | "expired" | "banned" | "removed" | "paused";
   portalId?: number | null;
   slug?: string;
   purgeAfter?: string;
@@ -91,7 +91,8 @@ export default async function ClientItineraryPage({
 
   const { state, session } = await getPortalSessionState(sessionId, portal);
 
-  if (state === "banned") return <SessionExpired state="banned" portal={portal} />;
+  if (state === "banned" || state === "removed")
+    return <SessionExpired state={state} portal={portal} />;
   if (state !== "ok" || !session)
     return <SessionExpired state="expired" portal={portal} />;
 
@@ -160,7 +161,7 @@ async function SessionExpired({
   state,
   portal,
 }: {
-  state: "expired" | "banned";
+  state: "expired" | "banned" | "removed";
   portal: PortalRow | null;
 }) {
   const wording = await getWording();
