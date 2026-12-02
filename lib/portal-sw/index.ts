@@ -202,6 +202,63 @@ export function isOptOutEntry(raw: unknown): boolean {
 }
 
 /**
+ * Why an offline save failed (bug-hunt pwa R8). The worker reports
+ * the class only — never raw errors — and the page maps it to
+ * plain-words copy: "network" (a core fetch threw or timed out),
+ * "http" (a core page came back non-200), "no-precache" (the wall
+ * HTML carried no save manifest, the expired-sign-in first-launch
+ * case), "incomplete" (the fill ran but the wall/itinerary pages
+ * did not all land, e.g. quota or a refused snapshot). Optional
+ * assets (photos/documents) never fail a save on their own — only
+ * the core pages decide, same as readiness (pwa R5/R6).
+ */
+export type PrecacheFailureReason =
+  | "network"
+  | "http"
+  | "no-precache"
+  | "incomplete";
+
+export const PRECACHE_FAILURE_REASONS: readonly PrecacheFailureReason[] = [
+  "network",
+  "http",
+  "no-precache",
+  "incomplete",
+];
+
+/** True for a well-formed worker-reported failure reason. */
+export function isPrecacheFailureReason(
+  value: unknown
+): value is PrecacheFailureReason {
+  return (
+    typeof value === "string" &&
+    (PRECACHE_FAILURE_REASONS as readonly string[]).indexOf(value) !== -1
+  );
+}
+
+/**
+ * The single reason reported for a fill whose core pages failed
+ * more than one way: a thrown fetch (connection gone) outranks an
+ * HTTP error, which outranks a page that simply never landed.
+ */
+export function dominantPrecacheFailure(flags: {
+  network?: boolean;
+  http?: boolean;
+}): PrecacheFailureReason {
+  if (flags.network) return "network";
+  if (flags.http) return "http";
+  return "incomplete";
+}
+
+/**
+ * Per-fetch bound for precache fills (bug-hunt pwa R8): a stalled
+ * connection must fail the save — with a retry offered — instead
+ * of hanging the fill (and the "Saving your trip…" spinner)
+ * forever. Generous enough for a large photo on slow Wi-Fi; the
+ * 3 s navigation timeout stays separate.
+ */
+export const PRECACHE_TIMEOUT_MS = 30000;
+
+/**
  * True for a storage-quota failure thrown by Cache.put. Browsers
  * surface it as a DOMException named "QuotaExceededError" — the
  * name check is the portable signal the worker has always used.
@@ -623,6 +680,21 @@ function isOptOutEntry(raw) {
   return !!raw && typeof raw === "object" && raw.optedOut === true;
 }
 
+function isPrecacheFailureReason(value) {
+  return (
+    value === "network" ||
+    value === "http" ||
+    value === "no-precache" ||
+    value === "incomplete"
+  );
+}
+
+function dominantPrecacheFailure(flags) {
+  if (flags && flags.network) return "network";
+  if (flags && flags.http) return "http";
+  return "incomplete";
+}
+
 function isQuotaError(err) {
   return !!err && typeof err === "object" && err.name === "QuotaExceededError";
 }
@@ -835,6 +907,7 @@ function main() {
   const DEFAULT_CAPS = { perFile: 5242880, perPortal: 26214400 };
   const SHARED_CACHE_CAP = 26214400;
   const NETWORK_TIMEOUT_MS = 3000;
+  const PRECACHE_TIMEOUT_MS = 30000;
   const SW_VERSION = 1;
   void SW_VERSION;
   const contentCacheName = (id) => "mct-portal-" + id + "-content";
@@ -944,6 +1017,19 @@ function main() {
     }
   }
 
+  // Precache fetches get their own, longer bound (bug-hunt pwa
+  // R8): a stalled connection aborts and fails the save — with a
+  // retry offered — instead of hanging the fill forever.
+  async function fetchPrecache(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PRECACHE_TIMEOUT_MS);
+    try {
+      return await fetch(url, { signal: controller.signal, credentials: "same-origin" });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function injectStateScript(html, state) {
     const script = '<script>window.__MCT_PORTAL_STATE="' + state + '"</script>';
     if (html.indexOf("</head>") !== -1) return html.replace("</head>", script + "</head>");
@@ -960,6 +1046,38 @@ function main() {
   async function notifyClients(message) {
     const clients = await sw.clients.matchAll({ includeUncontrolled: true });
     for (const client of clients) client.postMessage(message);
+  }
+
+  /**
+   * Record a failed offline save and tell the page (bug-hunt pwa
+   * R8): the registry keeps the failure (reason class + time) so
+   * mct-status can report it after a reload, and open clients get
+   * mct-cache-failed so the card leaves "Saving your trip…" for
+   * the failure state with a retry. Never stamps readiness — the
+   * offline-ready beacon fires only from mct-cache-ready. A
+   * portal that already verified ready keeps its good copy: a
+   * transient re-fill failure is not a save failure. Removed
+   * (opted-out) portals are never recorded — callers check the
+   * tombstone first, and precacheFill re-checks it.
+   */
+  async function recordSaveFailure(slug, reason, portalIdHint, force) {
+    const existing = await getRegistry(slug);
+    // Handler-level failures (a transient wall refetch) never
+    // un-ready a verified copy; precacheFill's verify step passes
+    // force because it has already proved the copy incomplete.
+    if (!force && existing?.ready) return;
+    await setRegistry(slug, {
+      portalId: existing?.portalId ?? portalIdHint ?? null,
+      purgeAfter: existing?.purgeAfter ?? null,
+      state: existing?.state ?? null,
+      updatedAt: existing?.updatedAt ?? null,
+      revision: existing?.revision ?? null,
+      itineraries: existing?.itineraries ?? [],
+      pages: existing?.pages,
+      ready: false,
+      saveFailed: { reason, at: new Date().toISOString() },
+    });
+    await notifyClients({ type: "mct-cache-failed", slug, reason });
   }
 
   /** Fetch + store any missing snapshot assets, then the HTML last. */
@@ -983,7 +1101,7 @@ function main() {
         // Documents belong to the capped precache loop, never here:
         // caching one here would bypass the per-file/per-portal caps.
         if (isUpload && docKeys.has(stripQueryKey(asset))) continue;
-        const res = await fetch(asset, { credentials: "same-origin" });
+        const res = await fetchPrecache(asset);
         if (res.status !== 200) continue;
         // Caps on write (bug-hunt pwa R5): uploads keep the
         // per-file skip; every asset counts against the
@@ -1099,13 +1217,22 @@ function main() {
     const cache = await caches.open(contentCacheName(portalId));
 
     // Pages first (wall + itineraries): only snapshot ok+pwa pages.
+    // Core-page outcomes are tracked so a fill that cannot verify
+    // ready reports WHY (bug-hunt pwa R8) instead of leaving the
+    // page on "Saving your trip…" forever. Documents/photos below
+    // stay best-effort and never fail the save (pwa R5/R6).
     const pageUrls = Array.from(
       new Set([...(precache.pages || []), ...(precache.itineraries || []).map((i) => i.url)])
     );
+    let coreNetworkFail = false;
+    let coreHttpFail = false;
     for (const pageUrl of pageUrls) {
       try {
-        const res = await fetch(pageUrl, { credentials: "same-origin" });
-        if (res.status !== 200) continue;
+        const res = await fetchPrecache(pageUrl);
+        if (res.status !== 200) {
+          coreHttpFail = true;
+          continue;
+        }
         const html = await res.text();
         if (stateAction(extractMeta(html, "mct-portal-state"), extractMeta(html, "mct-portal-pwa")) !== "update") {
           continue;
@@ -1113,6 +1240,7 @@ function main() {
         await snapshotPage(cache, pageUrl, html, portalId);
       } catch {
         // Offline mid-fill: keep whatever landed.
+        coreNetworkFail = true;
       }
     }
 
@@ -1122,7 +1250,7 @@ function main() {
       try {
         if (!withinCaps(doc.size, caps, total)) continue;
         if (await cache.match(doc.url)) continue;
-        const res = await fetch(doc.url, { credentials: "same-origin" });
+        const res = await fetchPrecache(doc.url);
         if (res.status !== 200) continue;
         const size = (await res.clone().blob()).size;
         if (!withinCaps(size, caps, total)) continue;
@@ -1140,7 +1268,7 @@ function main() {
     for (const photoUrl of photoUrls) {
       try {
         if (await cache.match(photoUrl)) continue;
-        const res = await fetch(photoUrl, { credentials: "same-origin" });
+        const res = await fetchPrecache(photoUrl);
         if (res.status === 200) {
           await putWithCaps(cache, photoUrl, res, {
             cap: caps.perPortal,
@@ -1188,10 +1316,51 @@ function main() {
         pages,
       });
       await notifyClients({ type: "mct-cache-ready", slug, updatedAt, itineraries });
-    } else if (existing) {
+    } else {
       // Keep the page list fresh so mct-status can tell "not ready yet"
-      // instead of falling back to a wall-only check.
-      await setRegistry(slug, { ...existing, pages });
+      // instead of falling back to a wall-only check — then record
+      // the failure (bug-hunt pwa R8) so the page shows it with a
+      // retry instead of spinning forever. Readiness is never
+      // claimed here: ready stays false and no beacon fires.
+      if (existing) {
+        await setRegistry(slug, { ...existing, pages });
+      }
+      await recordSaveFailure(
+        slug,
+        dominantPrecacheFailure({ network: coreNetworkFail, http: coreHttpFail }),
+        portalId,
+        true
+      );
+    }
+  }
+
+  /**
+   * Fetch the wall and run its precache fill, reporting failure
+   * instead of swallowing it (bug-hunt pwa R8): a thrown fetch is
+   * "network", a non-200 wall is "http", and a wall with no save
+   * manifest (expired sign-in in the installed app) is
+   * "no-precache". Banned/removed walls stay silent — the ended
+   * page owns those states. Callers handle the opt-out tombstone
+   * (mct-precache checks it, mct-enable-offline clears it first).
+   */
+  async function fillFromWall(slug) {
+    try {
+      const res = await fetchPrecache("/portal/" + slug);
+      if (res.status !== 200) {
+        await recordSaveFailure(slug, "http", null, false);
+        return;
+      }
+      const html = await res.text();
+      const precache = extractPrecacheJson(html);
+      if (!precache) {
+        const state = extractMeta(html, "mct-portal-state");
+        if (state === "banned" || state === "removed") return;
+        await recordSaveFailure(slug, "no-precache", null, false);
+        return;
+      }
+      await precacheFill(precache);
+    } catch {
+      await recordSaveFailure(slug, "network", null, false);
     }
   }
 
@@ -1266,6 +1435,9 @@ function main() {
             itineraries,
             ready: existing?.ready,
             pages: existing?.pages,
+            // A recorded save failure (pwa R8) survives navigation
+            // bookkeeping until a fill verifies ready.
+            saveFailed: existing?.saveFailed,
           });
           if (
             revision != null &&
@@ -1301,6 +1473,7 @@ function main() {
             itineraries: existing?.itineraries ?? [],
             ready: existing?.ready,
             pages: existing?.pages,
+            saveFailed: existing?.saveFailed,
           });
         }
         if (portalId != null && !Number.isNaN(portalId)) {
@@ -1565,14 +1738,10 @@ function main() {
     if (data.type === "mct-precache" && slug) {
       event.waitUntil(
         (async () => {
-          try {
-            const res = await fetch("/portal/" + slug, { credentials: "same-origin" });
-            if (res.status !== 200) return;
-            const precache = extractPrecacheJson(await res.text());
-            if (precache) await precacheFill(precache);
-          } catch {
-            // Offline or expired: nothing to fill.
-          }
+          // Removed from this device (pwa R11): never refill, and
+          // never report a failure for a portal the member removed.
+          if (await getOptOut(slug)) return;
+          await fillFromWall(slug);
         })()
       );
       return;
@@ -1599,6 +1768,7 @@ function main() {
             itineraries: [],
             state: null,
             optedOut: true,
+            saveFailed: null,
           });
         })()
       );
@@ -1610,16 +1780,10 @@ function main() {
         (async () => {
           // Explicit member re-enable (pwa R11): the ONLY path
           // that clears the tombstone. Refill immediately, like
-          // mct-precache; if offline, the next online visit fills.
+          // mct-precache; a failed refill now reports the failure
+          // state (pwa R8) and the next online visit retries.
           await clearOptOut(slug);
-          try {
-            const res = await fetch("/portal/" + slug, { credentials: "same-origin" });
-            if (res.status !== 200) return;
-            const precache = extractPrecacheJson(await res.text());
-            if (precache) await precacheFill(precache);
-          } catch {
-            // Offline: tombstone cleared; next online visit fills.
-          }
+          await fillFromWall(slug);
         })()
       );
       return;
@@ -1649,6 +1813,7 @@ function main() {
               itineraries: [],
               state: "ended",
               optedOut: false,
+              saveFailed: null,
             });
             return;
           }
@@ -1665,6 +1830,7 @@ function main() {
               itineraries: [],
               state: registry?.state ?? null,
               optedOut: true,
+              saveFailed: null,
             });
             return;
           }
@@ -1690,7 +1856,11 @@ function main() {
             // (and its mct-cache-ready post) never landed. Set both now
             // so the page fires the offline-ready beacon.
             updatedAt = new Date().toISOString();
-            await setRegistry(slug, { ...registry, ready: true, updatedAt });
+            // A verified copy clears any recorded save failure
+            // (pwa R8): ready and failed never coexist.
+            const recovered = { ...registry, ready: true, updatedAt };
+            delete recovered.saveFailed;
+            await setRegistry(slug, recovered);
             event.source?.postMessage({
               type: "mct-cache-ready",
               slug,
@@ -1707,6 +1877,10 @@ function main() {
             itineraries: registry?.itineraries ?? [],
             state: registry?.state ?? null,
             optedOut: false,
+            // A recorded save failure (pwa R8) rides the reply so
+            // the card can show it after a reload; a verified
+            // ready copy always reports no failure.
+            saveFailed: ready ? null : registry?.saveFailed ?? null,
           });
         })()
       );

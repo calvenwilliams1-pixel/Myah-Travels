@@ -12,6 +12,9 @@ import {
   optOutKey,
   isOptOutEntry,
   isQuotaError,
+  isPrecacheFailureReason,
+  dominantPrecacheFailure,
+  PRECACHE_TIMEOUT_MS,
   putWithQuotaRetry,
   DEFAULT_PORTAL_CAPS,
   SHARED_CACHE_CAP,
@@ -1132,5 +1135,109 @@ describe("SW sources (shipped string)", () => {
     );
     expect(skipped).toBe(false);
     expect(full.store.get("/portal/trip")).toBe("<html>OLD GOOD</html>");
+  });
+});
+
+describe("precache failure reporting (pwa R8)", () => {
+  it("isPrecacheFailureReason accepts only the four worker reasons", () => {
+    expect(isPrecacheFailureReason("network")).toBe(true);
+    expect(isPrecacheFailureReason("http")).toBe(true);
+    expect(isPrecacheFailureReason("no-precache")).toBe(true);
+    expect(isPrecacheFailureReason("incomplete")).toBe(true);
+    expect(isPrecacheFailureReason("timeout")).toBe(false);
+    expect(isPrecacheFailureReason("quota")).toBe(false);
+    expect(isPrecacheFailureReason(null)).toBe(false);
+    expect(isPrecacheFailureReason(undefined)).toBe(false);
+    expect(isPrecacheFailureReason(7)).toBe(false);
+  });
+
+  it("dominantPrecacheFailure: network outranks http outranks incomplete", () => {
+    expect(dominantPrecacheFailure({ network: true, http: true })).toBe("network");
+    expect(dominantPrecacheFailure({ network: true })).toBe("network");
+    expect(dominantPrecacheFailure({ http: true })).toBe("http");
+    expect(dominantPrecacheFailure({})).toBe("incomplete");
+  });
+
+  it("precache fetch timeout is declared once, generously", () => {
+    expect(PRECACHE_TIMEOUT_MS).toBe(30000);
+  });
+
+  it("failure reporting ships in the worker string", () => {
+    // Reason helpers + the failure message/record plumbing.
+    expect(PORTAL_SW_SOURCE).toContain("function isPrecacheFailureReason(value)");
+    expect(PORTAL_SW_SOURCE).toContain("function dominantPrecacheFailure(flags)");
+    expect(PORTAL_SW_SOURCE).toContain("async function recordSaveFailure(slug, reason, portalIdHint, force)");
+    expect(PORTAL_SW_SOURCE).toContain("async function fillFromWall(slug)");
+    expect(PORTAL_SW_SOURCE).toContain('type: "mct-cache-failed"');
+    expect(PORTAL_SW_SOURCE).toContain("saveFailed: { reason, at: new Date().toISOString() }");
+    // The fill is time-bounded: a stalled fetch fails the save
+    // instead of hanging it (and the spinner) forever.
+    expect(PORTAL_SW_SOURCE).toContain("const PRECACHE_TIMEOUT_MS = 30000;");
+    expect(PORTAL_SW_SOURCE).toContain("async function fetchPrecache(url)");
+    expect(PORTAL_SW_SOURCE).toContain("await fetchPrecache(pageUrl)");
+    expect(PORTAL_SW_SOURCE).toContain('await fetchPrecache("/portal/" + slug)');
+    expect(PORTAL_SW_SOURCE).toContain("await fetchPrecache(doc.url)");
+    expect(PORTAL_SW_SOURCE).toContain("await fetchPrecache(photoUrl)");
+    expect(PORTAL_SW_SOURCE).toContain("await fetchPrecache(asset)");
+    // Core-page outcomes tracked; verify-failure records the
+    // dominant reason and forces past the ready guard (verify
+    // already proved the copy incomplete).
+    expect(PORTAL_SW_SOURCE).toContain("let coreNetworkFail = false;");
+    expect(PORTAL_SW_SOURCE).toContain("let coreHttpFail = false;");
+    expect(PORTAL_SW_SOURCE).toContain(
+      "dominantPrecacheFailure({ network: coreNetworkFail, http: coreHttpFail })"
+    );
+    // Wall-level failures classify: http / no-precache / network,
+    // with banned/removed staying silent (ended page owns them).
+    expect(PORTAL_SW_SOURCE).toContain('recordSaveFailure(slug, "http", null, false)');
+    expect(PORTAL_SW_SOURCE).toContain('recordSaveFailure(slug, "no-precache", null, false)');
+    expect(PORTAL_SW_SOURCE).toContain('recordSaveFailure(slug, "network", null, false)');
+    expect(PORTAL_SW_SOURCE).toContain('if (state === "banned" || state === "removed") return;');
+    // Opted-out portals never refill and never report failure.
+    expect(PORTAL_SW_SOURCE).toContain("if (await getOptOut(slug)) return;");
+    expect(PORTAL_SW_SOURCE).toContain("await fillFromWall(slug);");
+    // Status replies carry the recorded failure; a verified
+    // ready copy always reports none, and beacon recovery
+    // clears the record (ready and failed never coexist).
+    expect(PORTAL_SW_SOURCE).toContain("saveFailed: ready ? null : registry?.saveFailed ?? null,");
+    expect(PORTAL_SW_SOURCE).toContain("delete recovered.saveFailed;");
+    // Navigation bookkeeping preserves the record until a fill
+    // verifies ready.
+    expect(PORTAL_SW_SOURCE).toContain("saveFailed: existing?.saveFailed,");
+  });
+
+  it("failure paths never claim readiness (beacon honesty)", () => {
+    // mct-cache-ready is emitted from exactly two sites — the
+    // verified fill and the status beacon recovery — and the
+    // failure plumbing adds none. Failure records write
+    // ready: false.
+    expect(PORTAL_SW_SOURCE.split('"mct-cache-ready"').length - 1).toBe(2);
+    expect(PORTAL_SW_SOURCE).toContain("if (wallHit && itinerariesOk)");
+    expect(PORTAL_SW_SOURCE).toContain("ready: false,\n      saveFailed:");
+  });
+
+  it("string failure helpers behave like the TS helpers", () => {
+    const stubSelf = {
+      addEventListener: () => {},
+      skipWaiting: async () => {},
+      clients: { claim: async () => {}, matchAll: async () => [] },
+      location: { origin: "https://example.test" },
+    };
+    const factory = new Function(
+      "self",
+      PORTAL_SW_SOURCE +
+        "\n;return { isPrecacheFailureReason, dominantPrecacheFailure };"
+    );
+    const fns = factory(stubSelf) as {
+      isPrecacheFailureReason: typeof isPrecacheFailureReason;
+      dominantPrecacheFailure: typeof dominantPrecacheFailure;
+    };
+    expect(fns.isPrecacheFailureReason("network")).toBe(true);
+    expect(fns.isPrecacheFailureReason("no-precache")).toBe(true);
+    expect(fns.isPrecacheFailureReason("timeout")).toBe(false);
+    expect(fns.isPrecacheFailureReason(null)).toBe(false);
+    expect(fns.dominantPrecacheFailure({ network: true, http: true })).toBe("network");
+    expect(fns.dominantPrecacheFailure({ http: true })).toBe("http");
+    expect(fns.dominantPrecacheFailure({})).toBe("incomplete");
   });
 });

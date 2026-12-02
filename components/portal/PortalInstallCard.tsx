@@ -1,10 +1,18 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useReducer, useState } from "react";
 import {
   readOfflineRemoved,
   writeOfflineRemoved,
 } from "@/lib/portal/offline-optout";
+import {
+  INITIAL_SAVE_STATUS,
+  SAVE_TIMEOUT_MS,
+  isSaveFailureReason,
+  parseSaveFailed,
+  reduceSaveStatus,
+  saveFailureCopy,
+} from "@/lib/portal/save-status";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -72,12 +80,10 @@ function writeFlag(key: string): void {
   }
 }
 
-interface CacheStatus {
-  ready: boolean;
-  updatedAt: string | null;
-  /** Member removed this portal from the device (pwa R11). */
-  optedOut: boolean;
-}
+// Save state (saving / ready / failed / removed) lives in the
+// pure reducer in lib/portal/save-status (pwa R8): the worker
+// reports ready/failed/removed, and a page-side timeout bounds
+// the saving state so the spinner always resolves.
 
 /**
  * Install / offline-ready card at the top of the portal wall.
@@ -107,8 +113,10 @@ export default function PortalInstallCard({
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
   const [installedFlag, setInstalledFlag] = useState(false);
   const [showIOSSheet, setShowIOSSheet] = useState(false);
-  const [status, setStatus] = useState<CacheStatus | null>(null);
-  const [optedOut, setOptedOut] = useState(false);
+  const [saveStatus, dispatchSave] = useReducer(
+    reduceSaveStatus,
+    INITIAL_SAVE_STATUS
+  );
   const [copied, setCopied] = useState(false);
 
   const wallUrl = `/portal/${slug}`;
@@ -136,14 +144,14 @@ export default function PortalInstallCard({
     // Removed from this device: never probe the caches for a
     // portal the member removed (pwa R11).
     if (readOfflineRemoved(slug)) {
-      setStatus({ ready: false, updatedAt: null, optedOut: true });
+      dispatchSave({ type: "removed" });
       return;
     }
     // No controlling worker yet: fall back to a direct cache probe.
     if ("caches" in window) {
       caches
         .match(wallUrl)
-        .then((hit) => setStatus({ ready: !!hit, updatedAt: null, optedOut: false }))
+        .then((hit) => dispatchSave({ type: "probe", ready: !!hit }))
         .catch(() => {});
     }
   }, [slug, wallUrl]);
@@ -153,7 +161,7 @@ export default function PortalInstallCard({
     setDismissed(readFlag(`mct-install-dismissed-${slug}`));
     setNudgeDismissed(readFlag(`mct-nudge-dismissed-${slug}`));
     setInstalledFlag(readFlag(`mct-installed-${slug}`));
-    setOptedOut(readOfflineRemoved(slug));
+    if (readOfflineRemoved(slug)) dispatchSave({ type: "removed" });
 
     const onPrompt = (e: Event) => {
       e.preventDefault();
@@ -168,16 +176,25 @@ export default function PortalInstallCard({
         ready?: boolean;
         optedOut?: boolean;
         updatedAt?: string | null;
+        saveFailed?: unknown;
+        reason?: unknown;
       } | null;
       if (!data || data.slug !== slug) return;
       if (data.type === "mct-status-reply") {
         const removed = !!data.optedOut;
         if (removed) writeOfflineRemoved(slug, true);
-        setOptedOut(removed);
-        setStatus({
+        dispatchSave({
+          type: "status-reply",
           ready: !!data.ready,
-          updatedAt: data.updatedAt ?? null,
           optedOut: removed,
+          updatedAt: data.updatedAt ?? null,
+          saveFailed: parseSaveFailed(data.saveFailed),
+        });
+      }
+      if (data.type === "mct-cache-failed") {
+        dispatchSave({
+          type: "cache-failed",
+          reason: isSaveFailureReason(data.reason) ? data.reason : "incomplete",
         });
       }
     };
@@ -186,14 +203,22 @@ export default function PortalInstallCard({
     const onReady = (event: Event) => {
       const detail = (event as CustomEvent<{ slug?: string; updatedAt?: string | null }>).detail;
       if (detail?.slug !== slug) return;
-      setOptedOut(false);
-      setStatus({
-        ready: true,
+      dispatchSave({
+        type: "cache-ready",
         updatedAt: detail.updatedAt ?? new Date().toISOString(),
-        optedOut: false,
       });
     };
     window.addEventListener("mct-cache-ready", onReady);
+
+    const onFailed = (event: Event) => {
+      const detail = (event as CustomEvent<{ slug?: string; reason?: unknown }>).detail;
+      if (detail?.slug !== slug) return;
+      dispatchSave({
+        type: "cache-failed",
+        reason: isSaveFailureReason(detail.reason) ? detail.reason : "incomplete",
+      });
+    };
+    window.addEventListener("mct-cache-failed", onFailed);
 
     askStatus();
 
@@ -201,10 +226,25 @@ export default function PortalInstallCard({
       window.removeEventListener("beforeinstallprompt", onPrompt);
       navigator.serviceWorker?.removeEventListener("message", onSwMessage);
       window.removeEventListener("mct-cache-ready", onReady);
+      window.removeEventListener("mct-cache-failed", onFailed);
     };
   }, [slug, askStatus]);
 
-  const ready = status?.ready === true;
+  // Bounded wait (pwa R8): if no terminal status lands while
+  // saving — worker died, hung fetch, no session on first launch
+  // — leave the saving state for the failure state. A fill that
+  // completes later still flips the card to ready.
+  useEffect(() => {
+    if (saveStatus.phase !== "saving") return;
+    const timer = setTimeout(
+      () => dispatchSave({ type: "timeout" }),
+      SAVE_TIMEOUT_MS
+    );
+    return () => clearTimeout(timer);
+  }, [saveStatus.phase]);
+
+  const ready = saveStatus.phase === "ready";
+  const optedOut = saveStatus.phase === "removed";
 
   const dismissCard = () => {
     writeFlag(`mct-install-dismissed-${slug}`);
@@ -236,8 +276,7 @@ export default function PortalInstallCard({
       body: JSON.stringify({ portalId, offlineReady: false }),
       keepalive: true,
     }).catch(() => {});
-    setStatus({ ready: false, updatedAt: null, optedOut: true });
-    setOptedOut(true);
+    dispatchSave({ type: "removed" });
   };
 
   const enableOffline = () => {
@@ -246,8 +285,16 @@ export default function PortalInstallCard({
     // stamps again when the worker reports the cache complete.
     writeOfflineRemoved(slug, false);
     postToWorker({ type: "mct-enable-offline", slug });
-    setStatus({ ready: false, updatedAt: null, optedOut: false });
-    setOptedOut(false);
+    dispatchSave({ type: "reenabled" });
+  };
+
+  const retrySave = () => {
+    // Failure recovery (pwa R8): back to saving (which re-arms
+    // the timeout) and ask the worker to run the fill again. A
+    // verified fill clears the failure and stamps readiness via
+    // the usual mct-cache-ready beacon.
+    dispatchSave({ type: "retry" });
+    postToWorker({ type: "mct-precache", slug });
   };
 
   const copyLink = async () => {
@@ -310,7 +357,7 @@ export default function PortalInstallCard({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
             <span className="text-sm font-medium text-gray-900">
               Saved offline
-              {status?.updatedAt ? ` · updated ${relativeTime(status.updatedAt)}` : ""}
+              {saveStatus.updatedAt ? ` · updated ${relativeTime(saveStatus.updatedAt)}` : ""}
             </span>
             <button
               type="button"
@@ -318,6 +365,19 @@ export default function PortalInstallCard({
               className="text-xs text-gray-500 underline hover:text-gray-700"
             >
               Remove from this device
+            </button>
+          </div>
+        ) : saveStatus.phase === "failed" ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
+            <span className="text-sm text-gray-700">
+              {saveFailureCopy(saveStatus.failReason)}
+            </span>
+            <button
+              type="button"
+              onClick={retrySave}
+              className="text-xs text-gray-500 underline hover:text-gray-700"
+            >
+              Try again
             </button>
           </div>
         ) : (

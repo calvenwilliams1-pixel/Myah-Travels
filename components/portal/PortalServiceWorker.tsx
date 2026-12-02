@@ -5,6 +5,7 @@ import {
   readOfflineRemoved,
   writeOfflineRemoved,
 } from "@/lib/portal/offline-optout";
+import { isSaveFailureReason } from "@/lib/portal/save-status";
 
 /**
  * Registers the portal offline service worker (scope /portal/) and
@@ -68,8 +69,28 @@ export default function PortalServiceWorker({
         revision?: number | null;
         itineraries?: { id: number; revision: number | null }[];
         updatedAt?: string | null;
+        reason?: unknown;
       } | null;
       if (!data || data.slug !== slug) return;
+
+      if (data.type === "mct-cache-failed") {
+        // Save failed (pwa R8): broadcast so the install card can
+        // leave "Saving your trip…" for the failure state. Never
+        // beacon — offline-ready stamps only from mct-cache-ready
+        // below. A removed portal shows no failure UI.
+        if (readOfflineRemoved(slug)) return;
+        window.dispatchEvent(
+          new CustomEvent("mct-cache-failed", {
+            detail: {
+              slug,
+              reason: isSaveFailureReason(data.reason)
+                ? data.reason
+                : "incomplete",
+            },
+          })
+        );
+        return;
+      }
 
       if (data.type === "mct-status-reply") {
         if (typeof data.revision === "number") revisionRef.current = data.revision;
