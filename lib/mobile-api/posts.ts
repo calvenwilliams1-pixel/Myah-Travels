@@ -22,7 +22,6 @@ import { posts, postTags, postVersions, tags } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { generateSlug, normaliseTagName } from "@/lib/content";
 import { cleanSocialUrl } from "@/lib/social";
-import { isBlockEmpty } from "@/lib/blocks/validate";
 import { buildPublicUrl } from "@/lib/media/url";
 import {
   PhotoPathSchema,
@@ -35,7 +34,6 @@ import {
   autoExcerpt,
   classifyForPhone,
   createMobilePostContent,
-  docPlainText,
   featuredThumb320,
   isRoundTripStable,
   parseMobilePostContent,
@@ -59,6 +57,7 @@ import {
 import type { BlockData, Template } from "@/types/blocks";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
 import { restoreDeletedPost } from "@/lib/posts/restore";
+import { postContentHasWords } from "@/lib/posts/readiness";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PostRow = typeof posts.$inferSelect;
@@ -907,6 +906,29 @@ export function patchPostComposite(
     }
   }
 
+  // Scheduled posts keep their readiness (bug-hunt pass1-booking
+  // R4): scheduling checked title + words, but this edit path had
+  // no re-check, so a scheduled post could be emptied from the
+  // phone and the publish job would still flip it live. Refuse
+  // the emptying edit instead — the post stays scheduled and
+  // valid, and unscheduling is one tap away if she wants it back
+  // as a draft. Meta-only edits (no title/content change) are
+  // not blocked.
+  if (
+    row.status === "scheduled" &&
+    (patch.title !== undefined || patch.content !== undefined)
+  ) {
+    const nextTitle = patch.title ?? row.title;
+    const nextContent = patch.content ?? row.content;
+    if (!nextTitle.trim() || !postContentHasWords(nextContent)) {
+      throw new MobileApiError(
+        422,
+        "validation_failed",
+        "This post is scheduled to go live. It needs words before it can publish."
+      );
+    }
+  }
+
   const updated = applyUpdate(tx, row, input.expectedRevision, patch);
   const storedTags =
     input.tagNames !== undefined
@@ -1011,30 +1033,9 @@ export function parseRevisionInput(body: unknown): RevisionInput {
 }
 
 function contentHasWords(row: PostRow): boolean {
-  const parsed = parseMobilePostContent(row.content);
-  if (parsed.kind === "blocks") {
-    // First-body words count; so does any filled section (a rich
-    // post whose writing waits for the computer can still publish
-    // once a section has content). The title block never counts —
-    // a titled-but-empty post must still refuse to publish.
-    if (docPlainText(parsed.doc).length > 0) return true;
-    return parsed.blocks.some(
-      (b) => b.type !== "title" && !isBlockEmpty(b)
-    );
-  }
-  if (parsed.kind === "legacy-doc") {
-    return docPlainText(parsed.doc).length > 0;
-  }
-  // Refused shapes: any non-empty block counts.
-  try {
-    const raw = JSON.parse(row.content) as { blocks?: BlockData[] };
-    if (Array.isArray(raw.blocks)) {
-      return raw.blocks.some((b) => !isBlockEmpty(b));
-    }
-  } catch {
-    // fall through
-  }
-  return row.content.trim().length > 0;
+  // Shared with the publish job and the scheduled-edit guard
+  // (lib/posts/readiness) so every surface applies the same bar.
+  return postContentHasWords(row.content);
 }
 
 export function publishPostComposite(

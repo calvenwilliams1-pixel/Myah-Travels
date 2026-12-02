@@ -87,19 +87,16 @@ afterAll(async () => {
 
 describe("publishScheduledPosts clears scheduledAt (R3)", () => {
   it("publishes a due post once, clears its schedule, indexes it", async () => {
-    const slug = `r3-job-${uniq()}`;
-    const [row] = await db
-      .insert(posts)
-      .values({
-        title: `R3 job ${uniq()}`,
-        slug,
-        content: JSON.stringify({ blocks: [], templateId: "story" }),
-        status: "scheduled",
-        scheduledAt: PAST,
-        revision: 3,
-      })
-      .returning();
-    createdIds.push(row.id);
+    // A real post with words (the job re-validates readiness since
+    // R4 — an empty fixture would now be skipped, by design),
+    // parked due at revision 3.
+    const post = makeWritablePost();
+    const slug = post.slug;
+    await db
+      .update(posts)
+      .set({ status: "scheduled", scheduledAt: PAST, revision: 3 })
+      .where(eq(posts.id, post.id));
+    const row = await rowOf(post.id);
     expect(searchCount(row.id)).toBe(0);
 
     const first = await publishScheduledPosts();

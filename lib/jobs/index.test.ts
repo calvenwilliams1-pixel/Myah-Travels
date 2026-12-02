@@ -7,18 +7,42 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { posts } from "@/drizzle/schema";
 import { publishScheduledPosts } from "./index";
+import { serializeBodyContent } from "@/lib/editor/body-content";
 
 const createdIds: number[] = [];
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+// A post with real words — the job re-validates readiness since
+// R4, so an empty fixture would (correctly) be skipped.
+function contentWithWords(title: string): string {
+  const doc = {
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "words" }] },
+    ],
+  };
+  return JSON.stringify({
+    blocks: [
+      { id: "t1", type: "title", data: { text: title, level: 1 } },
+      {
+        id: "b1",
+        type: "body",
+        data: { tiptapJson: serializeBodyContent(JSON.stringify(doc)) },
+      },
+    ],
+    templateId: "story",
+  });
+}
+
 async function makeScheduledPost(scheduledAt: string) {
   const slug = `sliceb-job-${uniq()}`;
+  const title = `SliceB job ${uniq()}`;
   const [row] = await db
     .insert(posts)
     .values({
-      title: `SliceB job ${uniq()}`,
+      title,
       slug,
-      content: JSON.stringify({ blocks: [], templateId: "story" }),
+      content: contentWithWords(title),
       status: "scheduled",
       scheduledAt,
       revision: 3,

@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { emailQueue, portalMagicLinks, portalSessions, posts, guides, reviews, clients, media, portalMembers, portalNotices, portalDocuments, portalFaqs } from "@/drizzle/schema";
-import { eq, and, isNull, isNotNull, lte, or, sql } from "drizzle-orm";
+import { eq, and, inArray, isNull, isNotNull, lte, or, sql } from "drizzle-orm";
 import { processEmailQueue } from "@/lib/email";
+import { postReadyToPublish } from "@/lib/posts/readiness";
 
 export async function runEmailProcessor(batchSize = 50) {
   console.log("Processing email queue...");
@@ -149,7 +150,7 @@ export async function publishScheduledPosts() {
     // Slugs of the posts about to go live, so the caller can
     // revalidate their public pages (parity slice B).
     const due = tx
-      .select({ slug: posts.slug })
+      .select({ id: posts.id, slug: posts.slug, title: posts.title, content: posts.content })
       .from(posts)
       .where(and(
         eq(posts.status, "scheduled"),
@@ -159,18 +160,35 @@ export async function publishScheduledPosts() {
       ))
       .all();
 
+    // Re-validate readiness before publishing (bug-hunt
+    // pass1-booking R4): scheduling checked title + words at
+    // schedule time, but a post emptied afterwards must not go
+    // live empty. A due post that fails stays scheduled — fix
+    // the words and the next tick publishes it. Never deleted,
+    // never silently published.
+    const ready = due.filter((p) => postReadyToPublish(p));
+    const skipped = due.length - ready.length;
+    if (skipped > 0) {
+      console.log(`Scheduled posts skipped (not ready to publish): ${skipped}`);
+    }
+
     // scheduledAt is cleared on publish (bug-hunt pass1-booking R3):
     // a published row must not keep its past schedule time, or a
     // later unpublish/restore cycle can re-arm the job on stale data.
-    const postResult = tx.update(posts)
-      .set({ status: "published", publishedAt: now, scheduledAt: null, revision: sql`${posts.revision} + 1` })
-      .where(and(
-        eq(posts.status, "scheduled"),
-        isNull(posts.deletedAt),
-        isNotNull(posts.scheduledAt),
-        lte(posts.scheduledAt, now)
-      ))
-      .run();
+    let postChanges = 0;
+    if (ready.length > 0) {
+      const postResult = tx.update(posts)
+        .set({ status: "published", publishedAt: now, scheduledAt: null, revision: sql`${posts.revision} + 1` })
+        .where(and(
+          inArray(posts.id, ready.map((p) => p.id)),
+          eq(posts.status, "scheduled"),
+          isNull(posts.deletedAt),
+          isNotNull(posts.scheduledAt),
+          lte(posts.scheduledAt, now)
+        ))
+        .run();
+      postChanges = postResult.changes ?? 0;
+    }
 
     const guideResult = tx.update(guides)
       .set({ status: "published", publishedAt: now, scheduledAt: null })
@@ -192,8 +210,8 @@ export async function publishScheduledPosts() {
       ))
       .run();
 
-    const total = (postResult.changes ?? 0) + (guideResult.changes ?? 0) + (reviewResult.changes ?? 0);
+    const total = postChanges + (guideResult.changes ?? 0) + (reviewResult.changes ?? 0);
     console.log(`Scheduled posts published: ${total}`);
-    return { total, postSlugs: due.map((d) => d.slug) };
+    return { total, postSlugs: ready.map((d) => d.slug) };
   });
 }
