@@ -22,6 +22,10 @@ import {
 } from "./templates";
 import { parseMobilePostContent } from "@/lib/posts/mobile-content";
 import { STARTER_TEMPLATES } from "@/lib/blocks/templates";
+import { validateRequiredBlocks } from "@/lib/blocks/validate";
+import { serializeBodyContent } from "@/lib/editor/body-content";
+import type { StoredTemplateMetadata } from "@/lib/blocks/template-store";
+import type { BlockData, Template, TemplateSection } from "@/types/blocks";
 
 const postIds: number[] = [];
 const templateSlugs: string[] = [];
@@ -426,5 +430,222 @@ describe("template manager writes", () => {
     // (desktop deleteTemplateFromDb behaves the same).
     const del = tx((t) => deleteTemplateComposite(t, "sliceb-does-not-exist"));
     expect((del.payload as any).ok).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Risky fix (pass1-booking R9): a phone arrangement edit must not
+// reset desktop-set section rules (optional/labels/custom caps).
+// ---------------------------------------------------------------------
+
+describe("arrangement edit preserves section rules (R9)", () => {
+  let storyRowBeforeR9: typeof templates.$inferSelect | undefined;
+
+  beforeAll(async () => {
+    storyRowBeforeR9 = (
+      await db.select().from(templates).where(eq(templates.slug, "story"))
+    )[0];
+  });
+
+  afterAll(async () => {
+    await db.delete(templates).where(eq(templates.slug, "story"));
+    if (storyRowBeforeR9) {
+      await db.insert(templates).values(storyRowBeforeR9);
+    }
+  });
+
+  async function insertCustomTemplate(
+    sections: TemplateSection[],
+    layout: string[]
+  ): Promise<string> {
+    const slug = `r9-${uniq()}`;
+    const meta: StoredTemplateMetadata = {
+      version: 1,
+      name: `R9 ${slug}`,
+      description: "R9 fixture",
+      themeVariant: "minimal",
+      sections,
+      layout: layout as StoredTemplateMetadata["layout"],
+    };
+    const now = new Date().toISOString();
+    await db.insert(templates).values({
+      name: meta.name,
+      slug,
+      contentType: "post",
+      layoutData: JSON.stringify(meta),
+      version: 1,
+      isBuiltIn: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    templateSlugs.push(slug);
+    return slug;
+  }
+
+  async function readSections(slug: string): Promise<TemplateSection[]> {
+    const [row] = await db.select().from(templates).where(eq(templates.slug, slug));
+    const meta = JSON.parse(row.layoutData) as StoredTemplateMetadata;
+    return meta.sections;
+  }
+
+  const desktopSections: TemplateSection[] = [
+    { id: "d-title", type: "title", label: "Headline", state: "required", maxCount: 1 },
+    { id: "d-body", type: "body", label: "Story", state: "required", maxCount: 99 },
+    { id: "d-quote", type: "quote", label: "Pull Quote", state: "optional", maxCount: 5 },
+    { id: "d-gallery", type: "gallery", label: "Photos", state: "optional", maxCount: 3 },
+  ];
+
+  it("optional section, label and custom maxCount survive a phone arrangement edit", async () => {
+    const slug = await insertCustomTemplate(desktopSections, ["title", "body", "quote", "gallery"]);
+    tx((t) =>
+      updateTemplateComposite(
+        t,
+        slug,
+        parseTemplateWrite({ name: `R9 ${slug}`, layout: ["title", "quote", "body", "gallery"] })
+      )
+    );
+    const sections = await readSections(slug);
+    expect(sections.map((s) => s.type)).toEqual(["title", "quote", "body", "gallery"]);
+    expect(sections.find((s) => s.type === "quote")).toMatchObject({
+      label: "Pull Quote",
+      state: "optional",
+      maxCount: 5,
+    });
+    expect(sections.find((s) => s.type === "gallery")).toMatchObject({
+      label: "Photos",
+      state: "optional",
+      maxCount: 3,
+    });
+    expect(sections.find((s) => s.type === "body")).toMatchObject({
+      label: "Story",
+      state: "required",
+      maxCount: 99,
+    });
+    expect(sections.find((s) => s.type === "title")?.label).toBe("Headline");
+  });
+
+  it("maxCount is raised when the new layout uses more of a type than the old cap", async () => {
+    const slug = await insertCustomTemplate(
+      [
+        { id: "d-body", type: "body", label: "Story", state: "required", maxCount: 2 },
+        { id: "d-quote", type: "quote", label: "Pull Quote", state: "optional", maxCount: 1 },
+      ],
+      ["body", "quote"]
+    );
+    tx((t) =>
+      updateTemplateComposite(
+        t,
+        slug,
+        parseTemplateWrite({
+          name: `R9 ${slug}`,
+          layout: ["body", "body", "body", "body", "quote", "quote", "quote"],
+        })
+      )
+    );
+    const sections = await readSections(slug);
+    expect(sections.find((s) => s.type === "body")?.maxCount).toBe(4);
+    expect(sections.find((s) => s.type === "quote")).toMatchObject({
+      label: "Pull Quote",
+      state: "optional",
+      maxCount: 3,
+    });
+  });
+
+  it("a type newly added to the layout defaults to required with a blank label", async () => {
+    const slug = await insertCustomTemplate(desktopSections, ["title", "body", "quote", "gallery"]);
+    tx((t) =>
+      updateTemplateComposite(
+        t,
+        slug,
+        parseTemplateWrite({ name: `R9 ${slug}`, layout: ["title", "body", "verdict"] })
+      )
+    );
+    const sections = await readSections(slug);
+    expect(sections.find((s) => s.type === "verdict")).toMatchObject({
+      label: "",
+      state: "required",
+      maxCount: 1,
+    });
+    // Existing types keep their rules alongside the new one.
+    expect(sections.find((s) => s.type === "body")?.label).toBe("Story");
+  });
+
+  it("a type removed from the layout drops its rules", async () => {
+    const slug = await insertCustomTemplate(desktopSections, ["title", "body", "quote", "gallery"]);
+    tx((t) =>
+      updateTemplateComposite(
+        t,
+        slug,
+        parseTemplateWrite({ name: `R9 ${slug}`, layout: ["title", "body"] })
+      )
+    );
+    const sections = await readSections(slug);
+    expect(sections.map((s) => s.type)).toEqual(["title", "body"]);
+  });
+
+  it("publish validation is unchanged: missing a formerly-optional section still validates", async () => {
+    const slug = await insertCustomTemplate(desktopSections, ["title", "body", "quote", "gallery"]);
+    tx((t) =>
+      updateTemplateComposite(
+        t,
+        slug,
+        parseTemplateWrite({ name: `R9 ${slug}`, layout: ["title", "body", "quote", "gallery"] })
+      )
+    );
+    const sections = await readSections(slug);
+    const template: Template = {
+      id: slug,
+      name: `R9 ${slug}`,
+      description: "",
+      sections,
+    };
+    const filledBody = serializeBodyContent(
+      JSON.stringify({
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: "Words here" }] }],
+      })
+    );
+    const blocks: BlockData[] = [
+      { id: "b1", type: "title", data: { text: "A headline", level: 1 } },
+      { id: "b2", type: "body", data: { tiptapJson: filledBody } },
+    ];
+    // No quote/gallery blocks — both are optional, so nothing is missing.
+    expect(validateRequiredBlocks(blocks, template)).toEqual([]);
+  });
+
+  it("an update without a layout leaves sections untouched", async () => {
+    const slug = await insertCustomTemplate(desktopSections, ["title", "body", "quote", "gallery"]);
+    tx((t) =>
+      updateTemplateComposite(t, slug, parseTemplateWrite({ name: `R9 ${slug} renamed` }))
+    );
+    const sections = await readSections(slug);
+    expect(sections).toEqual(desktopSections);
+  });
+
+  it("editing a starter's arrangement on the phone preserves the starter's rules", async () => {
+    const starter = STARTER_TEMPLATES.find((t) => t.id === "story")!;
+    tx((t) =>
+      updateTemplateComposite(
+        t,
+        "story",
+        parseTemplateWrite({
+          name: starter.name,
+          description: starter.description ?? "",
+          themeVariant: starter.themeVariant ?? "minimal",
+          layout: ["title", "body", "quote"],
+        })
+      )
+    );
+    const sections = await readSections("story");
+    expect(sections.find((s) => s.type === "quote")).toMatchObject({
+      label: "Pull Quote",
+      state: "optional",
+      maxCount: 5,
+    });
+    expect(sections.find((s) => s.type === "body")).toMatchObject({
+      label: "Main Content",
+      state: "required",
+      maxCount: 99,
+    });
   });
 });

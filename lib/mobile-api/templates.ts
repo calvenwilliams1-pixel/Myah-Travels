@@ -330,11 +330,15 @@ export function updateTemplateComposite(
     name: input.name,
     description: input.description ?? current.description,
     themeVariant: input.themeVariant ?? current.themeVariant,
-    // A new arrangement re-derives the rules layer (desktop
-    // builder parity); without one, sections stay as they were.
+    // A new arrangement re-derives the rules layer from the layout
+    // but preserves the template's existing per-type rules
+    // (optional/labels/caps set on the desktop) — the phone only
+    // edits the arrangement, so it must not silently tighten
+    // publish validation. Without a layout, sections stay as they
+    // were.
     sections:
       input.layout !== undefined && layout
-        ? sectionsFromLayout(layout)
+        ? sectionsFromLayout(layout, current.sections)
         : current.sections,
     ...(layout && layout.length > 0 ? { layout } : {}),
   };
