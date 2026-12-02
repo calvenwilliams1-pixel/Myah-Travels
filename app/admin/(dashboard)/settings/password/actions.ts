@@ -3,38 +3,39 @@
 import { db } from "@/lib/db";
 import { users } from "@/drizzle/schema";
 import { eq } from "drizzle-orm";
-import { getCurrentUser, hashPassword, verifyPassword, revokeTrustedDevices } from "@/lib/auth";
+import {
+  getCurrentSessionId,
+  getCurrentUser,
+  hashPassword,
+  invalidateOtherUserSessions,
+  revokeTrustedDevices,
+  verifyPassword,
+} from "@/lib/auth";
 import { revokePasswordResetTokens } from "@/lib/auth/password-reset";
+import {
+  clearPasswordChangeAttempts,
+  getPasswordChangeLockout,
+  PW_CHANGE_LOCKOUT_MS,
+  recordFailedPasswordChangeAttempt,
+} from "@/lib/auth/password-change-attempts";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_MINUTES = 15;
+const LOCKOUT_MINUTES = PW_CHANGE_LOCKOUT_MS / 60000;
 
-interface AttemptRecord {
-  count: number;
-  lockedUntil?: number;
-}
-
-function getAttempts(): AttemptRecord {
-  const cookieStore = cookies();
-  const raw = cookieStore.get("pw_change_attempts")?.value;
-  if (!raw) return { count: 0 };
+// The attempt counter used to live in a client cookie
+// (pw_change_attempts) — deletable, so the lockout was optional
+// (bug-hunt pass1-r1 R9). It now lives in the shared server-side
+// store that /m uses too. Clear any leftover cookie on sight.
+async function clearLegacyAttemptsCookie() {
   try {
-    return JSON.parse(raw);
+    const cookieStore = await cookies();
+    if (cookieStore.get("pw_change_attempts")) {
+      cookieStore.delete("pw_change_attempts");
+    }
   } catch {
-    return { count: 0 };
+    // Outside a request — nothing to clear.
   }
-}
-
-function setAttempts(record: AttemptRecord) {
-  const cookieStore = cookies();
-  cookieStore.set("pw_change_attempts", JSON.stringify(record), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    maxAge: 60 * LOCKOUT_MINUTES,
-  });
 }
 
 export async function changePasswordAction(formData: FormData) {
@@ -43,12 +44,16 @@ export async function changePasswordAction(formData: FormData) {
     redirect("/admin/login");
   }
 
-  const attempts = getAttempts();
+  await clearLegacyAttemptsCookie();
 
-  // Check if locked out
-  if (attempts.lockedUntil && attempts.lockedUntil > Date.now()) {
-    const remainingMinutes = Math.ceil((attempts.lockedUntil - Date.now()) / 60000);
-    return { error: `Too many attempts. Try again in ${remainingMinutes} minutes.` };
+  const userId = user.id;
+
+  // Check if locked out (shared server-side store — same one /m uses)
+  const lockout = getPasswordChangeLockout(userId);
+  if (lockout.locked) {
+    return {
+      error: `Too many attempts. Try again in ${lockout.remainingMinutes} minutes.`,
+    };
   }
 
   const currentPassword = formData.get("current_password") as string;
@@ -67,7 +72,6 @@ export async function changePasswordAction(formData: FormData) {
     return { error: "Password must be at least 8 characters" };
   }
 
-  const userId = user.id;
   const currentUser = await db.select().from(users).where(eq(users.id, userId)).limit(1);
 
   if (currentUser.length === 0) {
@@ -77,16 +81,13 @@ export async function changePasswordAction(formData: FormData) {
   const isValid = await verifyPassword(currentPassword, currentUser[0].passwordHash);
 
   if (!isValid) {
-    const newCount = attempts.count + 1;
-    if (newCount >= MAX_ATTEMPTS) {
-      setAttempts({
-        count: 0,
-        lockedUntil: Date.now() + LOCKOUT_MINUTES * 60000,
-      });
+    const result = recordFailedPasswordChangeAttempt(userId);
+    if (result.lockedNow) {
       return { error: `Too many failed attempts. Locked for ${LOCKOUT_MINUTES} minutes.` };
     }
-    setAttempts({ count: newCount });
-    return { error: `Current password is incorrect. ${MAX_ATTEMPTS - newCount} attempts remaining.` };
+    return {
+      error: `Current password is incorrect. ${result.attemptsRemaining} attempts remaining.`,
+    };
   }
 
   if (await verifyPassword(newPassword, currentUser[0].passwordHash)) {
@@ -94,7 +95,7 @@ export async function changePasswordAction(formData: FormData) {
   }
 
   // Reset attempts on success
-  setAttempts({ count: 0 });
+  clearPasswordChangeAttempts(userId);
 
   const newHash = await hashPassword(newPassword);
 
@@ -108,6 +109,11 @@ export async function changePasswordAction(formData: FormData) {
 
   // Any outstanding forgot-password links die with the old password.
   await revokePasswordResetTokens(userId);
+
+  // End every other session — a copied cookie or a session on
+  // another device must not survive a password change. The
+  // session making this request stays signed in.
+  await invalidateOtherUserSessions(userId, await getCurrentSessionId());
 
   return { success: true };
 }

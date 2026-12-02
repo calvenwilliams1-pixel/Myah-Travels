@@ -115,6 +115,37 @@ export async function destroySession(): Promise<void> {
   cookieStore.set(sessionCookie.name, sessionCookie.value, sessionCookie.attributes);
 }
 
+/**
+ * The current request's Lucia session id, or null outside a request
+ * (or when no session cookie is present).
+ */
+export async function getCurrentSessionId(): Promise<string | null> {
+  try {
+    const cookieStore = await cookies();
+    return cookieStore.get(lucia.sessionCookieName)?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * End every session for a user except the one making the request
+ * (bug-hunt pass1-r1 R6). Used after a password change so a session
+ * on another device — or a copied cookie — stops working, while
+ * the person changing their password stays signed in. When
+ * keepSessionId is null every session is ended (fail safe).
+ */
+export async function invalidateOtherUserSessions(
+  userId: number,
+  keepSessionId: string | null
+): Promise<void> {
+  const userSessions = await lucia.getUserSessions(userId.toString());
+  for (const session of userSessions) {
+    if (keepSessionId && session.id === keepSessionId) continue;
+    await lucia.invalidateSession(session.id);
+  }
+}
+
 // --- Pending TOTP (pre-2FA) login state -------------------------------------
 // When a TOTP-enabled user passes the password check, login must NOT create
 // a session yet. Instead it parks a short-lived pending record here and sets

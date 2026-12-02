@@ -34,8 +34,21 @@ import {
 import { addCertification, deleteCertification } from "@/lib/settings";
 import { getEmailQueueCounts, getFailedEmails, retryFailedEmails } from "@/lib/email";
 import { deleteEntity } from "@/lib/suggestions/entities";
-import { hashPassword, revokeTrustedDevices, verifyPassword } from "@/lib/auth";
+import {
+  getCurrentSessionId,
+  hashPassword,
+  invalidateOtherUserSessions,
+  revokeTrustedDevices,
+  verifyPassword,
+} from "@/lib/auth";
 import { revokePasswordResetTokens } from "@/lib/auth/password-reset";
+import {
+  clearPasswordChangeAttempts,
+  getPasswordChangeLockout,
+  recordFailedPasswordChangeAttempt,
+} from "@/lib/auth/password-change-attempts";
+
+export { resetPasswordAttempts } from "@/lib/auth/password-change-attempts";
 
 // ---------------------------------------------------------------------
 // Wording studio ("Words clients read")
@@ -496,23 +509,10 @@ export async function pruneStaleForMobile(
 }
 
 // ---------------------------------------------------------------------
-// Change password (desktop semantics; attempts kept in memory —
-// single Node process, same pattern as the TOTP pending store)
+// Change password (desktop semantics; attempts kept in the shared
+// server-side store in lib/auth/password-change-attempts, so the
+// lockout is the same one desktop Settings uses)
 // ---------------------------------------------------------------------
-
-const PW_MAX_ATTEMPTS = 5;
-const PW_LOCKOUT_MS = 15 * 60 * 1000;
-
-interface PwAttempts {
-  count: number;
-  lockedUntil?: number;
-}
-const pwAttempts = new Map<number, PwAttempts>();
-
-/** Test seam: clear one user's attempt record. */
-export function resetPasswordAttempts(userId: number): void {
-  pwAttempts.delete(userId);
-}
 
 const passwordSchema = z
   .object({
@@ -539,18 +539,20 @@ function pwError(message: string, field?: string): never {
 /**
  * Mirror of the desktop changePasswordAction: current password
  * required, new password 8+ and different, confirm must match,
- * 5 wrong tries locks for 15 minutes, and a successful change
- * revokes trusted devices and outstanding reset links. Plaintext
- * passwords are never logged or stored.
+ * 5 wrong tries locks for 15 minutes (shared store with desktop),
+ * and a successful change revokes trusted devices, outstanding
+ * reset links, and every other session — the session making the
+ * request stays signed in. Plaintext passwords are never logged
+ * or stored.
  */
 export async function changePasswordForMobile(
   input: PasswordInput,
-  userId: number
+  userId: number,
+  currentSessionId?: string | null
 ): Promise<{ status: number; payload: unknown }> {
-  const attempts = pwAttempts.get(userId) ?? { count: 0 };
-  if (attempts.lockedUntil && attempts.lockedUntil > Date.now()) {
-    const remainingMinutes = Math.ceil((attempts.lockedUntil - Date.now()) / 60000);
-    pwError(`Too many attempts. Try again in ${remainingMinutes} minutes.`);
+  const lockout = getPasswordChangeLockout(userId);
+  if (lockout.locked) {
+    pwError(`Too many attempts. Try again in ${lockout.remainingMinutes} minutes.`);
   }
   if (input.newPassword !== input.confirmPassword) {
     pwError("New passwords do not match", "confirmPassword");
@@ -564,14 +566,12 @@ export async function changePasswordForMobile(
 
   const isValid = await verifyPassword(input.currentPassword, rows[0].passwordHash);
   if (!isValid) {
-    const newCount = attempts.count + 1;
-    if (newCount >= PW_MAX_ATTEMPTS) {
-      pwAttempts.set(userId, { count: 0, lockedUntil: Date.now() + PW_LOCKOUT_MS });
+    const result = recordFailedPasswordChangeAttempt(userId);
+    if (result.lockedNow) {
       pwError(`Too many failed attempts. Locked for 15 minutes.`, "currentPassword");
     }
-    pwAttempts.set(userId, { count: newCount });
     pwError(
-      `Current password is incorrect. ${PW_MAX_ATTEMPTS - newCount} attempts remaining.`,
+      `Current password is incorrect. ${result.attemptsRemaining} attempts remaining.`,
       "currentPassword"
     );
   }
@@ -580,11 +580,18 @@ export async function changePasswordForMobile(
     pwError("New password must be different from your current password.", "newPassword");
   }
 
-  pwAttempts.set(userId, { count: 0 });
+  clearPasswordChangeAttempts(userId);
   const newHash = await hashPassword(input.newPassword);
   await db.update(users).set({ passwordHash: newHash }).where(eq(users.id, userId));
   await revokeTrustedDevices(userId);
   await revokePasswordResetTokens(userId);
+
+  // End every other session — a copied cookie or a session on
+  // another device must not survive a password change. The
+  // session making this request stays signed in.
+  const keepSessionId =
+    currentSessionId === undefined ? await getCurrentSessionId() : currentSessionId;
+  await invalidateOtherUserSessions(userId, keepSessionId);
 
   return { status: 200, payload: { ok: true } };
 }
