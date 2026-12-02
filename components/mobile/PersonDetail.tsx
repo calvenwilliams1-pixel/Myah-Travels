@@ -11,6 +11,7 @@ import type {
   PersonDetail,
   PersonNoteItem,
 } from "@/lib/mobile-api/clients";
+import { isPermanentOutboxRejection } from "@/lib/mobile-api/outbox";
 import { BackLink } from "@/components/ui/BackLink";
 
 /**
@@ -153,12 +154,16 @@ export default function PersonDetailScreen({
               );
             }
           }
-        } else if (res.status >= 400 && res.status < 500) {
-          // Server refused it for good — drop the queued copy.
+        } else if (isPermanentOutboxRejection(res.status)) {
+          // 422: the server rejected the note itself — it will
+          // never accept this one, so drop the queued copy and
+          // say so. Every other failure (401 expired session,
+          // 409, 429, 5xx) keeps the note queued below.
           items = items.filter((i) => i.clientId !== item.clientId);
           saveOutbox(items);
           if (item.personId === person.id) {
             setGlobalNotes((prev) => prev.filter((n) => n.clientId !== item.clientId));
+            setError(data?.error?.message ?? "A note couldn't be saved.");
           }
         } else {
           break;

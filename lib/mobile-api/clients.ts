@@ -622,7 +622,10 @@ const noteContentSchema = z.object({
 export function parseCreateNote(body: unknown): { content: string; portalId: number | null } {
   const parsed = noteContentSchema.safeParse(body);
   if (!parsed.success) {
-    throw new MobileApiError(400, "bad_request", "Write something first.");
+    // 422, not 400: the phone outbox drops a queued note only
+    // on 422 (see lib/mobile-api/outbox.ts); a 400 here would
+    // retry a permanently-invalid note forever.
+    throw new MobileApiError(422, "validation_failed", "Write something first.");
   }
   return { content: parsed.data.content, portalId: parsed.data.portalId ?? null };
 }

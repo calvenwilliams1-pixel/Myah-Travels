@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NotebookPen, Search, X } from "lucide-react";
 import type { MobileNotepadEntry } from "@/lib/mobile-api/portals";
+import { isPermanentOutboxRejection } from "@/lib/mobile-api/outbox";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
@@ -126,8 +127,11 @@ export default function NotepadScreen({
                 : [data.entry as MobileNotepadEntry, ...prev]
             );
           }
-        } else if (res.status >= 400 && res.status < 500) {
-          // The server will never accept this one — drop it loudly.
+        } else if (isPermanentOutboxRejection(res.status)) {
+          // 422: the server rejected the note itself — it will
+          // never accept this one, so drop it loudly. Every
+          // other failure (401 expired session, 409 archived
+          // portal, 429, 5xx) keeps the note queued below.
           items = items.filter((i) => i.clientId !== item.clientId);
           saveOutbox(items);
           if (item.portalId === portalId) {
