@@ -1,7 +1,15 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { updateItinerary } from "@/lib/itineraries";
-import { mobileError, mobileJson, requireMobileAuth } from "@/lib/mobile-api/http";
+import { withIdempotencyAsync } from "@/lib/mobile-api/people";
+import { updateItineraryThemeComposite } from "@/lib/mobile-api/itinerary-theme";
+import {
+  checkJsonContentType,
+  checkOrigin,
+  mobileError,
+  mobileJson,
+  requireIdempotencyKey,
+  requireMobileAuth,
+} from "@/lib/mobile-api/http";
 import { isThemePackId, serializeThemeArt } from "@/lib/theme/packs";
 import { isFontPairingId } from "@/lib/theme/font-pairings";
 import { PALETTES } from "@/lib/theme/palettes";
@@ -58,13 +66,22 @@ const ThemePatchSchema = z.object({
     .optional(),
 });
 
-/** PATCH /api/m/itineraries/:id/theme — set the trip's look from /m. */
+/**
+ * PATCH /api/m/itineraries/:id/theme — set the trip's look from /m.
+ * Carries the standard /api/m mutation contract (Origin +
+ * Idempotency-Key, claim-first idempotent execution) like every
+ * sibling route; a missing or soft-deleted itinerary is a 404
+ * (bug-hunt pass1-itinerary R8).
+ */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    await requireMobileAuth();
+    checkJsonContentType(req);
+    checkOrigin(req);
+    const user = await requireMobileAuth();
+    const key = requireIdempotencyKey(req);
     const id = Number(params.id);
     if (!id) return mobileJson({ error: "Invalid ID" }, 400);
     const body = await req.json().catch(() => null);
@@ -72,8 +89,18 @@ export async function PATCH(
     if (!parsed.success) {
       return mobileJson({ error: parsed.error.errors }, 400);
     }
-    await updateItinerary(id, parsed.data);
-    return mobileJson({ success: true });
+
+    const result = await withIdempotencyAsync({
+      key,
+      endpoint: `PATCH /api/m/itineraries/${id}/theme`,
+      userId: user.id,
+      body: parsed.data,
+      execute: () => updateItineraryThemeComposite(id, parsed.data),
+    });
+
+    return mobileJson(result.payload, result.status, {
+      ...(result.replayed ? { "Idempotency-Replayed": "true" } : {}),
+    });
   } catch (err) {
     return mobileError(err);
   }

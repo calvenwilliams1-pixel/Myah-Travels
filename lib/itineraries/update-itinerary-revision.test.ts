@@ -14,7 +14,7 @@
 // lib/auth/totp-enrollment.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { NextRequest } from "next/server";
 
 vi.mock("react", async (importOriginal) => {
@@ -48,6 +48,7 @@ vi.mock("next/navigation", () => ({
 
 import { db } from "@/lib/db";
 import {
+  idempotencyKeys,
   itineraries,
   portalItemViews,
   portalMembers,
@@ -70,6 +71,7 @@ import { PATCH as phoneThemePatch } from "@/app/api/m/itineraries/[id]/theme/rou
 const runId = Date.now();
 const createdPortalIds: number[] = [];
 const createdItineraryIds: number[] = [];
+const phoneIdemKeys: string[] = [];
 let fixtureUserId: number;
 
 beforeAll(async () => {
@@ -86,6 +88,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (phoneIdemKeys.length > 0) {
+    await db.delete(idempotencyKeys).where(inArray(idempotencyKeys.key, phoneIdemKeys));
+  }
   await db.delete(sessions).where(eq(sessions.userId, fixtureUserId));
   await db.delete(users).where(eq(users.id, fixtureUserId));
   for (const id of createdPortalIds) {
@@ -118,6 +123,23 @@ function jsonRequest(url: string, body: unknown): NextRequest {
   return new NextRequest(url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// /api/m mutations require Origin (checked against SITE_URL) and an
+// Idempotency-Key (Risky fix #27 brought the theme route in line).
+process.env.SITE_URL = "https://mycaltravels.example.test";
+function phoneJsonRequest(url: string, body: unknown): NextRequest {
+  const key = crypto.randomUUID();
+  phoneIdemKeys.push(key);
+  return new NextRequest(url, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://mycaltravels.example.test",
+      "Idempotency-Key": key,
+    },
     body: JSON.stringify(body),
   });
 }
@@ -256,7 +278,7 @@ describe("both surfaces bump through their routes (R3)", () => {
     const before = await revisionOf(itin.id);
 
     const res = await phoneThemePatch(
-      jsonRequest(`http://localhost/api/m/itineraries/${itin.id}/theme`, {
+      phoneJsonRequest(`http://localhost/api/m/itineraries/${itin.id}/theme`, {
         themePreset: "Alpine",
       }),
       { params: { id: String(itin.id) } }
@@ -265,7 +287,7 @@ describe("both surfaces bump through their routes (R3)", () => {
     expect(await revisionOf(itin.id)).toBe(before + 1);
 
     const res2 = await phoneThemePatch(
-      jsonRequest(`http://localhost/api/m/itineraries/${itin.id}/theme`, {
+      phoneJsonRequest(`http://localhost/api/m/itineraries/${itin.id}/theme`, {
         themePreset: "Alpine",
       }),
       { params: { id: String(itin.id) } }
@@ -281,7 +303,7 @@ describe("both surfaces bump through their routes (R3)", () => {
     const stale = await revisionOf(itin.id);
 
     const phoneRes = await phoneThemePatch(
-      jsonRequest(`http://localhost/api/m/itineraries/${itin.id}/theme`, {
+      phoneJsonRequest(`http://localhost/api/m/itineraries/${itin.id}/theme`, {
         timezone: "Asia/Tokyo",
       }),
       { params: { id: String(itin.id) } }

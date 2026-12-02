@@ -43,7 +43,10 @@ export default function LookSection({
     try {
       const res = await mutationFetch(`/api/m/itineraries/${itineraryId}/theme`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error("save failed");
@@ -56,7 +59,10 @@ export default function LookSection({
   async function onSaveLook(patchBody: LookPatch) {
     await mutationFetch(`/api/m/itineraries/${itineraryId}/theme`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
       body: JSON.stringify(patchBody),
     });
     router.refresh();
