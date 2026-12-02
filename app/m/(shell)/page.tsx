@@ -6,6 +6,9 @@ import { listPostsForMobile } from "@/lib/mobile-api/posts";
 import { listPortalsForMobile } from "@/lib/mobile-api/portals";
 import { getTripsOverview } from "@/lib/tracking";
 import { IconBadge, type IconBadgeTone } from "@/components/ui/IconBadge";
+import GuideCard from "@/components/mobile/GuideCard";
+import HomeActivity from "@/components/mobile/HomeActivity";
+import HomeStorage from "@/components/mobile/HomeStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +106,8 @@ export default async function MobileHomePage() {
         Tap a button to get started.
       </p>
 
+      <GuideCard />
+
       {postsTotal === 0 && (
         <Link
           href="/m/posts/new"
@@ -144,6 +149,11 @@ export default async function MobileHomePage() {
             </span>
           </Link>
         ))}
+      </div>
+
+      <div className="mt-3 space-y-3">
+        <HomeActivity />
+        <HomeStorage />
       </div>
     </div>
   );

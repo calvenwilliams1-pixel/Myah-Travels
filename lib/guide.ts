@@ -22,8 +22,14 @@ export interface GuideStep {
  * The getting-started steps, with `done` detected from the real state of
  * the site (a portal exists, a traveller was added, and so on) — the
  * guide ticks itself off as the owner actually does the work.
+ *
+ * Two surfaces, one detection (parity fix slice I, 2026-12-01): the
+ * desktop guide links into /admin, the phone guide into /m. Titles,
+ * lines, labels and done-detection are identical.
  */
-export async function getGuideSteps(): Promise<GuideStep[]> {
+async function buildGuideSteps(
+  surface: "desktop" | "mobile"
+): Promise<GuideStep[]> {
   const [portalRows, memberRows, itineraryRows, wallRows, postRows, welcomeContent, firstPortal] =
     await Promise.all([
       db.select({ c: count() }).from(portals).where(isNull(portals.deletedAt)),
@@ -48,7 +54,25 @@ export async function getGuideSteps(): Promise<GuideStep[]> {
 
   const hasPortal = (portalRows[0]?.c ?? 0) > 0;
   const portalId = firstPortal[0]?.id;
-  const portalHref = portalId ? `/admin/portals/${portalId}` : "/admin/portals/new";
+
+  const hrefs =
+    surface === "desktop"
+      ? {
+          portal: "/admin/portals/new",
+          portalOpen: portalId ? `/admin/portals/${portalId}` : "/admin/portals/new",
+          itinerary: portalId
+            ? `/admin/portals/${portalId}/itinerary`
+            : "/admin/itineraries",
+          homepage: "/admin/homepage",
+          post: "/admin/posts/new",
+        }
+      : {
+          portal: "/m/portals",
+          portalOpen: portalId ? `/m/portals/${portalId}` : "/m/portals",
+          itinerary: portalId ? `/m/portals/${portalId}` : "/m/trips",
+          homepage: "/m/welcome",
+          post: "/m/posts/new",
+        };
 
   return [
     {
@@ -56,7 +80,7 @@ export async function getGuideSteps(): Promise<GuideStep[]> {
       title: "Create a portal",
       line: "One portal for each trip or group. It's the private page your travellers will see.",
       actionLabel: "Create a portal",
-      href: "/admin/portals/new",
+      href: hrefs.portal,
       done: hasPortal,
     },
     {
@@ -64,7 +88,7 @@ export async function getGuideSteps(): Promise<GuideStep[]> {
       title: "Add your travellers",
       line: "Add each person with their email. They get their own private link automatically — no passwords for them to remember.",
       actionLabel: hasPortal ? "Open your portal" : "See the portals",
-      href: portalHref,
+      href: hrefs.portalOpen,
       done: (memberRows[0]?.c ?? 0) > 0,
     },
     {
@@ -72,7 +96,7 @@ export async function getGuideSteps(): Promise<GuideStep[]> {
       title: "Build the itinerary",
       line: "Add the days, flights and plans. It saves as you type — you can't lose your work.",
       actionLabel: hasPortal ? "Open the itinerary" : "Open the itinerary library",
-      href: portalId ? `/admin/portals/${portalId}/itinerary` : "/admin/itineraries",
+      href: hrefs.itinerary,
       done: (itineraryRows[0]?.c ?? 0) > 0,
     },
     {
@@ -80,7 +104,7 @@ export async function getGuideSteps(): Promise<GuideStep[]> {
       title: "Share it on the wall",
       line: "Put the itinerary on the portal's wall, and your travellers can see it the moment they open their link.",
       actionLabel: "Open your portal",
-      href: portalHref,
+      href: hrefs.portalOpen,
       done: (wallRows[0]?.c ?? 0) > 0,
     },
     {
@@ -88,7 +112,7 @@ export async function getGuideSteps(): Promise<GuideStep[]> {
       title: "Make the homepage yours",
       line: "Your welcome photo and your words at the top of your site. Pick a layout you like — it always looks right, on phones too.",
       actionLabel: "Open the Homepage editor",
-      href: "/admin/homepage",
+      href: hrefs.homepage,
       done: !!welcomeContent,
     },
     {
@@ -96,10 +120,19 @@ export async function getGuideSteps(): Promise<GuideStep[]> {
       title: "Write your first post",
       line: "Posts show up on your homepage for everyone to read, sorted by the template you wrote them with.",
       actionLabel: "Write a post",
-      href: "/admin/posts/new",
+      href: hrefs.post,
       done: (postRows[0]?.c ?? 0) > 0,
     },
   ];
+}
+
+export async function getGuideSteps(): Promise<GuideStep[]> {
+  return buildGuideSteps("desktop");
+}
+
+/** Same steps, phone destinations — for the /m guide (slice I). */
+export async function getGuideStepsForMobile(): Promise<GuideStep[]> {
+  return buildGuideSteps("mobile");
 }
 
 /**

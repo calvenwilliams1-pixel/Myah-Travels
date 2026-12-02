@@ -331,6 +331,12 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
           {saveNote && (
             <span className="text-sm text-gray-500 hidden sm:inline">{saveNote}</span>
           )}
+          <Button
+            variant="ghost"
+            onClick={() => router.push(`/admin/posts/${postId}/versions`)}
+          >
+            Earlier versions
+          </Button>
           <Button variant="ghost" onClick={() => router.back()}>
             Back
           </Button>

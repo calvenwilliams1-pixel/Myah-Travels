@@ -57,6 +57,7 @@ import {
   ChevronUp,
   Clock,
   Heading2,
+  History,
   Image as ImageIcon,
   ListChecks,
   Megaphone,
@@ -2142,6 +2143,21 @@ export default function MobilePostEditor({
         </span>
         <Icon icon={ChevronRight} size={16} className="text-ui-subtle shrink-0" />
       </button>
+
+      {/* Earlier versions (parity slice I): saved snapshots + put-back. */}
+      <Link
+        href={`/m/posts/${postId}/versions`}
+        className="mb-3 w-full text-left bg-surface border border-ui-border rounded-ui shadow-card px-3 py-2 min-h-11 font-sans text-ui-secondary text-ui-muted flex items-center gap-3 transition duration-press active:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+      >
+        <Icon icon={History} size={18} className="text-ui-subtle shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="font-medium text-ui-text">Earlier versions</span>
+          <span className="block text-ui-caption text-ui-subtle truncate">
+            Put back older words
+          </span>
+        </span>
+        <Icon icon={ChevronRight} size={16} className="text-ui-subtle shrink-0" />
+      </Link>
 
       {editable ? (
         <>
