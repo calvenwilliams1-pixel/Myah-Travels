@@ -13,6 +13,15 @@ import {
   isOptOutEntry,
   isQuotaError,
   putWithQuotaRetry,
+  DEFAULT_PORTAL_CAPS,
+  SHARED_CACHE_CAP,
+  cacheKeyPathname,
+  classifyPortalCacheEntry,
+  classifySharedCacheEntry,
+  planCacheTrim,
+  responseByteSize,
+  listCacheEntries,
+  putWithCaps,
   extractMeta,
   extractAssetUrls,
   extractPrecacheJson,
@@ -373,6 +382,280 @@ describe("putWithQuotaRetry / isQuotaError (pwa R6)", () => {
   });
 });
 
+describe("cache caps (pwa R5)", () => {
+  const ORIGIN = "https://example.test";
+  const wallKey = `${ORIGIN}/portal/trip`;
+  const itinKey = `${ORIGIN}/portal/trip/itinerary/3`;
+  const photoKey = (n: number) => `${ORIGIN}/api/uploads/itinerary-photos/p${n}-1100.webp`;
+  const docKey = (n: number) => `${ORIGIN}/api/uploads/docs/d${n}.pdf`;
+  const assetKey = (n: number) => `${ORIGIN}/_next/static/chunks/c${n}.js`;
+
+  // Mock Cache with the full CapCache surface: insertion-ordered
+  // keys (like cache.keys()), body-consuming put (like Cache.put).
+  function capCache() {
+    const store = new Map<string, string>();
+    return {
+      store,
+      async put(key: string, response: Response) {
+        store.set(key, await response.text());
+      },
+      async match(key: string) {
+        return store.has(key) ? new Response(store.get(key)) : undefined;
+      },
+      async keys() {
+        return Array.from(store.keys()).map((url) => ({ url }));
+      },
+      async delete(key: string) {
+        return store.delete(key);
+      },
+      totalBytes() {
+        let n = 0;
+        for (const v of store.values()) n += v.length;
+        return n;
+      },
+    };
+  }
+
+  const noEvict = async () => false;
+  const body = (ch: string, n: number) => new Response(ch.repeat(n));
+
+  it("declared caps are the precache JSON values (5 MiB / 25 MiB)", () => {
+    expect(DEFAULT_PORTAL_CAPS).toEqual({ perFile: 5242880, perPortal: 26214400 });
+    expect(SHARED_CACHE_CAP).toBe(26214400);
+  });
+
+  it("classifies core pages, photos, uploads, assets, protected fallbacks", () => {
+    expect(classifyPortalCacheEntry(wallKey)).toBe("core");
+    expect(classifyPortalCacheEntry(itinKey)).toBe("core");
+    expect(classifyPortalCacheEntry("/portal/trip")).toBe("core");
+    expect(classifyPortalCacheEntry(photoKey(1))).toBe("photo");
+    expect(classifyPortalCacheEntry(docKey(1))).toBe("upload");
+    expect(classifyPortalCacheEntry(`${ORIGIN}/api/uploads/hero.webp`)).toBe("upload");
+    expect(classifyPortalCacheEntry(assetKey(1))).toBe("asset");
+    expect(classifyPortalCacheEntry(`${ORIGIN}/images/welcome-banner.jpg`)).toBe("asset");
+    expect(classifySharedCacheEntry(`${ORIGIN}/portal/ended`)).toBe("protected");
+    expect(classifySharedCacheEntry(`${ORIGIN}/portal/offline`)).toBe("protected");
+    expect(classifySharedCacheEntry(assetKey(1))).toBe("asset");
+    expect(cacheKeyPathname(`${ORIGIN}/portal/trip?x=1`)).toBe("/portal/trip");
+    expect(cacheKeyPathname("/portal/trip#top")).toBe("/portal/trip");
+  });
+
+  it("planCacheTrim: under-cap writes trim nothing", () => {
+    const entries = [
+      { key: wallKey, size: 100, kind: "core" as const },
+      { key: photoKey(1), size: 200, kind: "photo" as const },
+    ];
+    expect(planCacheTrim(entries, photoKey(2), 300, 1000)).toEqual({ trim: [], fits: true });
+    // Exactly at the cap still fits.
+    expect(planCacheTrim(entries, photoKey(2), 700, 1000)).toEqual({ trim: [], fits: true });
+  });
+
+  it("planCacheTrim: trims oldest photos first, never core pages", () => {
+    const entries = [
+      { key: photoKey(1), size: 400, kind: "photo" as const },
+      { key: wallKey, size: 100, kind: "core" as const },
+      { key: photoKey(2), size: 400, kind: "photo" as const },
+      { key: itinKey, size: 100, kind: "core" as const },
+    ];
+    // 1000 stored + 300 incoming vs 1000 cap: oldest photo (400) goes.
+    const plan = planCacheTrim(entries, photoKey(3), 300, 1000);
+    expect(plan).toEqual({ trim: [photoKey(1)], fits: true });
+    expect(plan.trim).not.toContain(wallKey);
+    expect(plan.trim).not.toContain(itinKey);
+  });
+
+  it("planCacheTrim: photos before other uploads before assets", () => {
+    const entries = [
+      { key: assetKey(1), size: 300, kind: "asset" as const },
+      { key: docKey(1), size: 300, kind: "upload" as const },
+      { key: photoKey(1), size: 300, kind: "photo" as const },
+    ];
+    // 900 + 500 vs 1000: photo goes first, then the document.
+    expect(planCacheTrim(entries, photoKey(2), 500, 1000)).toEqual({
+      trim: [photoKey(1), docKey(1)],
+      fits: true,
+    });
+  });
+
+  it("planCacheTrim: cannot fit when only core remains", () => {
+    const entries = [
+      { key: wallKey, size: 600, kind: "core" as const },
+      { key: itinKey, size: 400, kind: "core" as const },
+    ];
+    const plan = planCacheTrim(entries, photoKey(1), 100, 1000);
+    expect(plan.fits).toBe(false);
+    expect(plan.trim).toEqual([]);
+  });
+
+  it("planCacheTrim: replacing a key frees its old size", () => {
+    const entries = [
+      { key: photoKey(1), size: 800, kind: "photo" as const },
+      { key: wallKey, size: 100, kind: "core" as const },
+    ];
+    // Replacing the 800-byte photo with 900 bytes: 900+100 = cap.
+    expect(planCacheTrim(entries, photoKey(1), 900, 1000)).toEqual({ trim: [], fits: true });
+    // The incoming key itself is never in the trim list.
+    const plan = planCacheTrim(entries, photoKey(1), 950, 1000);
+    expect(plan.trim).not.toContain(photoKey(1));
+    expect(plan.fits).toBe(false); // only core left to trim, and it never trims
+  });
+
+  it("responseByteSize measures the stored body, clone-safe", async () => {
+    const res = new Response("hello world");
+    expect(await responseByteSize(res)).toBe(11);
+    // Original undisturbed: still readable after measuring.
+    expect(await res.text()).toBe("hello world");
+  });
+
+  it("putWithCaps: photo writes beyond the cap trim oldest photos, pages stay", async () => {
+    const cache = capCache();
+    const opts = {
+      cap: 1000,
+      perFileCap: 5000,
+      classify: classifyPortalCacheEntry,
+      evict: noEvict,
+    };
+    await putWithCaps(cache, wallKey, body("W", 100), { ...opts, core: true });
+    await putWithCaps(cache, itinKey, body("I", 100), { ...opts, core: true });
+    // Four 300-byte photos against a 1000 cap with 200 of pages:
+    // only two fit at a time; each new photo sheds the oldest.
+    for (let i = 1; i <= 4; i++) {
+      const ok = await putWithCaps(cache, photoKey(i), body("P", 300), opts);
+      expect(ok).toBe(true);
+      expect(cache.totalBytes()).toBeLessThanOrEqual(1000);
+    }
+    expect(cache.store.has(wallKey)).toBe(true);
+    expect(cache.store.has(itinKey)).toBe(true);
+    expect(cache.store.has(photoKey(1))).toBe(false);
+    expect(cache.store.has(photoKey(2))).toBe(false);
+    expect(cache.store.has(photoKey(3))).toBe(true);
+    expect(cache.store.has(photoKey(4))).toBe(true);
+  });
+
+  it("putWithCaps: per-portal isolation — trimming A never touches B", async () => {
+    const a = capCache();
+    const b = capCache();
+    const opts = {
+      cap: 500,
+      perFileCap: 5000,
+      classify: classifyPortalCacheEntry,
+      evict: noEvict,
+    };
+    await putWithCaps(b, photoKey(9), body("B", 400), opts);
+    await putWithCaps(a, photoKey(1), body("P", 400), opts);
+    await putWithCaps(a, photoKey(2), body("P", 400), opts); // trims A's p1
+    expect(a.store.has(photoKey(1))).toBe(false);
+    expect(a.store.has(photoKey(2))).toBe(true);
+    expect(b.store.has(photoKey(9))).toBe(true);
+    expect(b.totalBytes()).toBe(400);
+  });
+
+  it("putWithCaps: under-cap writes are untouched (no deletes)", async () => {
+    const cache = capCache();
+    let deletes = 0;
+    const origDelete = cache.delete.bind(cache);
+    cache.delete = async (key: string) => {
+      deletes++;
+      return origDelete(key);
+    };
+    const opts = {
+      cap: 10000,
+      perFileCap: 5000,
+      classify: classifyPortalCacheEntry,
+      evict: noEvict,
+    };
+    await putWithCaps(cache, wallKey, body("W", 100), { ...opts, core: true });
+    await putWithCaps(cache, photoKey(1), body("P", 200), opts);
+    await putWithCaps(cache, docKey(1), body("D", 300), opts);
+    expect(deletes).toBe(0);
+    expect(cache.totalBytes()).toBe(600);
+  });
+
+  it("putWithCaps: per-file cap skips the write without trimming", async () => {
+    const cache = capCache();
+    const opts = {
+      cap: 100000,
+      perFileCap: 100,
+      classify: classifyPortalCacheEntry,
+      evict: noEvict,
+    };
+    await putWithCaps(cache, photoKey(1), body("P", 50), opts);
+    const ok = await putWithCaps(cache, photoKey(2), body("P", 101), opts);
+    expect(ok).toBe(false);
+    expect(cache.store.has(photoKey(2))).toBe(false);
+    expect(cache.store.has(photoKey(1))).toBe(true);
+  });
+
+  it("putWithCaps: core HTML trims photos to fit and always lands", async () => {
+    const cache = capCache();
+    const opts = {
+      cap: 1000,
+      perFileCap: 5000,
+      classify: classifyPortalCacheEntry,
+      evict: noEvict,
+    };
+    await putWithCaps(cache, photoKey(1), body("P", 600), opts);
+    await putWithCaps(cache, photoKey(2), body("P", 300), opts);
+    // 900 stored; 200-byte wall page needs 100 freed: oldest photo goes.
+    const ok = await putWithCaps(cache, wallKey, body("W", 200), { ...opts, core: true });
+    expect(ok).toBe(true);
+    expect(cache.store.has(wallKey)).toBe(true);
+    expect(cache.store.has(photoKey(1))).toBe(false);
+    expect(cache.store.has(photoKey(2))).toBe(true);
+    expect(cache.totalBytes()).toBeLessThanOrEqual(1000);
+  });
+
+  it("putWithCaps: non-core write that cannot fit is skipped, pages kept", async () => {
+    const cache = capCache();
+    const opts = {
+      cap: 1000,
+      perFileCap: 5000,
+      classify: classifyPortalCacheEntry,
+      evict: noEvict,
+    };
+    await putWithCaps(cache, wallKey, body("W", 600), { ...opts, core: true });
+    await putWithCaps(cache, itinKey, body("I", 400), { ...opts, core: true });
+    // Cache is all core: a photo cannot fit without evicting a page.
+    const ok = await putWithCaps(cache, photoKey(1), body("P", 10), opts);
+    expect(ok).toBe(false);
+    expect(cache.store.has(photoKey(1))).toBe(false);
+    expect(cache.store.has(wallKey)).toBe(true);
+    expect(cache.store.has(itinKey)).toBe(true);
+  });
+
+  it("putWithCaps: shared cap evicts oldest assets, protects fallback pages", async () => {
+    const shared = capCache();
+    const opts = {
+      cap: 1000,
+      classify: classifySharedCacheEntry,
+      evict: noEvict,
+    };
+    await putWithCaps(shared, `${ORIGIN}/portal/ended`, body("E", 100), opts);
+    await putWithCaps(shared, `${ORIGIN}/portal/offline`, body("O", 100), opts);
+    for (let i = 1; i <= 4; i++) {
+      await putWithCaps(shared, assetKey(i), body("C", 300), opts);
+      expect(shared.totalBytes()).toBeLessThanOrEqual(1000);
+    }
+    expect(shared.store.has(`${ORIGIN}/portal/ended`)).toBe(true);
+    expect(shared.store.has(`${ORIGIN}/portal/offline`)).toBe(true);
+    expect(shared.store.has(assetKey(1))).toBe(false);
+    expect(shared.store.has(assetKey(2))).toBe(false);
+    expect(shared.store.has(assetKey(3))).toBe(true);
+    expect(shared.store.has(assetKey(4))).toBe(true);
+  });
+
+  it("listCacheEntries reports sizes and kinds in keys order", async () => {
+    const cache = capCache();
+    cache.store.set(photoKey(1), "PPP");
+    cache.store.set(wallKey, "WWWWW");
+    const entries = await listCacheEntries(cache, classifyPortalCacheEntry);
+    expect(entries).toEqual([
+      { key: photoKey(1), size: 3, kind: "photo" },
+      { key: wallKey, size: 5, kind: "core" },
+    ]);
+  });
+});
+
 describe("extractMeta", () => {
   const html = [
     "<html><head>",
@@ -526,6 +809,38 @@ describe("SW sources", () => {
     expect(PORTAL_SW_SOURCE).toContain("cache.delete(optOutKey(slug))");
   });
 
+  it("cache caps ship in the worker string (pwa R5)", () => {
+    // Trim helpers + classification, both copies present.
+    expect(PORTAL_SW_SOURCE).toContain("function classifyPortalCacheEntry(key)");
+    expect(PORTAL_SW_SOURCE).toContain("function classifySharedCacheEntry(key)");
+    expect(PORTAL_SW_SOURCE).toContain("function planCacheTrim(entries, incomingKey, incomingSize, cap)");
+    expect(PORTAL_SW_SOURCE).toContain("async function putWithCaps(cache, key, response, opts)");
+    expect(PORTAL_SW_SOURCE).toContain("async function listCacheEntries(cache, classify)");
+    expect(PORTAL_SW_SOURCE).toContain("async function responseByteSize(response)");
+    // Declared cap values, no invented numbers.
+    expect(PORTAL_SW_SOURCE).toContain("const DEFAULT_CAPS = { perFile: 5242880, perPortal: 26214400 };");
+    expect(PORTAL_SW_SOURCE).toContain("const SHARED_CACHE_CAP = 26214400;");
+    // Photos + hero capped like documents (per-file + per-portal).
+    expect(PORTAL_SW_SOURCE).toContain("cap: caps.perPortal,");
+    expect(PORTAL_SW_SOURCE).toContain("perFileCap: caps.perFile,");
+    // Snapshot assets: per-file for uploads, per-portal total for all.
+    expect(PORTAL_SW_SOURCE).toContain("perFileCap: isUpload ? perFileCap : null,");
+    expect(PORTAL_SW_SOURCE).toContain("cap: perPortalCap,");
+    // Page HTML is a core write: trims, then lands anyway.
+    expect(PORTAL_SW_SOURCE).toContain("core: true,");
+    // Shared assets bounded by the shared cap; runtime uploads by
+    // the per-portal total (no per-file skip — open-once path).
+    expect(PORTAL_SW_SOURCE).toContain("cap: SHARED_CACHE_CAP,");
+    expect(PORTAL_SW_SOURCE).toContain("cap: DEFAULT_CAPS.perPortal,");
+    // Trim order: photos, then uploads, then assets; core and
+    // protected are absent from the trim order by construction.
+    expect(PORTAL_SW_SOURCE).toContain('const order = ["photo", "upload", "asset"];');
+    expect(PORTAL_SW_SOURCE).toContain('if (isPortalPageUrl(key)) return "core";');
+    expect(PORTAL_SW_SOURCE).toContain('pathname === "/portal/ended" || pathname === "/portal/offline"');
+    // Readiness still requires wall + itineraries actually landed.
+    expect(PORTAL_SW_SOURCE).toContain("if (wallHit && itinerariesOk)");
+  });
+
   it("precache verify matches pages by stripped key", () => {
     expect(PORTAL_SW_SOURCE).toContain("cache.match(stripQueryKey(itin.url))");
     expect(PORTAL_SW_SOURCE).toContain('cache.match(stripQueryKey("/portal/" + slug))');
@@ -545,13 +860,18 @@ describe("SW sources", () => {
     // so no write path can throw quota through a navigation/fetch.
     expect(PORTAL_SW_SOURCE.split(".put(").length - 1).toBe(2);
     // Snapshot HTML + assets, documents, photos, shared assets,
-    // uploads, registry and tombstone writes all use it.
-    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, stripQueryKey(url), htmlResponse(html)");
-    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, asset, res,");
+    // uploads, registry and tombstone writes all use it — since
+    // pwa R5 the capped writes reach it through putWithCaps
+    // (trim-then-put), documents and bookkeeping directly.
+    expect(PORTAL_SW_SOURCE).toContain("putWithCaps(cache, stripQueryKey(url), htmlResponse(html)");
+    expect(PORTAL_SW_SOURCE).toContain("putWithCaps(cache, asset, res,");
     expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, doc.url, res,");
-    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(cache, photoUrl, res,");
-    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(shared, request.url, res.clone(),");
-    expect(PORTAL_SW_SOURCE).toContain("putWithQuotaRetry(target, request.url, res.clone(),");
+    expect(PORTAL_SW_SOURCE).toContain("putWithCaps(cache, photoUrl, res,");
+    expect(PORTAL_SW_SOURCE).toContain("putWithCaps(shared, request.url, res.clone(),");
+    expect(PORTAL_SW_SOURCE).toContain("putWithCaps(target, request.url, res.clone(),");
+    // putWithCaps itself stores through the quota helper — the
+    // caps layer composes with R6 recovery, never bypasses it.
+    expect(PORTAL_SW_SOURCE).toContain("return putWithQuotaRetry(cache, key, response, opts.evict);");
     expect(PORTAL_SW_SOURCE).toContain("evictOldestEnded(entry?.portalId ?? null)");
     expect(PORTAL_SW_SOURCE).toContain("evictOldestEnded(portalId ?? null)");
     // Snapshot callers pass the portal id for eviction scoping.
@@ -653,6 +973,102 @@ describe("SW sources (shipped string)", () => {
     expect(fns.isOptOutEntry({ optedOut: true })).toBe(true);
     expect(fns.isOptOutEntry({ optedOut: false })).toBe(false);
     expect(fns.isOptOutEntry(null)).toBe(false);
+  });
+
+  it("string cap helpers behave like the TS helpers (pwa R5)", async () => {
+    const stubSelf = {
+      addEventListener: () => {},
+      skipWaiting: async () => {},
+      clients: { claim: async () => {}, matchAll: async () => [] },
+      location: { origin: "https://example.test" },
+    };
+    const factory = new Function(
+      "self",
+      PORTAL_SW_SOURCE +
+        "\n;return { cacheKeyPathname, classifyPortalCacheEntry, classifySharedCacheEntry, planCacheTrim, responseByteSize, listCacheEntries, putWithCaps };"
+    );
+    const fns = factory(stubSelf) as {
+      cacheKeyPathname: typeof cacheKeyPathname;
+      classifyPortalCacheEntry: typeof classifyPortalCacheEntry;
+      classifySharedCacheEntry: typeof classifySharedCacheEntry;
+      planCacheTrim: typeof planCacheTrim;
+      responseByteSize: typeof responseByteSize;
+      listCacheEntries: typeof listCacheEntries;
+      putWithCaps: typeof putWithCaps;
+    };
+
+    const ORIGIN = "https://example.test";
+    expect(fns.cacheKeyPathname(`${ORIGIN}/portal/trip?x=1`)).toBe("/portal/trip");
+    expect(fns.classifyPortalCacheEntry(`${ORIGIN}/portal/trip`)).toBe("core");
+    expect(fns.classifyPortalCacheEntry(`${ORIGIN}/portal/trip/itinerary/3`)).toBe("core");
+    expect(fns.classifyPortalCacheEntry(`${ORIGIN}/api/uploads/itinerary-photos/a-1100.webp`)).toBe("photo");
+    expect(fns.classifyPortalCacheEntry(`${ORIGIN}/api/uploads/docs/a.pdf`)).toBe("upload");
+    expect(fns.classifyPortalCacheEntry(`${ORIGIN}/_next/static/chunks/a.js`)).toBe("asset");
+    expect(fns.classifySharedCacheEntry(`${ORIGIN}/portal/ended`)).toBe("protected");
+    expect(fns.classifySharedCacheEntry(`${ORIGIN}/portal/offline`)).toBe("protected");
+    expect(fns.classifySharedCacheEntry(`${ORIGIN}/_next/static/chunks/a.js`)).toBe("asset");
+
+    const entries = [
+      { key: `${ORIGIN}/api/uploads/itinerary-photos/p1-1100.webp`, size: 400, kind: "photo" as const },
+      { key: `${ORIGIN}/portal/trip`, size: 100, kind: "core" as const },
+      { key: `${ORIGIN}/api/uploads/itinerary-photos/p2-1100.webp`, size: 400, kind: "photo" as const },
+    ];
+    expect(
+      fns.planCacheTrim(entries, `${ORIGIN}/api/uploads/itinerary-photos/p3-1100.webp`, 300, 1000)
+    ).toEqual({
+      trim: [`${ORIGIN}/api/uploads/itinerary-photos/p1-1100.webp`],
+      fits: true,
+    });
+    expect(fns.planCacheTrim(entries, `${ORIGIN}/portal/trip`, 100, 1000)).toEqual({
+      trim: [],
+      fits: true,
+    });
+
+    expect(await fns.responseByteSize(new Response("hello world"))).toBe(11);
+
+    // End-to-end through the shipped putWithCaps: photos beyond
+    // the cap shed the oldest photo; the wall page is never shed.
+    const store = new Map<string, string>();
+    const cache = {
+      store,
+      async put(key: string, response: Response) {
+        store.set(key, await response.text());
+      },
+      async match(key: string) {
+        return store.has(key) ? new Response(store.get(key)) : undefined;
+      },
+      async keys() {
+        return Array.from(store.keys()).map((url) => ({ url }));
+      },
+      async delete(key: string) {
+        return store.delete(key);
+      },
+    };
+    const opts = {
+      cap: 1000,
+      perFileCap: 5000,
+      classify: fns.classifyPortalCacheEntry,
+      evict: async () => false,
+    };
+    await fns.putWithCaps(cache, `${ORIGIN}/portal/trip`, new Response("W".repeat(200)), {
+      ...opts,
+      core: true,
+    });
+    for (let i = 1; i <= 3; i++) {
+      await fns.putWithCaps(
+        cache,
+        `${ORIGIN}/api/uploads/itinerary-photos/p${i}-1100.webp`,
+        new Response("P".repeat(400)),
+        opts
+      );
+    }
+    expect(store.has(`${ORIGIN}/portal/trip`)).toBe(true);
+    expect(store.has(`${ORIGIN}/api/uploads/itinerary-photos/p1-1100.webp`)).toBe(false);
+    expect(store.has(`${ORIGIN}/api/uploads/itinerary-photos/p2-1100.webp`)).toBe(true);
+    expect(store.has(`${ORIGIN}/api/uploads/itinerary-photos/p3-1100.webp`)).toBe(true);
+    let total = 0;
+    for (const v of store.values()) total += v.length;
+    expect(total).toBeLessThanOrEqual(1000);
   });
 
   it("string putWithQuotaRetry behaves like the TS helper (pwa R6)", async () => {

@@ -254,6 +254,211 @@ export async function putWithQuotaRetry(
   }
 }
 
+/**
+ * Declared offline cache caps (bug-hunt pwa R5). The precache JSON
+ * carries these per portal (app/portal/[portalSlug]/page.tsx:
+ * perFile 5242880 = 5 MiB, perPortal 26214400 = 25 MiB, from the
+ * PWA plan's "~5 MB/file, ~25-30 MB/portal"); these defaults cover
+ * write paths with no precache context (runtime upload/shared
+ * caching). No separate shared-cache number was ever declared, so
+ * the shared bucket is bounded by the same 25 MiB scale.
+ */
+export const DEFAULT_PORTAL_CAPS = { perFile: 5242880, perPortal: 26214400 };
+export const SHARED_CACHE_CAP = 26214400;
+
+/**
+ * Trim priority of a cache entry. "core" (wall + itinerary page
+ * HTML — the readiness entries) and "protected" (the shared
+ * ended/offline fallback pages) are never trimmed. Everything else
+ * trims oldest-first within its kind, photos before other uploads
+ * before plain assets, so a photo-heavy portal sheds photos long
+ * before it could touch a page or a document.
+ */
+export type CacheEntryKind = "core" | "photo" | "upload" | "asset" | "protected";
+
+/** Pathname of a cache key (full URL or bare path). */
+export function cacheKeyPathname(key: string): string {
+  try {
+    return new URL(key).pathname;
+  } catch {
+    return key.split("?")[0].split("#")[0];
+  }
+}
+
+/** Trim kind of an entry in a per-portal content cache. */
+export function classifyPortalCacheEntry(key: string): CacheEntryKind {
+  if (isPortalPageUrl(key)) return "core";
+  const pathname = cacheKeyPathname(key);
+  if (pathname.indexOf("/api/uploads/itinerary-photos/") === 0) return "photo";
+  if (pathname.indexOf("/api/uploads/") === 0) return "upload";
+  return "asset";
+}
+
+/** Trim kind of an entry in the shared cache. */
+export function classifySharedCacheEntry(key: string): CacheEntryKind {
+  const pathname = cacheKeyPathname(key);
+  if (pathname === "/portal/ended" || pathname === "/portal/offline") {
+    return "protected";
+  }
+  return "asset";
+}
+
+export interface CacheEntryInfo {
+  key: string;
+  size: number;
+  kind: CacheEntryKind;
+}
+
+/**
+ * Which entries to delete so `incomingSize` more bytes fit under
+ * `cap` (bug-hunt pwa R5). `entries` is in cache.keys() order
+ * (oldest first). Trimming walks photos oldest-first, then other
+ * uploads, then assets; core/protected entries and the incoming
+ * key itself are never trimmed (replacing a key frees its old
+ * size). `fits` is false when even trimming everything trimmable
+ * cannot make room — non-core callers then skip the write instead
+ * of evicting a page or another portal.
+ */
+export function planCacheTrim(
+  entries: CacheEntryInfo[],
+  incomingKey: string,
+  incomingSize: number,
+  cap: number
+): { trim: string[]; fits: boolean } {
+  const incomingId = stripQueryKey(incomingKey);
+  let total = 0;
+  let replaced = 0;
+  for (const entry of entries) {
+    total += entry.size;
+    if (stripQueryKey(entry.key) === incomingId) replaced = entry.size;
+  }
+  let projected = total - replaced + incomingSize;
+  if (projected <= cap) return { trim: [], fits: true };
+  const trim: string[] = [];
+  const order: CacheEntryKind[] = ["photo", "upload", "asset"];
+  for (const kind of order) {
+    for (const entry of entries) {
+      if (projected <= cap) break;
+      if (entry.kind !== kind) continue;
+      if (stripQueryKey(entry.key) === incomingId) continue;
+      trim.push(entry.key);
+      projected -= entry.size;
+    }
+    if (projected <= cap) break;
+  }
+  return { trim, fits: projected <= cap };
+}
+
+/**
+ * Stored byte size of a response, measured on a clone so the
+ * original stays undisturbed for the put. Blob size first: Cache
+ * Storage holds the decoded body, and the trim accounting
+ * (cacheTotalBytes / listCacheEntries) sums blob sizes, so the
+ * incoming size must be measured the same way. Null when the size
+ * cannot be measured at all.
+ */
+export async function responseByteSize(response: Response): Promise<number | null> {
+  try {
+    return (await response.clone().blob()).size;
+  } catch {
+    const len = response.headers.get("content-length");
+    if (len) {
+      const size = Number(len);
+      if (!Number.isNaN(size) && size >= 0) return size;
+    }
+    return null;
+  }
+}
+
+/** Minimal Cache surface the cap helpers need (mockable in tests). */
+export interface CapCache {
+  put: (key: string, response: Response) => Promise<void>;
+  match: (key: string) => Promise<Response | undefined>;
+  keys: () => Promise<{ url: string }[]>;
+  delete: (key: string) => Promise<boolean>;
+}
+
+/** Every entry in a cache with its stored size and trim kind. */
+export async function listCacheEntries(
+  cache: CapCache,
+  classify: (key: string) => CacheEntryKind
+): Promise<CacheEntryInfo[]> {
+  const out: CacheEntryInfo[] = [];
+  const keys = await cache.keys();
+  for (const key of keys) {
+    const hit = await cache.match(key.url);
+    if (!hit) continue;
+    let size = 0;
+    try {
+      size = (await hit.clone().blob()).size;
+    } catch {
+      // Unreadable entry counts as 0 (same as cacheTotalBytes).
+    }
+    out.push({ key: key.url, size, kind: classify(key.url) });
+  }
+  return out;
+}
+
+export interface PutWithCapsOptions {
+  /** Total byte cap for the target cache. */
+  cap: number;
+  /** Per-file cap for precache writes; null/omitted = no per-file skip. */
+  perFileCap?: number | null;
+  classify: (key: string) => CacheEntryKind;
+  /**
+   * Core writes (page HTML) trim whatever they can, then store
+   * anyway: readiness depends on the page landing, and core bytes
+   * are small. Non-core writes that cannot fit are skipped.
+   */
+  core?: boolean;
+  /** Quota backstop, passed through to putWithQuotaRetry. */
+  evict: () => Promise<boolean>;
+}
+
+/**
+ * Cache write that enforces the declared caps before storing
+ * (bug-hunt pwa R5): measure the response, skip it when it breaks
+ * the per-file cap, trim this cache's own oldest photos/uploads/
+ * assets until it fits under the total cap, then store through
+ * putWithQuotaRetry (the quota path stays the backstop, so cap
+ * trimming makes QuotaExceededError rarer, never replaces its
+ * recovery). Trimming only ever touches the target cache, so one
+ * portal can never shed another portal's offline copy to fit.
+ * Never throws; false means the entry was skipped.
+ */
+export async function putWithCaps(
+  cache: CapCache,
+  key: string,
+  response: Response,
+  opts: PutWithCapsOptions
+): Promise<boolean> {
+  const size = await responseByteSize(response);
+  if (size == null) {
+    // Unmeasurable body: fall back to the plain quota-safe put
+    // rather than blocking the write on accounting.
+    return putWithQuotaRetry(cache, key, response, opts.evict);
+  }
+  if (opts.perFileCap != null && size > opts.perFileCap) return false;
+  let entries: CacheEntryInfo[] | null = null;
+  try {
+    entries = await listCacheEntries(cache, opts.classify);
+  } catch {
+    entries = null;
+  }
+  if (entries) {
+    const plan = planCacheTrim(entries, key, size, opts.cap);
+    for (const doomed of plan.trim) {
+      try {
+        await cache.delete(doomed);
+      } catch {
+        // Best-effort: a failed delete just leaves the entry.
+      }
+    }
+    if (!plan.fits && !opts.core) return false;
+  }
+  return putWithQuotaRetry(cache, key, response, opts.evict);
+}
+
 /** Content of <meta name="..."> in an HTML string, either attr order. */
 export function extractMeta(html: string, name: string): string | null {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -452,6 +657,120 @@ async function putWithQuotaRetry(cache, key, response, evict) {
   }
 }
 
+function cacheKeyPathname(key) {
+  try {
+    return new URL(key).pathname;
+  } catch {
+    return key.split("?")[0].split("#")[0];
+  }
+}
+
+function classifyPortalCacheEntry(key) {
+  if (isPortalPageUrl(key)) return "core";
+  const pathname = cacheKeyPathname(key);
+  if (pathname.indexOf("/api/uploads/itinerary-photos/") === 0) return "photo";
+  if (pathname.indexOf("/api/uploads/") === 0) return "upload";
+  return "asset";
+}
+
+function classifySharedCacheEntry(key) {
+  const pathname = cacheKeyPathname(key);
+  if (pathname === "/portal/ended" || pathname === "/portal/offline") {
+    return "protected";
+  }
+  return "asset";
+}
+
+function planCacheTrim(entries, incomingKey, incomingSize, cap) {
+  const incomingId = stripQueryKey(incomingKey);
+  let total = 0;
+  let replaced = 0;
+  for (const entry of entries) {
+    total += entry.size;
+    if (stripQueryKey(entry.key) === incomingId) replaced = entry.size;
+  }
+  let projected = total - replaced + incomingSize;
+  if (projected <= cap) return { trim: [], fits: true };
+  const trim = [];
+  const order = ["photo", "upload", "asset"];
+  for (const kind of order) {
+    for (const entry of entries) {
+      if (projected <= cap) break;
+      if (entry.kind !== kind) continue;
+      if (stripQueryKey(entry.key) === incomingId) continue;
+      trim.push(entry.key);
+      projected -= entry.size;
+    }
+    if (projected <= cap) break;
+  }
+  return { trim, fits: projected <= cap };
+}
+
+async function responseByteSize(response) {
+  try {
+    return (await response.clone().blob()).size;
+  } catch {
+    const len = response.headers.get("content-length");
+    if (len) {
+      const size = Number(len);
+      if (!Number.isNaN(size) && size >= 0) return size;
+    }
+    return null;
+  }
+}
+
+async function listCacheEntries(cache, classify) {
+  const out = [];
+  const keys = await cache.keys();
+  for (const key of keys) {
+    const hit = await cache.match(key.url);
+    if (!hit) continue;
+    let size = 0;
+    try {
+      size = (await hit.clone().blob()).size;
+    } catch {
+      // Unreadable entry counts as 0 (same as cacheTotalBytes).
+    }
+    out.push({ key: key.url, size, kind: classify(key.url) });
+  }
+  return out;
+}
+
+async function putWithCaps(cache, key, response, opts) {
+  // Enforce the declared caps on write (bug-hunt pwa R5): measure,
+  // skip over the per-file cap, trim this cache's own oldest
+  // photos/uploads/assets until the entry fits under the total
+  // cap, then store through putWithQuotaRetry so the quota path
+  // stays the backstop. Core writes (page HTML) trim what they
+  // can and store anyway; non-core writes that cannot fit are
+  // skipped. Only the target cache is ever trimmed, so one
+  // portal cannot shed another portal's offline copy. Never
+  // throws; false means the entry was skipped.
+  const size = await responseByteSize(response);
+  if (size == null) {
+    return putWithQuotaRetry(cache, key, response, opts.evict);
+  }
+  if (opts.perFileCap != null && size > opts.perFileCap) return false;
+  let entries = null;
+  try {
+    entries = await listCacheEntries(cache, opts.classify);
+  } catch {
+    entries = null;
+  }
+  if (entries) {
+    const plan = planCacheTrim(entries, key, size, opts.cap);
+    for (const doomed of plan.trim) {
+      try {
+        await cache.delete(doomed);
+      } catch {
+        // Best-effort: a failed delete just leaves the entry.
+      }
+    }
+    if (!plan.fits && !opts.core) return false;
+  }
+  return putWithQuotaRetry(cache, key, response, opts.evict);
+}
+
 function extractMeta(html, name) {
   const escaped = name.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
   const nameFirst = new RegExp(
@@ -508,6 +827,13 @@ function main() {
   const sw = self;
   const REGISTRY_CACHE = "mct-portal-registry";
   const SHARED_CACHE = "mct-portal-shared";
+  // Declared offline caps (bug-hunt pwa R5): the precache JSON
+  // carries perFile/perPortal per portal; these defaults cover
+  // runtime writes with no precache context. No separate
+  // shared-cache number was ever declared, so the shared bucket
+  // is bounded by the same 25 MiB scale.
+  const DEFAULT_CAPS = { perFile: 5242880, perPortal: 26214400 };
+  const SHARED_CACHE_CAP = 26214400;
   const NETWORK_TIMEOUT_MS = 3000;
   const SW_VERSION = 1;
   void SW_VERSION;
@@ -640,7 +966,8 @@ function main() {
   async function snapshotPage(cache, url, html, portalId) {
     const assets = extractAssetUrls(html);
     const precache = extractPrecacheJson(html);
-    const perFileCap = precache?.caps?.perFile ?? 5242880;
+    const perFileCap = precache?.caps?.perFile ?? DEFAULT_CAPS.perFile;
+    const perPortalCap = precache?.caps?.perPortal ?? DEFAULT_CAPS.perPortal;
     const docKeys = new Set((precache?.documents || []).map((d) => stripQueryKey(d.url)));
     for (const asset of assets) {
       try {
@@ -658,13 +985,16 @@ function main() {
         if (isUpload && docKeys.has(stripQueryKey(asset))) continue;
         const res = await fetch(asset, { credentials: "same-origin" });
         if (res.status !== 200) continue;
-        if (isUpload) {
-          const len = res.headers.get("content-length");
-          let size = len ? Number(len) : NaN;
-          if (Number.isNaN(size)) size = (await res.clone().blob()).size;
-          if (size > perFileCap) continue;
-        }
-        await putWithQuotaRetry(cache, asset, res, () => evictOldestEnded(portalId));
+        // Caps on write (bug-hunt pwa R5): uploads keep the
+        // per-file skip; every asset counts against the
+        // per-portal total and trims this portal's oldest
+        // photos/uploads/assets to fit — never a page.
+        await putWithCaps(cache, asset, res, {
+          cap: perPortalCap,
+          perFileCap: isUpload ? perFileCap : null,
+          classify: classifyPortalCacheEntry,
+          evict: () => evictOldestEnded(portalId),
+        });
       } catch {
         // Best-effort: one bad asset never blocks the page snapshot.
       }
@@ -673,10 +1003,15 @@ function main() {
     // the previous snapshot (a failed put replaces nothing) and
     // never throws into the navigation or the precache fill — the
     // live page was already served; only the offline copy waits
-    // for the next successful snapshot.
-    await putWithQuotaRetry(cache, stripQueryKey(url), htmlResponse(html), () =>
-      evictOldestEnded(portalId)
-    );
+    // for the next successful snapshot. Core write (pwa R5): the
+    // page trims photos/uploads/assets to fit and lands anyway —
+    // readiness depends on it, and trimming never touches pages.
+    await putWithCaps(cache, stripQueryKey(url), htmlResponse(html), {
+      cap: perPortalCap,
+      classify: classifyPortalCacheEntry,
+      core: true,
+      evict: () => evictOldestEnded(portalId),
+    });
   }
 
   async function cacheTotalBytes(cache) {
@@ -760,7 +1095,7 @@ function main() {
       });
       return;
     }
-    const caps = precache.caps || { perFile: 5242880, perPortal: 26214400 };
+    const caps = precache.caps || DEFAULT_CAPS;
     const cache = await caches.open(contentCacheName(portalId));
 
     // Pages first (wall + itineraries): only snapshot ok+pwa pages.
@@ -797,13 +1132,23 @@ function main() {
       }
     }
 
-    // Photos + hero.
+    // Photos + hero, under the same caps as documents (bug-hunt
+    // pwa R5): per-file skip, per-portal total enforced by
+    // trimming this portal's oldest photos first — the wall and
+    // itinerary pages above are core and never trimmed.
     const photoUrls = [...(precache.photos || []), ...(precache.hero ? [precache.hero] : [])];
     for (const photoUrl of photoUrls) {
       try {
         if (await cache.match(photoUrl)) continue;
         const res = await fetch(photoUrl, { credentials: "same-origin" });
-        if (res.status === 200) await putWithQuotaRetry(cache, photoUrl, res, () => evictOldestEnded(portalId));
+        if (res.status === 200) {
+          await putWithCaps(cache, photoUrl, res, {
+            cap: caps.perPortal,
+            perFileCap: caps.perFile,
+            classify: classifyPortalCacheEntry,
+            evict: () => evictOldestEnded(portalId),
+          });
+        }
       } catch {
         // Best-effort.
       }
@@ -1047,7 +1392,14 @@ function main() {
       const shared = await caches.open(SHARED_CACHE);
       // Best-effort (pwa R6): a quota failure must never break the
       // live asset load — the network response is returned either way.
-      await putWithQuotaRetry(shared, request.url, res.clone(), () => evictOldestEnded(null));
+      // Shared cap (pwa R5): oldest shared assets trim first so
+      // hashed chunks cannot accumulate across deploys forever;
+      // the ended/offline fallback pages are protected.
+      await putWithCaps(shared, request.url, res.clone(), {
+        cap: SHARED_CACHE_CAP,
+        classify: classifySharedCacheEntry,
+        evict: () => evictOldestEnded(null),
+      });
     }
     return res;
   }
@@ -1117,9 +1469,16 @@ function main() {
       const target = await caches.open(contentCacheName(referrerRegistry.portalId));
       // Best-effort (pwa R6): a quota failure must never break the
       // live file load — the network response is returned either way.
-      await putWithQuotaRetry(target, request.url, res.clone(), () =>
-        evictOldestEnded(referrerRegistry.portalId)
-      );
+      // Per-portal total cap (pwa R5) with no per-file skip: this
+      // is the "open once online to save" path for over-cap
+      // documents, so a big file the member actually opened still
+      // saves — it just trims this portal's oldest photos to fit
+      // under the total instead of growing the cache unbounded.
+      await putWithCaps(target, request.url, res.clone(), {
+        cap: DEFAULT_CAPS.perPortal,
+        classify: classifyPortalCacheEntry,
+        evict: () => evictOldestEnded(referrerRegistry.portalId),
+      });
     }
     return res;
   }
