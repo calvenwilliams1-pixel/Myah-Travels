@@ -168,8 +168,10 @@ export async function createBookingFromItinerary(itineraryId: number): Promise<n
       .where(
         and(
           eq(portalMembers.portalId, full.portalId),
-          isNull(portalMembers.deletedAt),
-          eq(portalMembers.status, "active")
+          isNull(portalMembers.deletedAt)
+          // No status filter: a paused/banned member is still
+          // travelling — portal access state is not travel state
+          // (pass1-booking R8). Only deleted members drop out.
         )
       )
       .orderBy(asc(portalMembers.id));

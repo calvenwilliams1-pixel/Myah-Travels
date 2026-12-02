@@ -4,9 +4,16 @@
 // hard-deleted after (children first — real FKs have no cascade).
 
 import { describe, it, expect, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { bookings, bookingReservations } from "@/drizzle/schema";
+import {
+  bookings,
+  bookingReservations,
+  itineraries,
+  itinerarySections,
+  portalMembers,
+  portals,
+} from "@/drizzle/schema";
 import {
   buildBookingFromItinerary,
   emptyReservation,
@@ -22,6 +29,7 @@ import {
 } from "./fields";
 import {
   createBooking,
+  createBookingFromItinerary,
   deleteBooking,
   getBooking,
   resetCopied,
@@ -31,11 +39,25 @@ import {
 
 const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const createdIds: number[] = [];
+const fixturePortalIds: number[] = [];
+const fixtureItineraryIds: number[] = [];
 
 afterAll(async () => {
   for (const id of createdIds) {
     db.delete(bookingReservations).where(eq(bookingReservations.bookingId, id)).run();
     db.delete(bookings).where(eq(bookings.id, id)).run();
+  }
+  // Booking rows first (they reference the itineraries), then the
+  // trip fixtures children-first.
+  if (fixtureItineraryIds.length > 0) {
+    db.delete(itinerarySections)
+      .where(inArray(itinerarySections.itineraryId, fixtureItineraryIds))
+      .run();
+    db.delete(itineraries).where(inArray(itineraries.id, fixtureItineraryIds)).run();
+  }
+  if (fixturePortalIds.length > 0) {
+    db.delete(portalMembers).where(inArray(portalMembers.portalId, fixturePortalIds)).run();
+    db.delete(portals).where(inArray(portals.id, fixturePortalIds)).run();
   }
 });
 
@@ -170,9 +192,82 @@ describe("buildBookingFromItinerary", () => {
     expect(cruise.roomServiceText).toBe("Cabin 8123, Deck 8");
   });
 
-  it("falls back to portal name and portal dates; never invents pricing", () => {
+  it("prefers the itinerary's own dates over stale portal dates", () => {
     const draft = buildBookingFromItinerary(
       fakeItinerary,
+      { name: "Japan in Bloom — Demo", departureDate: "2027-03-19", returnDate: "2027-04-03" },
+      [{ name: "Sam Traveller" }]
+    );
+    expect(draft.tripStart).toBe("2027-03-20");
+    expect(draft.tripEnd).toBe("2027-03-30");
+    // Per-reservation dates are untouched by the trip-date choice.
+    expect(draft.reservations[0].departDate).toBe("2027-03-20");
+    expect(draft.reservations[1].returnDate).toBe("2027-03-25");
+  });
+
+  it("uses dated days when sections carry no dates, still ahead of portal dates", () => {
+    const dayDated = {
+      ...fakeItinerary,
+      sections: [
+        {
+          id: 9,
+          title: "Tokyo",
+          baseCity: "Tokyo",
+          startDate: null,
+          endDate: null,
+          stays: [],
+          days: [
+            { id: 1, date: "2027-05-02", segments: [] },
+            { id: 2, date: "2027-05-06", segments: [] },
+          ],
+        },
+      ],
+    };
+    const draft = buildBookingFromItinerary(
+      dayDated,
+      { name: "Demo", departureDate: "2027-01-01", returnDate: "2027-01-31" },
+      []
+    );
+    expect(draft.tripStart).toBe("2027-05-02");
+    expect(draft.tripEnd).toBe("2027-05-06");
+  });
+
+  it("falls back per side: itinerary start with portal end when only a start is dated", () => {
+    const startOnly = {
+      ...fakeItinerary,
+      sections: [
+        {
+          id: 9,
+          title: "Tokyo",
+          baseCity: "Tokyo",
+          startDate: "2027-08-10",
+          endDate: null,
+          stays: [],
+          days: [],
+        },
+      ],
+    };
+    const draft = buildBookingFromItinerary(
+      startOnly,
+      { name: "Demo", departureDate: "2027-01-01", returnDate: "2027-08-20" },
+      []
+    );
+    expect(draft.tripStart).toBe("2027-08-10");
+    expect(draft.tripEnd).toBe("2027-08-20");
+  });
+
+  it("falls back to portal name and portal dates when the itinerary is undated; never invents pricing", () => {
+    const undated = {
+      ...fakeItinerary,
+      sections: fakeItinerary.sections.map((s) => ({
+        ...s,
+        startDate: null,
+        endDate: null,
+        days: [],
+      })),
+    };
+    const draft = buildBookingFromItinerary(
+      undated,
       { name: "Japan in Bloom — Demo", departureDate: "2027-03-19", returnDate: "2027-04-03" },
       []
     );
@@ -375,5 +470,99 @@ describe("booking DB round-trip", () => {
 
     await deleteBooking(id);
     createdIds.splice(createdIds.indexOf(id), 1);
+  });
+});
+
+// Risky fix (pass1-booking R8): the passengers prefill must include
+// banned/paused members (portal access state is not travel state),
+// and the itinerary's own dates must win over portal dates.
+async function makeTripFixture(opts: {
+  portalDates?: { departureDate: string | null; returnDate: string | null };
+  members: Array<{ name: string; status?: string; deleted?: boolean }>;
+  sectionDates?: { startDate: string | null; endDate: string | null } | null;
+}) {
+  const tag = uniq();
+  const [portal] = await db
+    .insert(portals)
+    .values({
+      name: `Prefill Portal ${tag}`,
+      slug: `prefill-${tag}`,
+      departureDate: opts.portalDates?.departureDate ?? null,
+      returnDate: opts.portalDates?.returnDate ?? null,
+    })
+    .returning();
+  fixturePortalIds.push(portal.id);
+  for (const m of opts.members) {
+    await db.insert(portalMembers).values({
+      portalId: portal.id,
+      email: `${uniq()}@example.test`,
+      name: m.name,
+      status: m.status ?? "active",
+      deletedAt: m.deleted ? "2026-12-01 00:00:00" : null,
+    });
+  }
+  const [itin] = await db
+    .insert(itineraries)
+    .values({ portalId: portal.id, title: `Prefill Trip ${tag}` })
+    .returning();
+  fixtureItineraryIds.push(itin.id);
+  if (opts.sectionDates !== null) {
+    await db.insert(itinerarySections).values({
+      itineraryId: itin.id,
+      title: "Leg",
+      startDate: opts.sectionDates?.startDate ?? null,
+      endDate: opts.sectionDates?.endDate ?? null,
+    });
+  }
+  return { portalId: portal.id, itineraryId: itin.id };
+}
+
+describe("createBookingFromItinerary", () => {
+  it("includes banned/paused members, excludes deleted, prefers itinerary dates", async () => {
+    const { itineraryId } = await makeTripFixture({
+      portalDates: { departureDate: "2027-01-01", returnDate: "2027-01-31" },
+      members: [
+        { name: "Active Ana" },
+        { name: "Paused Pete", status: "banned" },
+        { name: "Gone Gail", deleted: true },
+      ],
+      sectionDates: { startDate: "2027-03-20", endDate: "2027-03-30" },
+    });
+    const id = await createBookingFromItinerary(itineraryId);
+    createdIds.push(id);
+    const found = await getBooking(id);
+    expect(found).not.toBeNull();
+    expect(found!.booking.paxNames).toBe("Active Ana, Paused Pete");
+    expect(found!.booking.clientName).toBe("Active Ana");
+    expect(found!.booking.tripStart).toBe("2027-03-20");
+    expect(found!.booking.tripEnd).toBe("2027-03-30");
+  });
+
+  it("active-only portal prefills exactly as before", async () => {
+    const { itineraryId } = await makeTripFixture({
+      members: [{ name: "First Fred" }, { name: "Second Sue" }],
+      sectionDates: { startDate: "2027-06-01", endDate: "2027-06-05" },
+    });
+    const id = await createBookingFromItinerary(itineraryId);
+    createdIds.push(id);
+    const found = await getBooking(id);
+    expect(found!.booking.paxNames).toBe("First Fred, Second Sue");
+    expect(found!.booking.clientName).toBe("First Fred");
+    expect(found!.booking.tripStart).toBe("2027-06-01");
+    expect(found!.booking.tripEnd).toBe("2027-06-05");
+  });
+
+  it("falls back to portal dates when the itinerary has no dated sections", async () => {
+    const { itineraryId } = await makeTripFixture({
+      portalDates: { departureDate: "2027-02-02", returnDate: "2027-02-12" },
+      members: [{ name: "Solo Sam" }],
+      sectionDates: { startDate: null, endDate: null },
+    });
+    const id = await createBookingFromItinerary(itineraryId);
+    createdIds.push(id);
+    const found = await getBooking(id);
+    expect(found!.booking.paxNames).toBe("Solo Sam");
+    expect(found!.booking.tripStart).toBe("2027-02-02");
+    expect(found!.booking.tripEnd).toBe("2027-02-12");
   });
 });

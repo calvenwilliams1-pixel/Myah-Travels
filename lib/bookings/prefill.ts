@@ -208,14 +208,14 @@ export function buildBookingFromItinerary(
     (Array.isArray(s.days) ? s.days : []).map((d: AnyRow) => clean(d.date)).filter(Boolean)
   ) as string[];
 
-  const tripStart =
-    clean(portal?.departureDate) ??
-    [...sectionStarts, ...dayDates].sort()[0] ??
-    null;
-  const tripEnd =
-    clean(portal?.returnDate) ??
-    [...sectionEnds, ...dayDates].sort().slice(-1)[0] ??
-    null;
+  // The itinerary's own dates win (earliest section start / latest
+  // section end, with dated days counting toward the span); portal
+  // departure/return dates are only a fallback for an undated
+  // itinerary, per side (pass1-booking R8).
+  const itineraryStart = [...sectionStarts, ...dayDates].sort()[0] ?? null;
+  const itineraryEnd = [...sectionEnds, ...dayDates].sort().slice(-1)[0] ?? null;
+  const tripStart = itineraryStart ?? clean(portal?.departureDate);
+  const tripEnd = itineraryEnd ?? clean(portal?.returnDate);
 
   const reservations: ReservationDraft[] = [];
   for (const section of sections) {
