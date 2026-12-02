@@ -15,7 +15,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEditor, EditorContent } from "@tiptap/react";
 import { buildExtensions } from "@/lib/editor/extensions";
-import { writeDraft, readDraft, clearDraft } from "@/lib/drafts";
+import { writeDraft, readDraft, clearDraft, getAllDraftKeys } from "@/lib/drafts";
 import { downscaleImageFile } from "@/lib/client/downscale-image";
 import { fetchWithUploadRetry } from "@/lib/client/upload-retry";
 import PhotoField from "@/components/shared/PhotoField";
@@ -49,6 +49,10 @@ import {
   clearSentRemovals,
   type StagedRemovals,
 } from "@/lib/client/post-editor-save";
+import {
+  blockDraftKey,
+  orphanedBlockDraftKeys,
+} from "@/lib/client/block-drafts";
 import { blockPreview } from "@/lib/blocks/block-preview";
 import { getBlockDefinition, isBlockDataEmpty } from "@/lib/blocks/registry";
 import {
@@ -111,6 +115,11 @@ const MobilePostPreviewOverlay = dynamic(
 );
 
 type SaveState = "saved" | "saving" | "phone" | "review" | "dirty";
+
+// Result of one add-body attempt (pass1-itinerary R9).
+type AddBodyResult =
+  | { ok: true }
+  | { ok: false; error: string; editorError?: string };
 
 interface LocalDraft {
   title: string;
@@ -279,6 +288,21 @@ export default function MobilePostEditor({
   // immediately (autosave), as before.
   const pendingRemovalsRef = useRef<StagedRemovals<BlockData>>(new Map());
   const [sheetBlockId, setSheetBlockId] = useState<string | null>(null);
+  const sheetBlockIdRef = useRef<string | null>(null);
+  sheetBlockIdRef.current = sheetBlockId;
+  // A text section whose add request has not landed yet
+  // (pass1-itinerary R9): the placeholder stays in the local
+  // list and the sheet stays open with the typed text, so a
+  // failed add is retryable (Try again / Done) instead of
+  // rolling back into an orphaned localStorage stash.
+  const [pendingAdd, setPendingAdd] = useState<{
+    id: string;
+    error: string;
+  } | null>(null);
+  const pendingAddRef = useRef<{ id: string; error: string } | null>(null);
+  pendingAddRef.current = pendingAdd;
+  const [retryingAdd, setRetryingAdd] = useState(false);
+  const addRetryPromiseRef = useRef<Promise<boolean> | null>(null);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [addingType, setAddingType] = useState<string | null>(null);
   // Reorder queue (Slice 2): chevron taps apply optimistically and
@@ -696,6 +720,15 @@ export default function MobilePostEditor({
       // Adopted server state wins wholesale — staged removals
       // against the old list must not ride a later save.
       pendingRemovalsRef.current.clear();
+      // A pending add whose placeholder the adopted state
+      // does not carry is gone with it (R9) — don't keep
+      // retry state pointing at a block that no longer
+      // exists locally.
+      setPendingAdd((cur) => {
+        if (!cur) return cur;
+        if (parsed.kind !== "blocks") return null;
+        return parsed.blocks.some((b) => b.id === cur.id) ? cur : null;
+      });
     },
     []
   );
@@ -765,6 +798,33 @@ export default function MobilePostEditor({
       } else {
         setRestorePrompt(local);
       }
+    }
+
+    // Prune orphaned sheet stashes (pass1-itinerary R9): a
+    // `post:{id}:block:{blockId}` draft whose block is in
+    // neither the server post nor the restored local draft
+    // can never be read again — delete it instead of
+    // leaking the key forever. Live blocks' stashes
+    // (BaseHash-gated restore) are untouched; no sheet is
+    // open at load.
+    try {
+      const liveBlockIds = new Set<string>();
+      for (const b of blocksRef.current ?? []) {
+        if (typeof b.id === "string") liveBlockIds.add(b.id);
+      }
+      for (const b of local?.blocks ?? []) {
+        if (typeof b.id === "string") liveBlockIds.add(b.id);
+      }
+      for (const key of orphanedBlockDraftKeys(
+        getAllDraftKeys(),
+        postId,
+        liveBlockIds,
+        null
+      )) {
+        clearDraft(key);
+      }
+    } catch {
+      // storage unavailable — nothing to prune
     }
 
     const onVis = () => {
@@ -1787,34 +1847,24 @@ export default function MobilePostEditor({
   // parallel and the first patch queues behind its ack via the
   // normal save engine. The server hash is pre-seeded with the
   // registry default's hash so a Done before the ack still
-  // carries the right baseHash. On failure the placeholder is
-  // rolled back and the sheet closes — typed text stays in the
-  // sheet's localStorage draft (the stash).
-  async function addBodySection() {
-    if (busyAction || addingType) return;
-    const id = crypto.randomUUID();
-    const placeholder: BlockData = {
-      id,
-      type: "body",
-      data: { tiptapJson: "" },
-    };
-    serverBlockHashesRef.current.set(id, hashBlockData(placeholder.data));
-    setBlocks((prev) => (prev ? [...prev, placeholder] : prev));
-    setAddSheetOpen(false);
-    setSheetBlockId(id);
-    setAddingType("body");
-    setError(null);
-    const rollback = () => {
-      setBlocks((prev) => (prev ? prev.filter((b) => b.id !== id) : prev));
-      setSheetBlockId((cur) => (cur === id ? null : cur));
-      serverBlockHashesRef.current.delete(id);
-    };
+  // carries the right baseHash.
+  //
+  // On failure the sheet STAYS OPEN with the typed text intact
+  // (pass1-itinerary R9): the placeholder remains in the local
+  // list, the error shows in the sheet, and Try again (or Done)
+  // re-runs the add with the same id — the server treats a
+  // same-id re-add as a no-op success, so retrying after an
+  // ambiguous failure is safe. Rolling back and closing used
+  // to strand the text in a localStorage stash nothing ever
+  // read again. Discarding the sheet drops the placeholder
+  // (and the stash) for real.
+  async function attemptAddBody(id: string): Promise<AddBodyResult> {
     try {
       await doSave();
       if (conflictRef.current) {
-        rollback();
-        setError("This post changed somewhere else. Sort that out first, then add sections.");
-        return;
+        const message =
+          "This post changed somewhere else. Sort that out first, then add sections.";
+        return { ok: false, error: message, editorError: message };
       }
       const res = await fetch(`/api/m/posts/${postId}`, {
         method: "PATCH",
@@ -1838,36 +1888,111 @@ export default function MobilePostEditor({
         const added = Array.isArray(data.addedBlocks)
           ? data.addedBlocks[0]
           : null;
-        if (added?.block) {
-          const block = added.block as BlockData;
-          // Placeholder is already in place; swap in the server
-          // block only if it somehow differs (same id + default).
-          setBlocks((prev) =>
-            prev && !prev.some((b) => b.id === block.id)
-              ? [...prev, block]
-              : prev
-          );
-          if (typeof added.hash === "string") {
-            serverBlockHashesRef.current.set(block.id, added.hash);
-          }
+        if (added?.block && typeof added.hash === "string") {
+          // The placeholder is already in the local list with
+          // the same id + registry default; only the server
+          // hash needs adopting. If she discarded the sheet
+          // while the add was in flight the placeholder is
+          // gone — leave it gone (no resurrection).
+          serverBlockHashesRef.current.set(id, added.hash);
         }
-      } else if (res.status === 409 && data?.error?.code === "stale_edit") {
-        rollback();
+        return { ok: true };
+      }
+      if (res.status === 409 && data?.error?.code === "stale_edit") {
         conflictRef.current = true;
         setConflict({
           currentRevision: Number(data.error.fields?.currentRevision ?? 0),
         });
         setSaveState("review");
-      } else {
-        rollback();
-        setError(data?.error?.message ?? "Couldn't add that section. Try again.");
+        return {
+          ok: false,
+          error:
+            "This post changed somewhere else. Sort that out first, then add sections.",
+        };
       }
+      const message =
+        data?.error?.message ?? "Couldn't add that section. Try again.";
+      return { ok: false, error: message, editorError: message };
     } catch {
-      rollback();
-      setError("Couldn't reach the server. Check your connection and try again.");
+      const message =
+        "Couldn't reach the server. Check your connection and try again.";
+      return { ok: false, error: message, editorError: message };
+    }
+  }
+
+  function noteAddFailure(id: string, result: AddBodyResult) {
+    if (result.ok) return;
+    // She discarded the sheet while the add was in flight —
+    // the placeholder is already dropped; don't resurrect
+    // retry state or an error for a section she abandoned.
+    const stillHere =
+      (blocksRef.current?.some((b) => b.id === id) ?? false) ||
+      sheetBlockIdRef.current === id;
+    if (!stillHere) return;
+    setPendingAdd({ id, error: result.error });
+    if (result.editorError) setError(result.editorError);
+  }
+
+  async function addBodySection() {
+    if (busyAction || addingType) return;
+    const id = crypto.randomUUID();
+    const placeholder: BlockData = {
+      id,
+      type: "body",
+      data: { tiptapJson: "" },
+    };
+    serverBlockHashesRef.current.set(id, hashBlockData(placeholder.data));
+    setBlocks((prev) => (prev ? [...prev, placeholder] : prev));
+    setAddSheetOpen(false);
+    setSheetBlockId(id);
+    setAddingType("body");
+    setError(null);
+    try {
+      const result = await attemptAddBody(id);
+      if (!result.ok) noteAddFailure(id, result);
     } finally {
       setAddingType(null);
     }
+  }
+
+  // Re-run a failed add with the same id (R9). Concurrent calls
+  // (Try again + Done) share one in-flight attempt.
+  async function retryPendingAdd(): Promise<boolean> {
+    const pending = pendingAddRef.current;
+    if (!pending) return true;
+    if (addRetryPromiseRef.current) return addRetryPromiseRef.current;
+    const attempt = (async () => {
+      setRetryingAdd(true);
+      try {
+        const result = await attemptAddBody(pending.id);
+        if (result.ok) {
+          setPendingAdd((cur) => (cur?.id === pending.id ? null : cur));
+          setError(null);
+          // A Done that raced ahead of the failed add left a
+          // dirty entry for this block — now that it exists
+          // server-side, let the save engine carry it.
+          if (dirtyBlocksRef.current.has(pending.id)) markDirty();
+          return true;
+        }
+        noteAddFailure(pending.id, result);
+        return false;
+      } finally {
+        setRetryingAdd(false);
+        addRetryPromiseRef.current = null;
+      }
+    })();
+    addRetryPromiseRef.current = attempt;
+    return attempt;
+  }
+
+  // Drop a never-added placeholder for real (sheet discarded or
+  // removed while its add is still pending, R9). The sheet has
+  // already cleared its stash; nothing reaches the server.
+  function dropPendingAdd(id: string) {
+    setBlocks((prev) => (prev ? prev.filter((b) => b.id !== id) : prev));
+    serverBlockHashesRef.current.delete(id);
+    dirtyBlocksRef.current.delete(id);
+    setPendingAdd((cur) => (cur?.id === id ? null : cur));
   }
 
   // ------------------------------------------------------------------
@@ -3026,7 +3151,19 @@ export default function MobilePostEditor({
             : (getBlockDefinition(sheetBlock.type)?.label ?? sheetBlock.type)
         }
         isPublished={isPublished}
-        draftKey={`post:${postId}:block:${sheetBlock.id}`}
+        draftKey={blockDraftKey(postId, sheetBlock.id)}
+        error={
+          pendingAdd?.id === sheetBlock.id ? pendingAdd.error : null
+        }
+        retryBusy={retryingAdd}
+        onRetry={
+          pendingAdd?.id === sheetBlock.id
+            ? () => void retryPendingAdd()
+            : undefined
+        }
+        onBeforeDone={
+          pendingAdd?.id === sheetBlock.id ? retryPendingAdd : undefined
+        }
         onDone={(data) => handleSheetDone(sheetBlock.id, data)}
         onRemove={() => {
           const id = sheetBlock.id;
@@ -3035,9 +3172,23 @@ export default function MobilePostEditor({
               ? "Writing section"
               : (getBlockDefinition(sheetBlock.type)?.label ?? sheetBlock.type);
           setSheetBlockId(null);
+          // Never added (R9): dropping the placeholder
+          // locally IS the removal — nothing on the server.
+          if (pendingAddRef.current?.id === id) {
+            dropPendingAdd(id);
+            return;
+          }
           void removeSectionById(id, label);
         }}
-        onClose={() => setSheetBlockId(null)}
+        onClose={() => {
+          // Discarding a never-added section drops its
+          // placeholder too (R9) — no phantom row, and the
+          // sheet already cleared its stash.
+          if (pendingAddRef.current?.id === sheetBlock.id) {
+            dropPendingAdd(sheetBlock.id);
+          }
+          setSheetBlockId(null);
+        }}
       />
     )}
     </>

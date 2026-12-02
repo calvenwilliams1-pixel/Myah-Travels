@@ -47,6 +47,18 @@ export interface BlockEditSheetProps {
   onRemove: () => void;
   /** Cancel/discard — parent unmounts the sheet. */
   onClose: () => void;
+  /** Save/add error to show inside the sheet (R9 pending add). */
+  error?: string | null;
+  /** Retry the failed add; shown with `error` when provided. */
+  onRetry?: () => void;
+  /** A retry is in flight — Try again waits for it. */
+  retryBusy?: boolean;
+  /**
+   * Gate for Done (R9): when provided, Done first awaits
+   * this; false keeps the sheet open with its draft intact
+   * instead of committing into the void.
+   */
+  onBeforeDone?: () => Promise<boolean>;
 }
 
 function cloneData(data: unknown): Record<string, unknown> {
@@ -65,6 +77,10 @@ export default function BlockEditSheet({
   onDone,
   onRemove,
   onClose,
+  error,
+  onRetry,
+  retryBusy,
+  onBeforeDone,
 }: BlockEditSheetProps) {
   // Editable types edit in-sheet; a body ("Text section") edits
   // only when its doc passes the round-trip fidelity gate
@@ -84,6 +100,7 @@ export default function BlockEditSheet({
   const [restoreNote, setRestoreNote] = useState(false);
   const [mismatchDraft, setMismatchDraft] = useState<BlockDraft | null>(null);
   const [busy, setBusy] = useState(false);
+  const [donePending, setDonePending] = useState(false);
 
   const initialRef = useRef(cloneData(block.data));
   const dataRef = useRef(data);
@@ -244,7 +261,23 @@ export default function BlockEditSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function handleDone() {
+  async function handleDone() {
+    if (donePending) return;
+    // Pending-add gate (R9): land the add first; on failure
+    // the sheet stays open and the stash stays put.
+    if (onBeforeDone) {
+      setDonePending(true);
+      let ok = false;
+      try {
+        ok = await onBeforeDone();
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        setDonePending(false);
+        return;
+      }
+    }
     clearDraft(draftKey);
     finishClose("done");
   }
@@ -289,7 +322,7 @@ export default function BlockEditSheet({
           <button
             type="button"
             onClick={handleDone}
-            disabled={busy}
+            disabled={busy || donePending}
             className="font-sans text-ui-secondary font-semibold text-[var(--color-primary-text)] min-h-11 px-2 rounded-ui-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Done
@@ -349,6 +382,25 @@ export default function BlockEditSheet({
                   Use computer version
                 </button>
               </div>
+            </div>
+          )}
+
+          {error && (
+            <div
+              className="bg-ui-danger-bg border border-ui-danger/20 rounded-ui p-3 mb-3 text-ui-secondary text-ui-danger"
+              role="alert"
+            >
+              <p className="mb-2">{error}</p>
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  disabled={retryBusy || donePending}
+                  className="rounded-ui bg-primary text-[var(--color-on-primary)] font-medium px-4 py-2 font-sans min-h-11 transition duration-press active:scale-[0.98] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                >
+                  {retryBusy ? "Trying again…" : "Try again"}
+                </button>
+              )}
             </div>
           )}
 
