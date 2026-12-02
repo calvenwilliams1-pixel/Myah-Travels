@@ -9,6 +9,8 @@ import { itineraries, portalItems, portals } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
 import { createItinerary } from "@/lib/itineraries";
 import {
+  attachItineraryWallRowsIfAbsent,
+  backfillMissingItineraryWallRows,
   ensureItineraryViewAttached,
   getItineraryViewState,
   setItineraryView,
@@ -93,5 +95,105 @@ describe("itinerary views", () => {
     )[0];
     expect(row.sourceType).toBe("itinerary_glance");
     expect(row.position).toBe(1);
+  });
+});
+
+describe("auto-attach + heal (slice D)", () => {
+  async function wallRows(itineraryId: number) {
+    return db
+      .select()
+      .from(portalItems)
+      .where(eq(portalItems.itineraryId, itineraryId));
+  }
+
+  it("attach-if-absent creates full + glance + today once, then no-ops", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    const first = attachItineraryWallRowsIfAbsent(portal.id, itin.id);
+    expect(first).toEqual({
+      fullCreated: true,
+      glanceCreated: true,
+      todayCreated: true,
+    });
+    expect(await getItineraryViewState(portal.id, itin.id)).toEqual({
+      full: true,
+      glance: true,
+      today: true,
+    });
+    const rows = await wallRows(itin.id);
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.isVisible !== false)).toBe(true);
+    expect(rows.every((r) => r.portalId === portal.id)).toBe(true);
+
+    const second = attachItineraryWallRowsIfAbsent(portal.id, itin.id);
+    expect(second).toEqual({
+      fullCreated: false,
+      glanceCreated: false,
+      todayCreated: false,
+    });
+    expect(await wallRows(itin.id)).toHaveLength(3);
+  });
+
+  it("never unhides or resurrects a hidden full row", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    const { itemId } = await ensureItineraryViewAttached(portal.id, itin.id, "full");
+    await db
+      .update(portalItems)
+      .set({ isVisible: false })
+      .where(eq(portalItems.id, itemId));
+
+    const result = attachItineraryWallRowsIfAbsent(portal.id, itin.id);
+    expect(result).toEqual({
+      fullCreated: false,
+      glanceCreated: false,
+      todayCreated: false,
+    });
+    const rows = await wallRows(itin.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].isVisible).toBe(false);
+  });
+
+  it("full missing but glance toggled off: creates full only, glance stays off", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    await ensureItineraryViewAttached(portal.id, itin.id, "glance");
+    await setItineraryView(portal.id, itin.id, "glance", false);
+
+    const result = attachItineraryWallRowsIfAbsent(portal.id, itin.id);
+    expect(result).toEqual({
+      fullCreated: true,
+      glanceCreated: false,
+      todayCreated: false,
+    });
+    expect(await getItineraryViewState(portal.id, itin.id)).toEqual({
+      full: true,
+      glance: false,
+      today: false,
+    });
+    expect(await wallRows(itin.id)).toHaveLength(2);
+  });
+
+  it("backfill heals a wall-row-less trip once; repeat is a no-op; deleted skipped", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    const gone = await makePortalWithItinerary();
+    await db
+      .update(itineraries)
+      .set({ deletedAt: new Date().toISOString() })
+      .where(eq(itineraries.id, gone.itin.id));
+
+    const first = await backfillMissingItineraryWallRows([itin.id, gone.itin.id]);
+    expect(first.scanned).toBe(1);
+    expect(first.healed).toHaveLength(1);
+    expect(first.healed[0]).toMatchObject({
+      portalId: portal.id,
+      itineraryId: itin.id,
+      fullCreated: true,
+      glanceCreated: true,
+      todayCreated: true,
+    });
+    expect(await wallRows(itin.id)).toHaveLength(3);
+    expect(await wallRows(gone.itin.id)).toHaveLength(0);
+
+    const second = await backfillMissingItineraryWallRows([itin.id, gone.itin.id]);
+    expect(second.healed).toHaveLength(0);
+    expect(await wallRows(itin.id)).toHaveLength(3);
   });
 });

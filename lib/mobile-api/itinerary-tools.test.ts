@@ -9,6 +9,7 @@ import {
   itinerarySections,
   itinerarySegments,
   itineraryStays,
+  portalItems,
   portals,
 } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
@@ -48,6 +49,9 @@ const createdSnippetTitles: string[] = [];
 afterAll(async () => {
   for (const title of createdSnippetTitles) {
     await db.delete(instructionSnippets).where(eq(instructionSnippets.title, title));
+  }
+  for (const id of createdPortalIds) {
+    await db.delete(portalItems).where(eq(portalItems.portalId, id));
   }
   for (const id of createdItineraryIds) {
     await db.delete(itineraries).where(eq(itineraries.id, id));
@@ -367,6 +371,20 @@ describe("itinerary tools (slice D)", () => {
     expect(sectionBlock?.sectionId).toBe(sections[0].id);
     expect(sectionBlock?.textContent).toBe("Pack reef-safe sunscreen");
     expect(sectionBlock?.variant).toBe("tip");
+
+    // Auto-attach (slice D): a template copy made from the phone
+    // lands on the target portal's wall — full + glance + today.
+    const wallRows = await db
+      .select()
+      .from(portalItems)
+      .where(eq(portalItems.itineraryId, newId));
+    expect(wallRows.map((r) => r.sourceType).sort()).toEqual([
+      "itinerary",
+      "itinerary_glance",
+      "itinerary_today",
+    ]);
+    expect(wallRows.every((r) => r.portalId === targetPortal.id)).toBe(true);
+    expect(wallRows.every((r) => r.isVisible !== false)).toBe(true);
   });
 
   it("desktop tombstone snapshot restores the segment with its id", async () => {

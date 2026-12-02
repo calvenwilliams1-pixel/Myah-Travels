@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
-import { portalItems } from "@/drizzle/schema";
-import { and, eq } from "drizzle-orm";
+import { itineraries, portalItems, portals } from "@/drizzle/schema";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 /**
  * Itinerary wall views (parity fix slice C, 2026-12-01).
@@ -134,4 +134,145 @@ export async function setItineraryView(
     .set({ isVisible: false })
     .where(eq(portalItems.id, existing[0].id));
   return { itemId: existing[0].id, on: false };
+}
+
+/**
+ * Auto-attach + heal (bugfix slice D, 2026-12-02).
+ *
+ * Phone-created trips never reached the client wall: the full
+ * itinerary row was created only by desktop Attach, and /m had no
+ * attach path. This helper closes that gap without ever touching
+ * a row that already exists:
+ *
+ * - No rows at all for (portal, itinerary) -> insert full +
+ *   glance + today, visible, at the end of the wall (exactly what
+ *   desktop Attach does, defaults ON).
+ * - Full row missing but other view rows exist -> insert the full
+ *   row only. Glance/Day-by-Day rows are left exactly as they
+ *   are, so a toggle turned off (hidden row) stays off.
+ * - Full row present (visible or hidden) -> do nothing. A hidden
+ *   full row is deliberate and is never unhidden or resurrected —
+ *   unlike ensureItineraryViewAttached above, which unhides on
+ *   purpose for the toggle routes.
+ *
+ * Check-and-insert runs in one transaction, so repeats and
+ * concurrent calls cannot create duplicates.
+ */
+
+export interface WallRowsAttachResult {
+  fullCreated: boolean;
+  glanceCreated: boolean;
+  todayCreated: boolean;
+}
+
+export function attachItineraryWallRowsIfAbsent(
+  portalId: number,
+  itineraryId: number
+): WallRowsAttachResult {
+  return db.transaction((tx) => {
+    const rows = tx
+      .select()
+      .from(portalItems)
+      .where(
+        and(
+          eq(portalItems.portalId, portalId),
+          eq(portalItems.itineraryId, itineraryId)
+        )
+      )
+      .all();
+    const hasFull = rows.some((r) => r.sourceType === VIEW_SOURCE_TYPE.full);
+    if (hasFull) {
+      return { fullCreated: false, glanceCreated: false, todayCreated: false };
+    }
+    const wall = tx
+      .select({ position: portalItems.position })
+      .from(portalItems)
+      .where(eq(portalItems.portalId, portalId))
+      .all();
+    let nextPosition =
+      wall.length > 0 ? Math.max(...wall.map((i) => i.position ?? 0)) + 1 : 0;
+    const insertView = (viewType: ItineraryViewType) => {
+      tx.insert(portalItems)
+        .values({
+          portalId,
+          sourceType: VIEW_SOURCE_TYPE[viewType],
+          itineraryId,
+          position: nextPosition,
+        })
+        .run();
+      nextPosition += 1;
+    };
+    if (rows.length === 0) {
+      insertView("full");
+      insertView("glance");
+      insertView("today");
+      return { fullCreated: true, glanceCreated: true, todayCreated: true };
+    }
+    insertView("full");
+    return { fullCreated: true, glanceCreated: false, todayCreated: false };
+  });
+}
+
+export interface BackfillHealedTrip {
+  portalId: number;
+  itineraryId: number;
+  fullCreated: boolean;
+  glanceCreated: boolean;
+  todayCreated: boolean;
+}
+
+export interface BackfillResult {
+  scanned: number;
+  healed: BackfillHealedTrip[];
+}
+
+/**
+ * One-time heal for trips created before auto-attach existed:
+ * every live itinerary that belongs to a live portal but has no
+ * full-itinerary wall row gains one (plus glance/today when it
+ * has no wall rows at all). Additive inserts only — existing
+ * rows, hidden or visible, are never modified, and re-running
+ * is a no-op. Pass onlyItineraryIds to scope the scan (tests).
+ *
+ * Run: npx tsx scripts/backfill-itinerary-wall-rows.ts
+ */
+export async function backfillMissingItineraryWallRows(
+  onlyItineraryIds?: number[]
+): Promise<BackfillResult> {
+  const conditions = [
+    isNull(itineraries.deletedAt),
+    eq(itineraries.isArchived, false),
+  ];
+  if (onlyItineraryIds && onlyItineraryIds.length > 0) {
+    conditions.push(inArray(itineraries.id, onlyItineraryIds));
+  }
+  const candidates = await db
+    .select({ id: itineraries.id, portalId: itineraries.portalId })
+    .from(itineraries)
+    .where(and(...conditions));
+  const portalRows = await db
+    .select({ id: portals.id, deletedAt: portals.deletedAt })
+    .from(portals);
+  const livePortalIds = new Set(
+    portalRows.filter((p) => !p.deletedAt).map((p) => p.id)
+  );
+  let scanned = 0;
+  const healed: BackfillHealedTrip[] = [];
+  for (const candidate of candidates) {
+    if (candidate.portalId == null) continue;
+    if (!livePortalIds.has(candidate.portalId)) continue;
+    scanned += 1;
+    const result = attachItineraryWallRowsIfAbsent(
+      candidate.portalId,
+      candidate.id
+    );
+    if (result.fullCreated) {
+      healed.push({
+        portalId: candidate.portalId,
+        itineraryId: candidate.id,
+        ...result,
+      });
+    }
+  }
+  return { scanned, healed };
 }

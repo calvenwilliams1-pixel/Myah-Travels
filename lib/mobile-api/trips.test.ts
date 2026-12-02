@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { itineraries, portalMagicLinks, portalMembers, portals } from "@/drizzle/schema";
+import { itineraries, portalItems, portalMagicLinks, portalMembers, portals } from "@/drizzle/schema";
 import { getSectionsForItinerary } from "@/lib/itineraries";
 import { getPortalMembers } from "@/lib/portal";
 import { MobileApiError } from "./index";
@@ -11,6 +11,9 @@ const createdPortalIds: number[] = [];
 const createdItineraryIds: number[] = [];
 
 afterAll(async () => {
+  for (const id of createdPortalIds) {
+    await db.delete(portalItems).where(eq(portalItems.portalId, id));
+  }
   for (const id of createdItineraryIds) {
     await db.delete(itineraries).where(eq(itineraries.id, id));
   }
@@ -49,6 +52,21 @@ describe("createTripComposite", () => {
     expect(sections[0].startDate).toBe("2027-05-01");
     const members = await getPortalMembers(payload.portal.id);
     expect(members.map((m) => m.email)).toContain("trip-test@example.com");
+
+    // Auto-attach (slice D): a phone-created trip is on the
+    // client wall immediately — full card + glance + today,
+    // all visible, on its own portal.
+    const wallRows = await db
+      .select()
+      .from(portalItems)
+      .where(eq(portalItems.itineraryId, payload.itineraryId));
+    expect(wallRows.map((r) => r.sourceType).sort()).toEqual([
+      "itinerary",
+      "itinerary_glance",
+      "itinerary_today",
+    ]);
+    expect(wallRows.every((r) => r.isVisible !== false)).toBe(true);
+    expect(wallRows.every((r) => r.portalId === payload.portal.id)).toBe(true);
   });
 
   it("warns on a duplicate name, then creates when confirmed", async () => {

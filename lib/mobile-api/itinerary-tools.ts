@@ -20,6 +20,7 @@ import {
   getSegmentById,
 } from "@/lib/itineraries";
 import { getLegsForSegments } from "@/lib/itineraries/travelLegs";
+import { attachItineraryWallRowsIfAbsent } from "@/lib/portal-items/itinerary-views";
 import { checkTrip, type TripChecks } from "@/lib/itineraries/checks";
 import { BulkAddRequestSchema } from "@/lib/validation/itinerary";
 import {
@@ -386,6 +387,12 @@ export async function duplicateToPortalComposite(
   if (!created) {
     throw new MobileApiError(404, "itinerary_not_found", "This trip could not be found.");
   }
+  // Auto-attach (bugfix slice D): a copy made from the phone goes
+  // on the target portal's wall right away — full card + At a
+  // Glance + Day by Day, exactly like desktop Attach. This is
+  // also how inquiry-started trips get their itinerary on the
+  // wall: start-trip creates the portal, the copy lands here.
+  attachItineraryWallRowsIfAbsent(input.portalId, created.id);
   return {
     status: 201,
     payload: { itinerary: { id: created.id, title: created.title, portalId: input.portalId } },

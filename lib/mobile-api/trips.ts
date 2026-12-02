@@ -5,12 +5,18 @@ import { portals } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { addPortalMember, createPortal, softDeletePortal } from "@/lib/portal";
 import { createItinerary, createSection, softDeleteItinerary } from "@/lib/itineraries";
+import { attachItineraryWallRowsIfAbsent } from "@/lib/portal-items/itinerary-views";
 import { sendToMember } from "./people";
 
 /**
  * New trip from the phone (mobile full pass slice 3): portal +
  * itinerary + first section in one composite, so the day screen
  * works immediately. Promo portals are never creatable here.
+ *
+ * The itinerary is auto-attached to the client wall (bugfix
+ * slice D) — full card + At a Glance + Day by Day, exactly like
+ * desktop Attach — so a phone-created trip is client-visible
+ * with no extra step.
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -129,6 +135,11 @@ export async function createTripComposite(
         invite = await sendToMember(portal.id, member.id);
       }
     }
+
+    // Auto-attach (bugfix slice D): the trip goes on the client
+    // wall right away — full card + At a Glance + Day by Day,
+    // exactly like desktop Attach. No extra step for Myah.
+    attachItineraryWallRowsIfAbsent(portal.id, itinerary.id);
 
     return {
       status: 201,
