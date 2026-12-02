@@ -772,15 +772,36 @@ export async function getPortalNotices(
   // isGlobalAnnouncement shows on EVERY portal's wall. Wall reads
   // opt in with includeGlobal; the managers keep the default so a
   // portal's notice list only ever shows its own notices.
-  const scope = options?.includeGlobal
-    ? or(
-        eq(portalNotices.portalId, portalId),
-        eq(portalNotices.isGlobalAnnouncement, true)
-      )
-    : eq(portalNotices.portalId, portalId);
-  const rows = await db.select().from(portalNotices)
-    .where(and(scope, isNull(portalNotices.deletedAt)))
-    .orderBy(desc(portalNotices.isPinned), desc(portalNotices.createdAt), desc(portalNotices.id));
+  // Risky fix (pass1-itinerary R7): a global announcement is
+  // withdrawn from other walls once its HOME portal is soft-deleted
+  // — deleting a portal withdraws its announcements. Archiving the
+  // home portal (isActive=false) deliberately does NOT withdraw
+  // them: archive is a reversible pause, and un-archiving must not
+  // need to resurrect notices. The portal's own notices on its own
+  // wall are unchanged (a deleted portal's wall is unreachable).
+  const rows = options?.includeGlobal
+    ? (
+        await db
+          .select({ notice: portalNotices })
+          .from(portalNotices)
+          .innerJoin(portals, eq(portals.id, portalNotices.portalId))
+          .where(
+            and(
+              or(
+                eq(portalNotices.portalId, portalId),
+                and(
+                  eq(portalNotices.isGlobalAnnouncement, true),
+                  isNull(portals.deletedAt)
+                )
+              ),
+              isNull(portalNotices.deletedAt)
+            )
+          )
+          .orderBy(desc(portalNotices.isPinned), desc(portalNotices.createdAt), desc(portalNotices.id))
+      ).map((r) => r.notice)
+    : await db.select().from(portalNotices)
+        .where(and(eq(portalNotices.portalId, portalId), isNull(portalNotices.deletedAt)))
+        .orderBy(desc(portalNotices.isPinned), desc(portalNotices.createdAt), desc(portalNotices.id));
   // Auto-expire (0044) is a read filter: expired notices vanish from
   // the client wall and previews, but the /m manager still lists
   // them (includeExpired) so they can be edited or deleted.

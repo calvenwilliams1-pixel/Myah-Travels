@@ -13,7 +13,14 @@ import {
   portalNotices,
   portals,
 } from "@/drizzle/schema";
-import { createPortal, createPortalNotice, getPortalNotices } from "@/lib/portal";
+import {
+  archivePortal,
+  createPortal,
+  createPortalNotice,
+  getPortalNotices,
+  restorePortal,
+  softDeletePortal,
+} from "@/lib/portal";
 import { MobileApiError, withIdempotency } from "./index";
 import {
   createNoticeComposite,
@@ -400,6 +407,132 @@ describe("global announcements (slice C)", () => {
     expect(
       (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id)
     ).toContain(notice.id);
+  });
+
+  it("withholds a global announcement once its home portal is soft-deleted (pass1-itinerary R7)", async () => {
+    const home = await makePortal();
+    const other = await makePortal();
+    const res = tx((t) =>
+      createNoticeComposite(
+        t,
+        home.id,
+        parseCreateNotice({
+          title: `Doomed global ${uniq()}`,
+          content: "For everyone",
+          isGlobalAnnouncement: true,
+        }),
+        []
+      )
+    );
+    const noticeId = (res.payload as { notice: { id: number } }).notice.id;
+    // Live home portal: shows on the other wall.
+    expect(
+      (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id)
+    ).toContain(noticeId);
+
+    await softDeletePortal(home.id);
+    // Soft-deleted home portal: withdrawn from every other wall.
+    expect(
+      (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id)
+    ).not.toContain(noticeId);
+
+    // Restoring the portal brings it back (read-time filter, row intact).
+    await restorePortal(home.id);
+    expect(
+      (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id)
+    ).toContain(noticeId);
+  });
+
+  it("keeps a global announcement from an archived (not deleted) portal (R7 decision)", async () => {
+    const home = await makePortal();
+    const other = await makePortal();
+    const res = tx((t) =>
+      createNoticeComposite(
+        t,
+        home.id,
+        parseCreateNotice({
+          title: `Archived global ${uniq()}`,
+          content: "For everyone",
+          isGlobalAnnouncement: true,
+        }),
+        []
+      )
+    );
+    const noticeId = (res.payload as { notice: { id: number } }).notice.id;
+    await archivePortal(home.id);
+    // Archive is a reversible pause — announcements stay up.
+    expect(
+      (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id)
+    ).toContain(noticeId);
+  });
+
+  it("per-portal notices are unaffected by the global home-portal filter (R7)", async () => {
+    const home = await makePortal();
+    const other = await makePortal();
+    const localRes = tx((t) =>
+      createNoticeComposite(
+        t,
+        other.id,
+        parseCreateNotice({ title: `Other local ${uniq()}`, content: "just here" }),
+        []
+      )
+    );
+    const localId = (localRes.payload as { notice: { id: number } }).notice.id;
+    const globalRes = tx((t) =>
+      createNoticeComposite(
+        t,
+        home.id,
+        parseCreateNotice({
+          title: `Home global ${uniq()}`,
+          content: "For everyone",
+          isGlobalAnnouncement: true,
+        }),
+        []
+      )
+    );
+    const globalId = (globalRes.payload as { notice: { id: number } }).notice.id;
+    await softDeletePortal(home.id);
+    const wallIds = (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id);
+    expect(wallIds).toContain(localId); // other's own notice still shows
+    expect(wallIds).not.toContain(globalId); // deleted home's global withdrawn
+    // Home's own wall read is unchanged (a deleted portal's wall is unreachable anyway).
+    expect((await getPortalNotices(home.id)).map((n) => n.id)).toContain(globalId);
+    expect(
+      (await getPortalNotices(home.id, { includeGlobal: true })).map((n) => n.id)
+    ).toContain(globalId);
+  });
+
+  it("expired and soft-deleted global notices stay filtered (R7)", async () => {
+    const home = await makePortal();
+    const other = await makePortal();
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const [expired] = await db
+      .insert(portalNotices)
+      .values({
+        portalId: home.id,
+        title: `Expired global ${uniq()}`,
+        content: "gone",
+        isGlobalAnnouncement: true,
+        expiresAt: past,
+      })
+      .returning();
+    const [deleted] = await db
+      .insert(portalNotices)
+      .values({
+        portalId: home.id,
+        title: `Deleted global ${uniq()}`,
+        content: "gone",
+        isGlobalAnnouncement: true,
+        deletedAt: new Date().toISOString(),
+      })
+      .returning();
+    const wallIds = (await getPortalNotices(other.id, { includeGlobal: true })).map((n) => n.id);
+    expect(wallIds).not.toContain(expired.id);
+    expect(wallIds).not.toContain(deleted.id);
+    // Manager read (includeExpired, no globals): expired own notice still listed, deleted never.
+    const managerIds = (await getPortalNotices(home.id, { includeExpired: true })).map((n) => n.id);
+    expect(managerIds).toContain(expired.id);
+    expect(managerIds).not.toContain(deleted.id);
   });
 
   it("patch can turn a notice global and back", async () => {
