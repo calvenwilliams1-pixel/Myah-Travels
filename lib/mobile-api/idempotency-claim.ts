@@ -35,6 +35,17 @@ import { MobileApiError } from "./index";
  * live execution. The winner's completion UPDATE is guarded on
  * status IS NULL so a slow winner can never clobber a takeover's
  * stored result.
+ *
+ * Risky fix #12 (2026-12-02, bug-hunt pass4-jobs R3):
+ * withIdempotencyAsync (lib/mobile-api/people.ts — person notes,
+ * members, and every other async /api/m composite) now delegates
+ * here too, so the JSON path gets the same exactly-once semantics
+ * as uploads. This helper also runs the opportunistic 7-day purge
+ * after each successful store, mirroring the sync withIdempotency
+ * wrapper, so async writes no longer depend on sync writes
+ * happening to clean up old keys. The purge is best-effort: the
+ * execution has already committed by then, so a purge failure
+ * must never fail the request.
  */
 
 export const STALE_CLAIM_MINUTES = 5;
@@ -92,6 +103,15 @@ export async function withIdempotencyClaim(args: {
             status: result.status,
           })
           .where(and(sameKey, isNull(idempotencyKeys.status)));
+        // Opportunistic purge: keys older than 7 days, batched —
+        // same as the sync wrapper. Best-effort (see header).
+        try {
+          await db.run(
+            sql`DELETE FROM idempotency_keys WHERE rowid IN (SELECT rowid FROM idempotency_keys WHERE created_at < datetime('now', '-7 days') LIMIT 100)`
+          );
+        } catch {
+          // Purge failure must not fail a committed execution.
+        }
       } else {
         await db
           .delete(idempotencyKeys)

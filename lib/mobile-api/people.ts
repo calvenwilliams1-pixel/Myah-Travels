@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { idempotencyKeys, portalMembers } from "@/drizzle/schema";
+import { portalMembers } from "@/drizzle/schema";
 import { MobileApiError, hashBody } from "./index";
+import { withIdempotencyClaim } from "./idempotency-claim";
 import {
   MAGIC_LINK_RESEND_COOLDOWN_SECONDS,
   addPortalMember,
@@ -18,9 +19,23 @@ import {
 /**
  * People composites for /api/m (mobile full pass slice 2). The
  * underlying domain functions are async (email queueing etc.), so
- * these use an async idempotency wrapper: replay the stored result
- * for a repeated key; concurrent duplicates are made safe by the
- * domain rules themselves (unique portal+email, 60s send cooldown).
+ * these use an async idempotency wrapper.
+ *
+ * Risky fix #12 (2026-12-02, bug-hunt pass4-jobs R3): this wrapper
+ * used to SELECT the key, await execute(), then INSERT the key
+ * with onConflictDoNothing — two concurrent same-key requests
+ * both passed the check and both executed (duplicate person notes
+ * when a double-tap / second tab raced the PersonDetail outbox
+ * flush). It now delegates to the claim-first helper from fix #11
+ * (lib/mobile-api/idempotency-claim.ts): exactly one winner
+ * executes, a loser that finds the winner still running gets a
+ * retryable 503 and its retry replays the stored result. The
+ * PersonDetail outbox keeps a note queued on 503 (only 422 drops),
+ * so a losing flush loses nothing. Response shapes, the replayed
+ * flag, 409 on body mismatch, and only-2xx-stored semantics are
+ * unchanged; the helper also runs the opportunistic 7-day purge
+ * the sync wrapper does, so this path no longer depends on sync
+ * writes to clean up old keys.
  */
 
 export async function withIdempotencyAsync(args: {
@@ -30,47 +45,13 @@ export async function withIdempotencyAsync(args: {
   body: unknown;
   execute: () => Promise<{ status: number; payload: unknown }>;
 }): Promise<{ status: number; payload: unknown; replayed: boolean }> {
-  const requestHash = hashBody(args.body);
-  const existing = await db
-    .select()
-    .from(idempotencyKeys)
-    .where(
-      and(
-        eq(idempotencyKeys.key, args.key),
-        eq(idempotencyKeys.endpoint, args.endpoint),
-        eq(idempotencyKeys.userId, args.userId)
-      )
-    )
-    .limit(1);
-  if (existing.length > 0) {
-    if (existing[0].requestHash !== requestHash) {
-      throw new MobileApiError(
-        409,
-        "idempotency_conflict",
-        "Something went wrong saving. Please try again."
-      );
-    }
-    return {
-      status: existing[0].status ?? 200,
-      payload: existing[0].responseJson ? JSON.parse(existing[0].responseJson) : null,
-      replayed: true,
-    };
-  }
-  const result = await args.execute();
-  if (result.status >= 200 && result.status < 300) {
-    await db
-      .insert(idempotencyKeys)
-      .values({
-        key: args.key,
-        endpoint: args.endpoint,
-        requestHash,
-        userId: args.userId,
-        responseJson: JSON.stringify(result.payload),
-        status: result.status,
-      })
-      .onConflictDoNothing();
-  }
-  return { ...result, replayed: false };
+  return withIdempotencyClaim({
+    key: args.key,
+    endpoint: args.endpoint,
+    userId: args.userId,
+    requestHash: hashBody(args.body),
+    execute: args.execute,
+  });
 }
 
 export const addMemberSchema = z
