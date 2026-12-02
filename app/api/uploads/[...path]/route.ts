@@ -414,11 +414,19 @@ export async function GET(
       ...(SANDBOX_SKIP.has(ext)
         ? {}
         : { "Content-Security-Policy": "sandbox" }),
-      // Itinerary photos have random immutable filenames — cache
-      // them hard (still private: the route is auth-gated).
-      "Cache-Control": rel.startsWith("itinerary-photos/")
-        ? "private, max-age=31536000, immutable"
-        : "private, max-age=300",
+      // Public content keeps its long cache (anyone may fetch it
+      // online anyway). Auth-gated files get no-store (bugfix
+      // slice E): the portal service worker's Cache Storage must
+      // be the only offline copy, or a banned member keeps trip
+      // photos in the browser HTTP cache after the SW purge —
+      // the SW cannot reach the HTTP cache. Portal members still
+      // get fast offline photos via the SW cache; online loads
+      // re-fetch.
+      "Cache-Control": isPublicContent
+        ? rel.startsWith("itinerary-photos/")
+          ? "private, max-age=31536000, immutable"
+          : "private, max-age=300"
+        : "private, no-store",
     },
   });
 }

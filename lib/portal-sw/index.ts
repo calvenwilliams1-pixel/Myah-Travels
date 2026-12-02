@@ -113,6 +113,70 @@ export function stateAction(
   return "passthrough";
 }
 
+/** Itinerary id from a portal itinerary URL/path, or null. */
+export function parseItineraryId(url: string): number | null {
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    pathname = url.split("?")[0].split("#")[0];
+  }
+  const match = /^\/portal\/[^/]+\/itinerary\/(\d+)\/?$/.exec(pathname);
+  return match ? Number(match[1]) : null;
+}
+
+export interface PortalItineraryRevision {
+  id: number;
+  revision: number | null;
+}
+
+/**
+ * Merge itinerary revision reports by id (incoming wins), deduped.
+ * The wall precache lists one itinerary several times (full +
+ * glance + today rows); the registry and the offline-ready beacon
+ * want one entry per itinerary (bugfix slice E).
+ */
+export function mergeItineraryRevisions(
+  existing: PortalItineraryRevision[] | null | undefined,
+  incoming: PortalItineraryRevision[] | null | undefined
+): PortalItineraryRevision[] {
+  const byId = new Map<number, number | null>();
+  for (const list of [existing, incoming]) {
+    for (const item of list ?? []) {
+      if (!item || typeof item.id !== "number" || !Number.isInteger(item.id) || item.id <= 0) {
+        continue;
+      }
+      const revision =
+        typeof item.revision === "number" && Number.isInteger(item.revision) && item.revision >= 0
+          ? item.revision
+          : null;
+      if (!byId.has(item.id) || revision !== null) byId.set(item.id, revision);
+    }
+  }
+  return Array.from(byId.entries()).map(([id, revision]) => ({ id, revision }));
+}
+
+/**
+ * True when a YYYY-MM-DD purge date has passed (strictly before
+ * today) — the same comparison the activate orphan sweep uses.
+ * Null/empty means no purge date (indefinite retention).
+ */
+export function isPurgeExpired(
+  purgeAfter: string | null | undefined,
+  today: string
+): boolean {
+  return !!purgeAfter && String(purgeAfter) < today;
+}
+
+/**
+ * Registry states that end offline access: banned (Pause) and
+ * ended (purge date passed). Both serve /portal/ended and refuse
+ * uploads; expired/paused deliberately keep the offline copy.
+ */
+export function isEndedState(state: string | null | undefined): boolean {
+  return state === "banned" || state === "ended";
+}
+
 /** Content of <meta name="..."> in an HTML string, either attr order. */
 export function extractMeta(html: string, name: string): string | null {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -233,6 +297,42 @@ function stateAction(state, pwa) {
   return "passthrough";
 }
 
+function parseItineraryId(url) {
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    pathname = url.split("?")[0].split("#")[0];
+  }
+  const match = /^\\/portal\\/[^/]+\\/itinerary\\/(\\d+)\\/?$/.exec(pathname);
+  return match ? Number(match[1]) : null;
+}
+
+function mergeItineraryRevisions(existing, incoming) {
+  const byId = new Map();
+  for (const list of [existing, incoming]) {
+    for (const item of list ?? []) {
+      if (!item || typeof item.id !== "number" || !Number.isInteger(item.id) || item.id <= 0) {
+        continue;
+      }
+      const revision =
+        typeof item.revision === "number" && Number.isInteger(item.revision) && item.revision >= 0
+          ? item.revision
+          : null;
+      if (!byId.has(item.id) || revision !== null) byId.set(item.id, revision);
+    }
+  }
+  return Array.from(byId.entries()).map(([id, revision]) => ({ id, revision }));
+}
+
+function isPurgeExpired(purgeAfter, today) {
+  return !!purgeAfter && String(purgeAfter) < today;
+}
+
+function isEndedState(state) {
+  return state === "banned" || state === "ended";
+}
+
 function extractMeta(html, name) {
   const escaped = name.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
   const nameFirst = new RegExp(
@@ -293,6 +393,7 @@ function main() {
   const SW_VERSION = 1;
   void SW_VERSION;
   const contentCacheName = (id) => "mct-portal-" + id + "-content";
+  const todayKey = () => new Date().toISOString().slice(0, 10);
 
   const registryKey = (slug) => "/__registry__/" + slug;
 
@@ -382,9 +483,14 @@ function main() {
     for (const asset of assets) {
       try {
         if (await cache.match(asset)) continue;
-        const shared = await caches.open(SHARED_CACHE);
-        if (await shared.match(asset)) continue;
         const isUpload = asset.indexOf("/api/uploads/") === 0;
+        // Uploads always land in this portal's cache: handleUpload
+        // never serves them from shared, and a shared copy would
+        // survive this portal's ban purge (bugfix slice E).
+        if (!isUpload) {
+          const shared = await caches.open(SHARED_CACHE);
+          if (await shared.match(asset)) continue;
+        }
         // Documents belong to the capped precache loop, never here:
         // caching one here would bypass the per-file/per-portal caps.
         if (isUpload && docKeys.has(stripQueryKey(asset))) continue;
@@ -417,6 +523,33 @@ function main() {
       }
     }
     return total;
+  }
+
+  /**
+   * Drop every /api/uploads/ entry from the shared cache (bugfix
+   * slice E). Uploads belong in per-portal content caches only —
+   * anything in shared is a legacy leak the ban purge could not
+   * reach. Shared assets (chunks, fonts, ended/offline pages)
+   * are untouched.
+   */
+  async function sweepSharedUploads() {
+    try {
+      const shared = await caches.open(SHARED_CACHE);
+      const keys = await shared.keys();
+      for (const key of keys) {
+        if (new URL(key.url).pathname.indexOf("/api/uploads/") === 0) {
+          await shared.delete(key);
+        }
+      }
+    } catch {
+      // Best-effort: the registry gate still refuses ended portals.
+    }
+  }
+
+  /** Purge one portal's offline copy: content cache + shared uploads. */
+  async function purgePortalCaches(portalId) {
+    if (portalId != null) await caches.delete(contentCacheName(portalId));
+    await sweepSharedUploads();
   }
 
   /** Evict the oldest-ended other portal to make room. Returns true if one went. */
@@ -457,6 +590,20 @@ function main() {
   async function precacheFill(precache) {
     const portalId = precache.portalId;
     const slug = precache.slug;
+    // Past the purge date the trip self-deletes (bugfix slice E):
+    // never refill a portal whose keep-until has passed.
+    if (isPurgeExpired(precache.purgeAfter, todayKey())) {
+      await purgePortalCaches(portalId);
+      await setRegistry(slug, {
+        portalId,
+        purgeAfter: precache.purgeAfter ?? null,
+        state: "ended",
+        updatedAt: new Date().toISOString(),
+        revision: null,
+        itineraries: [],
+      });
+      return;
+    }
     const caps = precache.caps || { perFile: 5242880, perPortal: 26214400 };
     const cache = await caches.open(contentCacheName(portalId));
 
@@ -518,16 +665,28 @@ function main() {
     const pages = pageUrls.map((u) => stripQueryKey(u));
     if (wallHit && itinerariesOk) {
       const updatedAt = new Date().toISOString();
+      // Record which itinerary revisions this device now holds so
+      // the offline-ready beacon can sync lastSeenVersion (the
+      // beacon needs itineraryId + revision; revision alone was
+      // ignored server-side — bugfix slice E).
+      const itineraries = mergeItineraryRevisions(
+        existing?.itineraries,
+        (precache.itineraries || []).map((i) => ({ id: i.id, revision: i.revision ?? null }))
+      );
       await setRegistry(slug, {
         portalId,
         purgeAfter: precache.purgeAfter ?? existing?.purgeAfter ?? null,
         state: "ok",
         updatedAt,
-        revision: existing?.revision ?? null,
+        revision:
+          existing?.revision ??
+          itineraries.find((i) => i.revision != null)?.revision ??
+          null,
+        itineraries,
         ready: true,
         pages,
       });
-      await notifyClients({ type: "mct-cache-ready", slug, updatedAt });
+      await notifyClients({ type: "mct-cache-ready", slug, updatedAt, itineraries });
     } else if (existing) {
       // Keep the page list fresh so mct-status can tell "not ready yet"
       // instead of falling back to a wall-only check.
@@ -552,18 +711,50 @@ function main() {
       const metaPortalId = extractMeta(html, "mct-portal-id");
       const metaRevision = extractMeta(html, "mct-portal-revision");
       const revision = metaRevision ? Number(metaRevision) : null;
+      // Purge-date enforcement on navigation (bugfix slice E):
+      // the fresh meta wins when present (an empty meta means the
+      // date was cleared server-side); otherwise fall back to the
+      // registry copy. Past the date -> self-delete + ended,
+      // without waiting for a service-worker update.
+      const metaPurgeAfter = extractMeta(html, "mct-portal-purge-after");
+      const registryBefore = await getRegistry(slug);
+      const effectivePurgeAfter =
+        metaPurgeAfter !== null
+          ? metaPurgeAfter || null
+          : registryBefore?.purgeAfter ?? null;
+      if (action !== "purge" && isPurgeExpired(effectivePurgeAfter, todayKey())) {
+        const portalId = metaPortalId ? Number(metaPortalId) : registryBefore?.portalId ?? null;
+        await purgePortalCaches(portalId);
+        await setRegistry(slug, {
+          portalId: portalId ?? registryBefore?.portalId ?? null,
+          purgeAfter: effectivePurgeAfter,
+          state: "ended",
+          updatedAt: new Date().toISOString(),
+          revision: null,
+          itineraries: [],
+        });
+        const sharedEnded = await caches.open(SHARED_CACHE);
+        const endedPage = await sharedEnded.match("/portal/ended");
+        return endedPage || networkResponse;
+      }
 
       if (action === "update") {
         const existing = await getRegistry(slug);
         const portalId = metaPortalId ? Number(metaPortalId) : existing?.portalId ?? null;
         if (portalId != null && !Number.isNaN(portalId)) {
           const updatedAt = new Date().toISOString();
+          const itinId = parseItineraryId(url);
+          const itineraries =
+            itinId != null
+              ? mergeItineraryRevisions(existing?.itineraries, [{ id: itinId, revision }])
+              : existing?.itineraries ?? [];
           await setRegistry(slug, {
             portalId,
-            purgeAfter: extractMeta(html, "mct-portal-purge-after") || existing?.purgeAfter || null,
+            purgeAfter: effectivePurgeAfter,
             state: "ok",
             updatedAt,
             revision: revision ?? existing?.revision ?? null,
+            itineraries,
             ready: existing?.ready,
             pages: existing?.pages,
           });
@@ -590,10 +781,11 @@ function main() {
         if (existing || portalId != null) {
           await setRegistry(slug, {
             portalId: portalId ?? existing?.portalId ?? null,
-            purgeAfter: existing?.purgeAfter ?? null,
+            purgeAfter: effectivePurgeAfter,
             state,
             updatedAt: existing?.updatedAt ?? null,
             revision: existing?.revision ?? null,
+            itineraries: existing?.itineraries ?? [],
             ready: existing?.ready,
             pages: existing?.pages,
           });
@@ -610,7 +802,9 @@ function main() {
         const existing = await getRegistry(slug);
         const portalId = metaPortalId ? Number(metaPortalId) : existing?.portalId ?? null;
         if (portalId != null && !Number.isNaN(portalId)) {
-          await caches.delete(contentCacheName(portalId));
+          await purgePortalCaches(portalId);
+        } else {
+          await sweepSharedUploads();
         }
         await setRegistry(slug, {
           portalId: portalId ?? existing?.portalId ?? null,
@@ -618,6 +812,7 @@ function main() {
           state: "banned",
           updatedAt: new Date().toISOString(),
           revision: null,
+          itineraries: [],
         });
         const shared = await caches.open(SHARED_CACHE);
         const ended = await shared.match("/portal/ended");
@@ -633,7 +828,23 @@ function main() {
     // Network failure / timeout: serve from cache by registry state.
     const registry = await getRegistry(slug);
     const shared = await caches.open(SHARED_CACHE);
-    if (registry?.state === "banned") {
+    // Purge date passed while offline: self-delete now instead of
+    // serving the cached trip until the next SW update (slice E).
+    if (registry && isPurgeExpired(registry.purgeAfter, todayKey())) {
+      await purgePortalCaches(registry.portalId ?? null);
+      await setRegistry(slug, {
+        ...registry,
+        state: "ended",
+        revision: null,
+        itineraries: [],
+        updatedAt: new Date().toISOString(),
+      });
+      const ended = await shared.match("/portal/ended");
+      if (ended) return ended;
+      const offlinePage = await shared.match("/portal/offline");
+      return offlinePage || Response.error();
+    }
+    if (isEndedState(registry?.state)) {
       const ended = await shared.match("/portal/ended");
       if (ended) return ended;
     }
@@ -666,31 +877,60 @@ function main() {
   }
 
   async function handleUpload(request) {
-    const keys = await caches.keys();
-    for (const key of keys) {
-      if (!/^mct-portal-\\d+-content$/.test(key)) continue;
-      const cache = await caches.open(key);
-      const hit = await cache.match(request.url);
-      if (hit) return hit;
-    }
-    const res = await fetch(request);
-    if (res.status !== 200) return res;
-    let target = null;
+    // Registry gate (bugfix slice E): a banned or purge-expired
+    // portal's files are never served, fetched, or re-stored —
+    // the ban purge deletes the content cache, and this gate is
+    // what stops the HTTP cache / a recreated cache from handing
+    // the photos back offline. Uploads also never land in the
+    // shared cache, which no purge could reach. The referrer
+    // names the requesting portal.
+    let referrerSlug = null;
+    let referrerRegistry = null;
     try {
-      const referrerSlug = request.referrer
+      referrerSlug = request.referrer
         ? parsePortalSlug(new URL(request.referrer).pathname)
         : null;
-      if (referrerSlug) {
-        const registry = await getRegistry(referrerSlug);
-        if (registry?.portalId != null) {
-          target = await caches.open(contentCacheName(registry.portalId));
-        }
-      }
+      if (referrerSlug) referrerRegistry = await getRegistry(referrerSlug);
     } catch {
-      target = null;
+      referrerRegistry = null;
     }
-    if (!target) target = await caches.open(SHARED_CACHE);
-    await target.put(request.url, res.clone());
+    const registryEnded = (entry) =>
+      !!entry &&
+      (isEndedState(entry.state) || isPurgeExpired(entry.purgeAfter, todayKey()));
+    if (registryEnded(referrerRegistry)) {
+      return new Response("This trip has ended", { status: 403 });
+    }
+
+    if (referrerRegistry?.portalId != null) {
+      const cache = await caches.open(contentCacheName(referrerRegistry.portalId));
+      const hit = await cache.match(request.url);
+      if (hit) return hit;
+    } else {
+      // No referrer portal (direct fetch): serve only from portals
+      // whose registry is still active — never from a banned or
+      // purge-expired portal's cache.
+      const entries = await listRegistry();
+      const activeIds = new Set(
+        entries
+          .filter((e) => e.entry.portalId != null && !registryEnded(e.entry))
+          .map((e) => e.entry.portalId)
+      );
+      const keys = await caches.keys();
+      for (const key of keys) {
+        const match = /^mct-portal-(\\d+)-content$/.exec(key);
+        if (!match || !activeIds.has(Number(match[1]))) continue;
+        const cache = await caches.open(key);
+        const hit = await cache.match(request.url);
+        if (hit) return hit;
+      }
+    }
+
+    const res = await fetch(request);
+    if (res.status !== 200) return res;
+    if (referrerRegistry?.portalId != null) {
+      const target = await caches.open(contentCacheName(referrerRegistry.portalId));
+      await target.put(request.url, res.clone());
+    }
     return res;
   }
 
@@ -735,6 +975,9 @@ function main() {
             if (known) await deleteRegistry(known.slug);
           }
         }
+        // Legacy uploads in shared (pre-slice-E handleUpload) are
+        // unreachable by per-portal purges; clear them on update.
+        await sweepSharedUploads();
       })()
     );
   });
@@ -790,9 +1033,7 @@ function main() {
       event.waitUntil(
         (async () => {
           const registry = await getRegistry(slug);
-          if (registry?.portalId != null) {
-            await caches.delete(contentCacheName(registry.portalId));
-          }
+          await purgePortalCaches(registry?.portalId ?? null);
           await deleteRegistry(slug);
         })()
       );
@@ -803,6 +1044,28 @@ function main() {
       event.waitUntil(
         (async () => {
           const registry = await getRegistry(slug);
+          // Purge date passed: self-delete and report ended
+          // instead of ready (bugfix slice E).
+          if (registry && isPurgeExpired(registry.purgeAfter, todayKey())) {
+            await purgePortalCaches(registry.portalId ?? null);
+            await setRegistry(slug, {
+              ...registry,
+              state: "ended",
+              revision: null,
+              itineraries: [],
+              updatedAt: new Date().toISOString(),
+            });
+            event.source?.postMessage({
+              type: "mct-status-reply",
+              slug,
+              ready: false,
+              updatedAt: registry.updatedAt ?? null,
+              revision: null,
+              itineraries: [],
+              state: "ended",
+            });
+            return;
+          }
           let ready = false;
           if (registry?.portalId != null) {
             const cache = await caches.open(contentCacheName(registry.portalId));
@@ -826,7 +1089,12 @@ function main() {
             // so the page fires the offline-ready beacon.
             updatedAt = new Date().toISOString();
             await setRegistry(slug, { ...registry, ready: true, updatedAt });
-            event.source?.postMessage({ type: "mct-cache-ready", slug, updatedAt });
+            event.source?.postMessage({
+              type: "mct-cache-ready",
+              slug,
+              updatedAt,
+              itineraries: registry.itineraries ?? [],
+            });
           }
           event.source?.postMessage({
             type: "mct-status-reply",
@@ -834,6 +1102,7 @@ function main() {
             ready,
             updatedAt,
             revision: registry?.revision ?? null,
+            itineraries: registry?.itineraries ?? [],
             state: registry?.state ?? null,
           });
         })()

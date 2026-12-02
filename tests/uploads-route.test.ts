@@ -98,6 +98,18 @@ async function getFile(
   return res.status;
 }
 
+async function getFileCacheControl(
+  rel: string,
+  cookies: { name: string; value: string }[]
+): Promise<{ status: number; cacheControl: string | null }> {
+  cookieJar.length = 0;
+  cookieJar.push(...cookies);
+  const req = new NextRequest(`http://localhost/api/uploads/${rel}`);
+  const res = await GET(req, { params: { path: rel.split("/") } });
+  await res.arrayBuffer();
+  return { status: res.status, cacheControl: res.headers.get("Cache-Control") };
+}
+
 beforeAll(async () => {
   // Files on disk (bytes don't matter; the route serves by extension).
   for (const dir of ["itinerary-photos", "portal-hero", "itinerary"]) {
@@ -360,5 +372,25 @@ describe("uploads route hero + itinerary-block tiers (slice A)", () => {
   it("bare stored block form serves its own member (200) and denies others (403)", async () => {
     expect(await getFile(BLOCK_B_REL, [memberBCookie])).toBe(200);
     expect(await getFile(BLOCK_B_REL, [memberCookie])).toBe(403);
+  });
+});
+
+describe("uploads route Cache-Control (slice E: SW is the offline gate)", () => {
+  it("portal-gated photo is no-store for its own member", async () => {
+    const { status, cacheControl } = await getFileCacheControl(OWN_REL, [memberCookie]);
+    expect(status).toBe(200);
+    expect(cacheControl).toBe("private, no-store");
+  });
+
+  it("public photo keeps the long immutable cache for anonymous visitors", async () => {
+    const { status, cacheControl } = await getFileCacheControl(PUBLIC_REL, []);
+    expect(status).toBe(200);
+    expect(cacheControl).toBe("private, max-age=31536000, immutable");
+  });
+
+  it("public photo stays cacheable when a portal member fetches it", async () => {
+    const { status, cacheControl } = await getFileCacheControl(PUBLIC_REL, [memberCookie]);
+    expect(status).toBe(200);
+    expect(cacheControl).toBe("private, max-age=31536000, immutable");
   });
 });

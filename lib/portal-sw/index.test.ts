@@ -5,6 +5,10 @@ import {
   isPortalPageUrl,
   withinCaps,
   stateAction,
+  parseItineraryId,
+  mergeItineraryRevisions,
+  isPurgeExpired,
+  isEndedState,
   extractMeta,
   extractAssetUrls,
   extractPrecacheJson,
@@ -142,6 +146,80 @@ describe("stateAction", () => {
   });
 });
 
+describe("parseItineraryId", () => {
+  it("reads the id from itinerary URLs and paths", () => {
+    expect(parseItineraryId("https://example.com/portal/trip/itinerary/12")).toBe(12);
+    expect(parseItineraryId("/portal/trip/itinerary/3")).toBe(3);
+    expect(parseItineraryId("/portal/trip/itinerary/3?source=pwa")).toBe(3);
+  });
+
+  it("returns null for wall and non-portal URLs", () => {
+    expect(parseItineraryId("https://example.com/portal/trip")).toBeNull();
+    expect(parseItineraryId("/portal/trip")).toBeNull();
+    expect(parseItineraryId("/m/portals")).toBeNull();
+  });
+});
+
+describe("mergeItineraryRevisions", () => {
+  it("dedupes repeated precache entries by id", () => {
+    expect(
+      mergeItineraryRevisions(null, [
+        { id: 9, revision: 129 },
+        { id: 9, revision: 129 },
+        { id: 9, revision: 129 },
+      ])
+    ).toEqual([{ id: 9, revision: 129 }]);
+  });
+
+  it("incoming revision wins; null never erases a known revision", () => {
+    expect(
+      mergeItineraryRevisions(
+        [{ id: 9, revision: 100 }],
+        [{ id: 9, revision: 129 }, { id: 10, revision: null }]
+      )
+    ).toEqual([
+      { id: 9, revision: 129 },
+      { id: 10, revision: null },
+    ]);
+    expect(
+      mergeItineraryRevisions([{ id: 9, revision: 129 }], [{ id: 9, revision: null }])
+    ).toEqual([{ id: 9, revision: 129 }]);
+  });
+
+  it("drops malformed entries", () => {
+    expect(
+      mergeItineraryRevisions(
+        [{ id: 0, revision: 1 }, { id: -2, revision: 1 }],
+        [{ id: 5, revision: -1 }]
+      )
+    ).toEqual([{ id: 5, revision: null }]);
+    expect(mergeItineraryRevisions(undefined, undefined)).toEqual([]);
+  });
+});
+
+describe("isPurgeExpired / isEndedState", () => {
+  it("expires strictly before today; today itself is kept", () => {
+    expect(isPurgeExpired("2026-12-01", "2026-12-02")).toBe(true);
+    expect(isPurgeExpired("2026-12-02", "2026-12-02")).toBe(false);
+    expect(isPurgeExpired("2027-03-01", "2026-12-02")).toBe(false);
+  });
+
+  it("null/empty purge dates never expire", () => {
+    expect(isPurgeExpired(null, "2026-12-02")).toBe(false);
+    expect(isPurgeExpired(undefined, "2026-12-02")).toBe(false);
+    expect(isPurgeExpired("", "2026-12-02")).toBe(false);
+  });
+
+  it("banned and ended end offline access; expired/paused do not", () => {
+    expect(isEndedState("banned")).toBe(true);
+    expect(isEndedState("ended")).toBe(true);
+    expect(isEndedState("expired")).toBe(false);
+    expect(isEndedState("paused")).toBe(false);
+    expect(isEndedState("ok")).toBe(false);
+    expect(isEndedState(null)).toBe(false);
+  });
+});
+
 describe("extractMeta", () => {
   const html = [
     "<html><head>",
@@ -254,6 +332,20 @@ describe("SW sources", () => {
     expect(PORTAL_SW_SOURCE).not.toContain("mct.invalid");
   });
 
+  it("slice E gates ship in the worker string", () => {
+    // B1: registry + messages carry itinerary revisions.
+    expect(PORTAL_SW_SOURCE).toContain("mergeItineraryRevisions");
+    expect(PORTAL_SW_SOURCE).toContain("parseItineraryId");
+    // B2: upload gate + shared sweep; uploads never stored shared.
+    expect(PORTAL_SW_SOURCE).toContain("isEndedState");
+    expect(PORTAL_SW_SOURCE).toContain("sweepSharedUploads");
+    expect(PORTAL_SW_SOURCE).toContain("purgePortalCaches");
+    expect(PORTAL_SW_SOURCE).not.toContain("target = await caches.open(SHARED_CACHE)");
+    // B3: purge date enforced outside activate too.
+    expect(PORTAL_SW_SOURCE).toContain("isPurgeExpired");
+    expect(PORTAL_SW_SOURCE).toContain('state: "ended"');
+  });
+
   it("precache verify matches pages by stripped key", () => {
     expect(PORTAL_SW_SOURCE).toContain("cache.match(stripQueryKey(itin.url))");
     expect(PORTAL_SW_SOURCE).toContain('cache.match(stripQueryKey("/portal/" + slug))');
@@ -286,13 +378,17 @@ describe("SW sources (shipped string)", () => {
     const factory = new Function(
       "self",
       PORTAL_SW_SOURCE +
-        "\n;return { stripQueryKey, stateAction, withinCaps, parsePortalSlug };"
+        "\n;return { stripQueryKey, stateAction, withinCaps, parsePortalSlug, parseItineraryId, mergeItineraryRevisions, isPurgeExpired, isEndedState };"
     );
     const fns = factory(stubSelf) as {
       stripQueryKey: typeof stripQueryKey;
       stateAction: typeof stateAction;
       withinCaps: typeof withinCaps;
       parsePortalSlug: typeof parsePortalSlug;
+      parseItineraryId: typeof parseItineraryId;
+      mergeItineraryRevisions: typeof mergeItineraryRevisions;
+      isPurgeExpired: typeof isPurgeExpired;
+      isEndedState: typeof isEndedState;
     };
 
     expect(fns.stripQueryKey("https://example.com/portal/trip?a=1#top")).toBe(
@@ -324,5 +420,17 @@ describe("SW sources (shipped string)", () => {
 
     expect(fns.parsePortalSlug("/portal/japan-2026/itinerary/12")).toBe("japan-2026");
     expect(fns.parsePortalSlug("/portal/sw.js")).toBeNull();
+
+    expect(fns.parseItineraryId("/portal/trip/itinerary/12")).toBe(12);
+    expect(fns.parseItineraryId("/portal/trip")).toBeNull();
+    expect(
+      fns.mergeItineraryRevisions([{ id: 9, revision: 100 }], [{ id: 9, revision: 129 }])
+    ).toEqual([{ id: 9, revision: 129 }]);
+    expect(fns.isPurgeExpired("2026-12-01", "2026-12-02")).toBe(true);
+    expect(fns.isPurgeExpired("2026-12-02", "2026-12-02")).toBe(false);
+    expect(fns.isPurgeExpired(null, "2026-12-02")).toBe(false);
+    expect(fns.isEndedState("banned")).toBe(true);
+    expect(fns.isEndedState("ended")).toBe(true);
+    expect(fns.isEndedState("expired")).toBe(false);
   });
 });

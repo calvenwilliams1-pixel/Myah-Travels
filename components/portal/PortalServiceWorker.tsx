@@ -11,6 +11,13 @@ import { useEffect, useRef } from "react";
  * When the worker reports the cache is ready, fire the
  * offline-ready beacon (Worker C's endpoint) and broadcast a window
  * event so the install card can flip to its "Saved offline" chip.
+ *
+ * The beacon names each cached itinerary + revision (bugfix slice
+ * E): the server only syncs lastSeenVersion when both are present,
+ * and the old revision-only body left "updated since they last
+ * looked" stuck forever. Entries come from the worker's registry
+ * report, with the wall's precache JSON and the itinerary page's
+ * revision meta as fallbacks.
  */
 export default function PortalServiceWorker({
   slug,
@@ -20,6 +27,7 @@ export default function PortalServiceWorker({
   portalId: number;
 }) {
   const revisionRef = useRef<number | null>(null);
+  const itinerariesRef = useRef<{ id: number; revision: number | null }[]>([]);
 
   useEffect(() => {
     if (navigator.storage?.persist) {
@@ -53,12 +61,16 @@ export default function PortalServiceWorker({
         slug?: string;
         ready?: boolean;
         revision?: number | null;
+        itineraries?: { id: number; revision: number | null }[];
         updatedAt?: string | null;
       } | null;
       if (!data || data.slug !== slug) return;
 
       if (data.type === "mct-status-reply") {
         if (typeof data.revision === "number") revisionRef.current = data.revision;
+        if (Array.isArray(data.itineraries)) {
+          itinerariesRef.current = data.itineraries;
+        }
         if (!data.ready && navigator.onLine) {
           postToWorker({ type: "mct-precache", slug });
         }
@@ -66,14 +78,68 @@ export default function PortalServiceWorker({
       }
 
       if (data.type === "mct-cache-ready") {
-        fetch("/api/portal/offline-ready", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            revisionRef.current != null ? { revision: revisionRef.current } : {}
-          ),
-          keepalive: true,
-        }).catch(() => {});
+        if (Array.isArray(data.itineraries)) {
+          itinerariesRef.current = data.itineraries;
+        }
+        // One beacon per cached itinerary (bugfix slice E): the
+        // server syncs lastSeenVersion only when itineraryId and
+        // revision arrive together. Worker-reported entries win;
+        // the wall's precache JSON and this page's itinerary meta
+        // fill any gaps. No known itinerary -> bare stamp, which
+        // still records offline_ready_at.
+        const byId = new Map<number, number | null>();
+        const addEntry = (id: unknown, revision: unknown) => {
+          if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) return;
+          const rev =
+            typeof revision === "number" &&
+            Number.isInteger(revision) &&
+            revision >= 0
+              ? revision
+              : null;
+          if (!byId.has(id) || (byId.get(id) == null && rev != null)) {
+            byId.set(id, rev);
+          }
+        };
+        for (const it of itinerariesRef.current) addEntry(it.id, it.revision);
+        try {
+          const el = document.getElementById("mct-portal-precache");
+          if (el?.textContent) {
+            const precache = JSON.parse(el.textContent) as {
+              itineraries?: { id?: unknown; revision?: unknown }[];
+            };
+            for (const it of precache.itineraries ?? []) {
+              addEntry(it.id, it.revision);
+            }
+          }
+        } catch {
+          // Malformed precache JSON: the worker report still counts.
+        }
+        const itinMatch = /\/itinerary\/(\d+)\/?$/.exec(window.location.pathname);
+        if (itinMatch) {
+          const meta = document
+            .querySelector('meta[name="mct-portal-revision"]')
+            ?.getAttribute("content");
+          addEntry(
+            Number(itinMatch[1]),
+            meta != null && meta !== "" ? Number(meta) : revisionRef.current
+          );
+        }
+        const beacon = (body: Record<string, unknown>) => {
+          fetch("/api/portal/offline-ready", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            keepalive: true,
+          }).catch(() => {});
+        };
+        const syncEntries = [...byId.entries()].filter(([, rev]) => rev != null);
+        if (syncEntries.length > 0) {
+          for (const [itineraryId, revision] of syncEntries) {
+            beacon({ itineraryId, revision });
+          }
+        } else {
+          beacon({});
+        }
         window.dispatchEvent(
           new CustomEvent("mct-cache-ready", {
             detail: { slug, updatedAt: data.updatedAt ?? null },
