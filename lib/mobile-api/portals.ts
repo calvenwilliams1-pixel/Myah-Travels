@@ -1193,27 +1193,23 @@ export function setItineraryViewComposite(
     throw new MobileApiError(404, "itinerary_not_found", "That itinerary is gone.");
   }
   const sourceType = VIEW_SOURCE_TYPE[input.viewType];
-  const existing = tx
-    .select()
-    .from(portalItems)
-    .where(
-      and(
-        eq(portalItems.portalId, portalId),
-        eq(portalItems.itineraryId, input.itineraryId),
-        eq(portalItems.sourceType, sourceType)
-      )
-    )
-    .limit(1)
-    .get();
-  let itemId: number | null = existing?.id ?? null;
+  // Every matching row flips together (pass1-itinerary R5):
+  // duplicate rows from the old concurrent-ensure race used to
+  // survive a toggle-off because only the first row found was
+  // hidden. This composite already runs inside the idempotency
+  // transaction, so check-and-insert cannot race; migration
+  // 0049's unique index is the storage-layer backstop.
+  const match = and(
+    eq(portalItems.portalId, portalId),
+    eq(portalItems.itineraryId, input.itineraryId),
+    eq(portalItems.sourceType, sourceType)
+  );
+  const existing = tx.select().from(portalItems).where(match).all();
+  let itemId: number | null =
+    existing.length > 0 ? Math.min(...existing.map((r) => r.id)) : null;
   if (input.on) {
-    if (existing) {
-      if (existing.isVisible === false) {
-        tx.update(portalItems)
-          .set({ isVisible: true })
-          .where(eq(portalItems.id, existing.id))
-          .run();
-      }
+    if (existing.length > 0) {
+      tx.update(portalItems).set({ isVisible: true }).where(match).run();
     } else {
       const all = tx
         .select()
@@ -1234,11 +1230,8 @@ export function setItineraryViewComposite(
         .get();
       itemId = row.id;
     }
-  } else if (existing && existing.isVisible !== false) {
-    tx.update(portalItems)
-      .set({ isVisible: false })
-      .where(eq(portalItems.id, existing.id))
-      .run();
+  } else if (existing.length > 0) {
+    tx.update(portalItems).set({ isVisible: false }).where(match).run();
   }
   return {
     status: 200,

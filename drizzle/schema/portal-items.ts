@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import { portals } from "./portals";
 import { contentLibrary } from "./content-library";
@@ -36,5 +36,11 @@ export const portalItems = sqliteTable(
   (table) => ({
     idxPortalId: index("idx_portal_items_portal_id").on(table.portalId),
     idxPosition: index("idx_portal_items_position").on(table.portalId, table.position),
+    // One wall row per (portal, itinerary, view) — migration 0049
+    // (pass1-itinerary R5). Partial: library/portal_specific rows
+    // carry itinerary_id NULL and are unaffected.
+    unqItineraryView: uniqueIndex("unq_portal_items_itinerary_view")
+      .on(table.portalId, table.itineraryId, table.sourceType)
+      .where(sql`itinerary_id IS NOT NULL`),
   })
 );

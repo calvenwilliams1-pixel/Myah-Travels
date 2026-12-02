@@ -6,7 +6,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { readFileSync, readdirSync, statSync } from "fs";
 import path from "path";
 import { eq, inArray } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, sqlite } from "@/lib/db";
 import {
   contentLibrary,
   idempotencyKeys,
@@ -26,6 +26,7 @@ import {
   deleteItemComposite,
   deletePortalComposite,
   deleteNotepadComposite,
+  listItemsForMobile,
   listNotepadForMobile,
   listPortalsForMobile,
   parseAttachItem,
@@ -649,5 +650,56 @@ describe("itinerary view toggles (slice C)", () => {
       "itinerary_not_found"
     );
     await db.delete(itineraries).where(eq(itineraries.id, itin.id));
+  });
+
+  it("duplicate rows flip together on toggle off/on (pass1-itinerary R5)", async () => {
+    // Duplicates can only be manufactured with the 0049 index
+    // dropped; rows are deleted before it is recreated.
+    sqlite.exec("DROP INDEX IF EXISTS unq_portal_items_itinerary_view");
+    try {
+      const portal = makePortal();
+      const itin = await makeItinerary(portal.id);
+      // Full card so listItemsForMobile reports toggle state.
+      await db.insert(portalItems).values({
+        portalId: portal.id,
+        sourceType: "itinerary",
+        itineraryId: itin.id,
+        position: 0,
+      });
+      const on = tx((t) =>
+        setItineraryViewComposite(t, portal.id, parseItineraryView({ itineraryId: itin.id, viewType: "glance", on: true }))
+      );
+      const firstId = (on.payload as { itemId: number }).itemId;
+      const [dupe] = await db
+        .insert(portalItems)
+        .values({ portalId: portal.id, sourceType: "itinerary_glance", itineraryId: itin.id, position: 99 })
+        .returning();
+
+      tx((t) =>
+        setItineraryViewComposite(t, portal.id, parseItineraryView({ itineraryId: itin.id, viewType: "glance", on: false }))
+      );
+      let glanceRows = (await db.select().from(portalItems).where(eq(portalItems.itineraryId, itin.id)))
+        .filter((r) => r.sourceType === "itinerary_glance");
+      expect(glanceRows).toHaveLength(2);
+      expect(glanceRows.every((r) => r.isVisible === false)).toBe(true);
+      const { itineraryViews } = await listItemsForMobile(portal.id);
+      expect(itineraryViews.find((v) => v.itineraryId === itin.id)?.glance).toBe(false);
+
+      const onAgain = tx((t) =>
+        setItineraryViewComposite(t, portal.id, parseItineraryView({ itineraryId: itin.id, viewType: "glance", on: true }))
+      );
+      expect((onAgain.payload as { itemId: number }).itemId).toBe(Math.min(firstId, dupe.id));
+      glanceRows = (await db.select().from(portalItems).where(eq(portalItems.itineraryId, itin.id)))
+        .filter((r) => r.sourceType === "itinerary_glance");
+      expect(glanceRows).toHaveLength(2);
+      expect(glanceRows.every((r) => r.isVisible !== false)).toBe(true);
+
+      await db.delete(portalItems).where(eq(portalItems.portalId, portal.id));
+      await db.delete(itineraries).where(eq(itineraries.id, itin.id));
+    } finally {
+      sqlite.exec(
+        "CREATE UNIQUE INDEX IF NOT EXISTS unq_portal_items_itinerary_view ON portal_items (portal_id, itinerary_id, source_type) WHERE itinerary_id IS NOT NULL"
+      );
+    }
   });
 });

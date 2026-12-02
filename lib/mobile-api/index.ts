@@ -733,6 +733,26 @@ export function undoTombstoneComposite(
     if (clash) {
       throw new MobileApiError(409, "already_restored", "That item is already back.");
     }
+    // Itinerary view rows are unique per (portal, itinerary, view)
+    // (migration 0049, pass1-itinerary R5): if the view was
+    // re-attached after this row was deleted, restoring would
+    // duplicate it — same answer as an id clash.
+    if (item.itineraryId != null) {
+      const viewClash = tx
+        .select({ id: portalItems.id })
+        .from(portalItems)
+        .where(
+          and(
+            eq(portalItems.portalId, item.portalId),
+            eq(portalItems.itineraryId, item.itineraryId),
+            eq(portalItems.sourceType, item.sourceType)
+          )
+        )
+        .get();
+      if (viewClash) {
+        throw new MobileApiError(409, "already_restored", "That item is already back.");
+      }
+    }
     tx.insert(portalItems).values(item).run();
     tx.delete(mobileUndoTombstones).where(eq(mobileUndoTombstones.id, tombstoneId)).run();
     return {

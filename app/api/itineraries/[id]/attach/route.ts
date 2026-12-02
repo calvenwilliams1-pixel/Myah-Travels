@@ -54,35 +54,68 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const sourceType = SOURCE_TYPE_MAP[viewType as ViewType];
 
-  // Block duplicate: same (portalId, itineraryId, sourceType) → 409
-  const existing = await db
-    .select()
-    .from(portalItems)
-    .where(
-      and(
-        eq(portalItems.portalId, portalIdNum),
-        eq(portalItems.itineraryId, itineraryId),
-        eq(portalItems.sourceType, sourceType)
-      )
-    )
-    .limit(1);
+  // Block duplicate: same (portalId, itineraryId, sourceType) → 409.
+  // Check-and-insert run in one synchronous transaction
+  // (pass1-itinerary R5): the old await-select-then-insert let two
+  // concurrent attaches both pass the check and both insert,
+  // creating the duplicate rows that then defeated toggle-off.
+  // Migration 0049's unique index is the backstop — a constraint
+  // error here is the same 409, never a 500.
+  let insertedId: number;
+  try {
+    insertedId = db.transaction(
+      (tx) => {
+        const existing = tx
+          .select({ id: portalItems.id })
+          .from(portalItems)
+          .where(
+            and(
+              eq(portalItems.portalId, portalIdNum),
+              eq(portalItems.itineraryId, itineraryId),
+              eq(portalItems.sourceType, sourceType)
+            )
+          )
+          .all();
+        if (existing.length > 0) return -1;
+        const items = tx
+          .select({ position: portalItems.position })
+          .from(portalItems)
+          .where(eq(portalItems.portalId, portalIdNum))
+          .all();
+        const nextPosition =
+          items.length > 0
+            ? Math.max(...items.map((i) => i.position ?? 0)) + 1
+            : 0;
+        const row = tx
+          .insert(portalItems)
+          .values({
+            portalId: portalIdNum,
+            sourceType,
+            itineraryId,
+            position: nextPosition,
+          })
+          .returning()
+          .get();
+        return row.id;
+      },
+      { behavior: "immediate" }
+    );
+  } catch (e) {
+    if (e instanceof Error && /UNIQUE constraint/i.test(e.message)) {
+      return NextResponse.json(
+        { error: `This itinerary is already attached as "${viewType}"` },
+        { status: 409 }
+      );
+    }
+    throw e;
+  }
 
-  if (existing[0]) {
+  if (insertedId === -1) {
     return NextResponse.json(
       { error: `This itinerary is already attached as "${viewType}"` },
       { status: 409 }
     );
   }
-
-  const items = await db.select().from(portalItems).where(eq(portalItems.portalId, portalIdNum));
-  const nextPosition = items.length > 0 ? Math.max(...items.map(i => i.position ?? 0)) + 1 : 0;
-
-  const result = await db.insert(portalItems).values({
-    portalId: portalIdNum,
-    sourceType,
-    itineraryId,
-    position: nextPosition,
-  }).returning();
 
   // Default ON (parity fix slice C): attaching the full itinerary
   // also attaches At a Glance + Day by Day. Myah can turn either
@@ -92,5 +125,5 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await ensureItineraryViewAttached(portalIdNum, itineraryId, "today");
   }
 
-  return NextResponse.json({ success: true, portalItemId: result[0].id });
+  return NextResponse.json({ success: true, portalItemId: insertedId });
  } catch (e) { if (e instanceof ItineraryViewNotFoundError) { return NextResponse.json({ error: e.message }, { status: 404 }); } if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

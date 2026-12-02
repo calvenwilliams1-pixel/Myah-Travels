@@ -2,9 +2,9 @@
 // Runs against the clone's real site.db like the other suites;
 // fixture cleanup deletes children first (no FK cascades).
 
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, afterEach, beforeEach } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, sqlite } from "@/lib/db";
 import { itineraries, portalItems, portals } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
 import { createItinerary } from "@/lib/itineraries";
@@ -15,6 +15,7 @@ import {
   getItineraryViewState,
   ItineraryViewNotFoundError,
   setItineraryView,
+  viewStateFromRows,
 } from "./itinerary-views";
 
 const portalIds: number[] = [];
@@ -304,5 +305,179 @@ describe("portal-ownership guard (pass1-itinerary R1+R2)", () => {
       glance: false,
       today: false,
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Risky fix #19 (2026-12-02, bug-hunt pass1-itinerary R5): duplicate
+// portal_items rows for one (portal, itinerary, view) defeated the
+// glance/today toggle-off — only the first row found was hidden, so
+// a duplicate stayed visible and the wall kept rendering the view,
+// and viewStateFromRows (last-row-wins) could disagree with the
+// wall. Toggles now flip every duplicate together, state is
+// any-visible (the wall's own rule), ensures/attaches are
+// transactional, and migration 0049's unique index backstops it.
+// ---------------------------------------------------------------------------
+
+type PortalItemRow = typeof portalItems.$inferSelect;
+
+const fakeRow = (sourceType: string, isVisible: boolean): PortalItemRow =>
+  ({ sourceType, isVisible }) as unknown as PortalItemRow;
+
+describe("viewStateFromRows with duplicates (pass1-itinerary R5)", () => {
+  it("is on when any duplicate row is visible, whatever the order", () => {
+    const rows = [
+      fakeRow("itinerary_glance", false),
+      fakeRow("itinerary_glance", true),
+    ];
+    expect(viewStateFromRows(rows).glance).toBe(true);
+    expect(viewStateFromRows([...rows].reverse()).glance).toBe(true);
+  });
+
+  it("is off only when every duplicate is hidden (or absent)", () => {
+    expect(
+      viewStateFromRows([
+        fakeRow("itinerary_today", false),
+        fakeRow("itinerary_today", false),
+      ]).today
+    ).toBe(false);
+    expect(viewStateFromRows([])).toEqual({
+      full: false,
+      glance: false,
+      today: false,
+    });
+  });
+
+  it("single-row behaviour unchanged", () => {
+    expect(
+      viewStateFromRows([
+        fakeRow("itinerary", true),
+        fakeRow("itinerary_glance", false),
+      ])
+    ).toEqual({ full: true, glance: false, today: false });
+  });
+});
+
+describe("duplicate wall rows (pass1-itinerary R5)", () => {
+  const INDEX_NAME = "unq_portal_items_itinerary_view";
+  const CREATE_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS ${INDEX_NAME} ON portal_items (portal_id, itinerary_id, source_type) WHERE itinerary_id IS NOT NULL`;
+
+  // Duplicates can only be manufactured with the 0049 index dropped;
+  // each test deletes its rows in a finally so the index recreates
+  // cleanly in afterEach.
+  beforeEach(() => {
+    sqlite.exec(`DROP INDEX IF EXISTS ${INDEX_NAME}`);
+  });
+  afterEach(() => {
+    sqlite.exec(CREATE_INDEX);
+  });
+
+  async function insertDuplicate(
+    portalId: number,
+    itineraryId: number,
+    sourceType: string
+  ) {
+    const [row] = await db
+      .insert(portalItems)
+      .values({ portalId, sourceType, itineraryId, position: 99 })
+      .returning();
+    return row;
+  }
+
+  async function rowsOfType(
+    portalId: number,
+    itineraryId: number,
+    sourceType: string
+  ) {
+    return db
+      .select()
+      .from(portalItems)
+      .where(
+        and(
+          eq(portalItems.portalId, portalId),
+          eq(portalItems.itineraryId, itineraryId),
+          eq(portalItems.sourceType, sourceType)
+        )
+      );
+  }
+
+  it("toggle off hides every duplicate glance row; state reads off", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    try {
+      const first = await ensureItineraryViewAttached(portal.id, itin.id, "glance");
+      const dupe = await insertDuplicate(portal.id, itin.id, "itinerary_glance");
+
+      const off = await setItineraryView(portal.id, itin.id, "glance", false);
+      expect(off).toEqual({ itemId: Math.min(first.itemId, dupe.id), on: false });
+      const rows = await rowsOfType(portal.id, itin.id, "itinerary_glance");
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.isVisible === false)).toBe(true);
+      expect((await getItineraryViewState(portal.id, itin.id)).glance).toBe(false);
+    } finally {
+      await db.delete(portalItems).where(eq(portalItems.portalId, portal.id));
+    }
+  });
+
+  it("toggle on unhides every duplicate, creates nothing, returns lowest id", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    try {
+      const first = await ensureItineraryViewAttached(portal.id, itin.id, "today");
+      const dupe = await insertDuplicate(portal.id, itin.id, "itinerary_today");
+      await setItineraryView(portal.id, itin.id, "today", false);
+
+      const on = await setItineraryView(portal.id, itin.id, "today", true);
+      expect(on.itemId).toBe(Math.min(first.itemId, dupe.id));
+      const rows = await rowsOfType(portal.id, itin.id, "itinerary_today");
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.isVisible !== false)).toBe(true);
+      expect((await getItineraryViewState(portal.id, itin.id)).today).toBe(true);
+
+      const again = await ensureItineraryViewAttached(portal.id, itin.id, "today");
+      expect(again.created).toBe(false);
+      expect(again.itemId).toBe(Math.min(first.itemId, dupe.id));
+      expect(await rowsOfType(portal.id, itin.id, "itinerary_today")).toHaveLength(2);
+    } finally {
+      await db.delete(portalItems).where(eq(portalItems.portalId, portal.id));
+    }
+  });
+
+  it("concurrent ensures create exactly one row", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          ensureItineraryViewAttached(portal.id, itin.id, "glance")
+        )
+      );
+      expect(new Set(results.map((r) => r.itemId)).size).toBe(1);
+      expect(results.filter((r) => r.created)).toHaveLength(1);
+      expect(await rowsOfType(portal.id, itin.id, "itinerary_glance")).toHaveLength(1);
+    } finally {
+      await db.delete(portalItems).where(eq(portalItems.portalId, portal.id));
+    }
+  });
+});
+
+describe("unique index (migration 0049)", () => {
+  it("rejects a direct duplicate itinerary-view insert; library rows unaffected", async () => {
+    sqlite.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS unq_portal_items_itinerary_view ON portal_items (portal_id, itinerary_id, source_type) WHERE itinerary_id IS NOT NULL"
+    );
+    const { portal, itin } = await makePortalWithItinerary();
+    await ensureItineraryViewAttached(portal.id, itin.id, "glance");
+    expect(() =>
+      sqlite
+        .prepare(
+          "INSERT INTO portal_items (portal_id, source_type, itinerary_id, position) VALUES (?, 'itinerary_glance', ?, 5)"
+        )
+        .run(portal.id, itin.id)
+    ).toThrow(/UNIQUE constraint/i);
+    // Rows without an itinerary (library/portal_specific) are
+    // outside the partial index: several can coexist.
+    await db.insert(portalItems).values({ portalId: portal.id, sourceType: "library", position: 6 });
+    await db.insert(portalItems).values({ portalId: portal.id, sourceType: "library", position: 7 });
+    expect(
+      await db.select().from(portalItems).where(eq(portalItems.portalId, portal.id))
+    ).toHaveLength(3);
   });
 });

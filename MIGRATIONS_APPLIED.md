@@ -18,3 +18,4 @@ where, so nobody re-runs one. Add a row whenever you apply one.
 | 0046_bookings | 2026-12-01 | 2026-12-01 | 2026-12-01 |
 | 0047_portal_offline_ready | 2026-12-01 | 2026-12-01 | 2026-12-01 |
 | 0048_idempotency_user_scope | 2026-12-02 | 2026-12-02 | 2026-12-02 |
+| 0049_portal_items_itinerary_view_unique | 2026-12-02 | 2026-12-02 | 2026-12-02 |

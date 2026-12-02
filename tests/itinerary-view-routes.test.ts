@@ -206,6 +206,26 @@ describe("desktop views route portal-ownership guard (R1+R2)", () => {
     expect(res.status).toBe(400);
     expect(await rowsFor(portal.id, itin.id)).toHaveLength(0);
   });
+
+  it("concurrent toggle-on creates exactly one row (R5)", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    const [a, b] = await Promise.all([
+      post(viewsRoute, itin.id, {
+        portalId: portal.id,
+        viewType: "glance",
+        on: true,
+      }),
+      post(viewsRoute, itin.id, {
+        portalId: portal.id,
+        viewType: "glance",
+        on: true,
+      }),
+    ]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(a.json.itemId).toBe(b.json.itemId);
+    expect(await rowsFor(portal.id, itin.id)).toHaveLength(1);
+  });
 });
 
 describe("desktop attach route portal-ownership guard (R1+R2)", () => {
@@ -304,5 +324,15 @@ describe("desktop attach route portal-ownership guard (R1+R2)", () => {
     });
     expect(res.status).toBe(400);
     expect(await rowsFor(portal.id, itin.id)).toHaveLength(0);
+  });
+
+  it("concurrent duplicate full attaches: one 200, one 409, three rows (R5)", async () => {
+    const { portal, itin } = await makePortalWithItinerary();
+    const [a, b] = await Promise.all([
+      post(attachRoute, itin.id, { portalId: portal.id, viewType: "full" }),
+      post(attachRoute, itin.id, { portalId: portal.id, viewType: "full" }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect(await rowsFor(portal.id, itin.id)).toHaveLength(3);
   });
 });
