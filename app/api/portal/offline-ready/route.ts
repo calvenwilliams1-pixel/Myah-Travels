@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   validatePortalSession,
   isPortalSessionCookieName,
+  portalSessionCookieName,
   LEGACY_PORTAL_SESSION_COOKIE,
 } from "@/lib/portal";
 import { recordOfflineReady } from "@/lib/tracking";
@@ -17,6 +18,17 @@ import { recordOfflineReady } from "@/lib/tracking";
  * Myah previewing a client link must not mark a client ready.
  * Always answers 204; a tracking failure must never surface to
  * the client. Mirrors /api/portal/track-view.
+ *
+ * Portal binding (bug-hunt pwa R4): the beacon names the portal
+ * whose cache verified (`portalId`), and only a session FOR THAT
+ * portal may stamp it. The old route stamped whichever portal
+ * cookie iterated first, so a two-trip client's "trip B saved"
+ * report could mark trip A ready (and dropped B's revision sync).
+ * validatePortalSession still gates every candidate, so banned,
+ * removed (fix #32) and expired sessions never stamp. A pre-fix
+ * cached client that sends no portalId stamps only when its valid
+ * sessions span exactly one portal — unambiguous — and otherwise
+ * stamps nothing rather than guessing.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -25,12 +37,18 @@ export async function POST(req: NextRequest) {
 
     // The body is optional (a bare stamp is valid); anything
     // unparseable or mistyped is ignored, never an error.
-    let body: { itineraryId?: unknown; revision?: unknown } = {};
+    let body: { portalId?: unknown; itineraryId?: unknown; revision?: unknown } = {};
     try {
       body = await req.json();
     } catch {
       body = {};
     }
+    const claimedPortalId =
+      typeof body.portalId === "number" &&
+      Number.isInteger(body.portalId) &&
+      body.portalId > 0
+        ? body.portalId
+        : undefined;
     const itineraryId =
       typeof body.itineraryId === "number" &&
       Number.isInteger(body.itineraryId) &&
@@ -45,6 +63,10 @@ export async function POST(req: NextRequest) {
         : undefined;
 
     const cookieStore = await cookies();
+    const valid: {
+      cookieName: string;
+      session: NonNullable<Awaited<ReturnType<typeof validatePortalSession>>>;
+    }[] = [];
     for (const cookie of cookieStore.getAll()) {
       if (
         !isPortalSessionCookieName(cookie.name) &&
@@ -54,14 +76,34 @@ export async function POST(req: NextRequest) {
       }
       if (!cookie.value) continue;
       const session = await validatePortalSession(cookie.value);
-      if (!session) continue;
-      const recorded = await recordOfflineReady({
-        portalId: session.portalId,
-        memberId: session.memberId,
+      if (session) valid.push({ cookieName: cookie.name, session });
+    }
+
+    let target: (typeof valid)[number]["session"] | undefined;
+    if (claimedPortalId !== undefined) {
+      // Bound: only this portal's own session may stamp. Prefer the
+      // per-portal cookie over a legacy cookie for the same portal.
+      const ownCookie = portalSessionCookieName(claimedPortalId);
+      target =
+        valid.find(
+          (v) =>
+            v.cookieName === ownCookie && v.session.portalId === claimedPortalId
+        )?.session ??
+        valid.find((v) => v.session.portalId === claimedPortalId)?.session;
+    } else {
+      // Legacy (pre-binding) client: stamp only when there is
+      // exactly one portal it could mean.
+      const distinctPortalIds = [...new Set(valid.map((v) => v.session.portalId))];
+      if (distinctPortalIds.length === 1) target = valid[0].session;
+    }
+
+    if (target) {
+      await recordOfflineReady({
+        portalId: target.portalId,
+        memberId: target.memberId,
         itineraryId,
         revision,
       });
-      if (recorded) break;
     }
   } catch {
     // Tracking is best-effort; never break the client's page.

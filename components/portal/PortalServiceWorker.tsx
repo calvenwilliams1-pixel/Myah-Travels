@@ -86,7 +86,12 @@ export default function PortalServiceWorker({
         // revision arrive together. Worker-reported entries win;
         // the wall's precache JSON and this page's itinerary meta
         // fill any gaps. No known itinerary -> bare stamp, which
-        // still records offline_ready_at.
+        // still records offline_ready_at. Every beacon names this
+        // portal (pwa R4): the server stamps only a session for
+        // that portal, so a two-trip device can't mark the wrong
+        // trip ready. This component is mounted per-portal with
+        // that portal's id, and messages for other slugs are
+        // ignored above, so the id is the portal actually cached.
         const byId = new Map<number, number | null>();
         const addEntry = (id: unknown, revision: unknown) => {
           if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) return;
@@ -135,10 +140,10 @@ export default function PortalServiceWorker({
         const syncEntries = [...byId.entries()].filter(([, rev]) => rev != null);
         if (syncEntries.length > 0) {
           for (const [itineraryId, revision] of syncEntries) {
-            beacon({ itineraryId, revision });
+            beacon({ portalId, itineraryId, revision });
           }
         } else {
-          beacon({});
+          beacon({ portalId });
         }
         window.dispatchEvent(
           new CustomEvent("mct-cache-ready", {
