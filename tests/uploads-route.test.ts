@@ -21,6 +21,16 @@
 // semantics deliberately untouched (R1 is Cal's pending call): a
 // hidden attached file still serves to its portal's members, pinned
 // below.
+//
+// Risky fix #6 (2026-12-02, pass1-r1 R3): the itinerary tiers
+// (segment/stay card photos + image-block photos) joined itineraries
+// on portal_id only, so a soft-deleted trip's photos kept serving to
+// portal members by direct URL even though the wall renders the item
+// as missing. All three tiers now require itineraries.deletedAt IS
+// NULL; restoring the itinerary serves again. The deliberate
+// media.deleted_at non-check is untouched (pinned below and in
+// lib/media/hidden-serving.test.ts), as is the portal-scoped hero
+// tier and Hide semantics.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -35,6 +45,9 @@ import {
   itineraryBlocks,
   itineraryDays,
   itinerarySections,
+  itinerarySegments,
+  itineraryStays,
+  media,
   portalItems,
   portalMembers,
   portalSessions,
@@ -69,6 +82,9 @@ const HERO_A_VARIANT_REL = `itinerary-photos/auditfix-hero-a-${TAG}-1100.webp`;
 const HERO_B_REL = `portal-hero/auditfix-hero-b-${TAG}.webp`;
 const BLOCK_A_REL = `itinerary/auditfix-block-a-${TAG}.webp`;
 const BLOCK_B_REL = `itinerary/auditfix-block-b-${TAG}.webp`;
+// Risky #6 (R3) fixtures: segment + stay card photos on itinerary A.
+const SEG_A_REL = `itinerary-photos/auditfix-seg-a-${TAG}.webp`;
+const STAY_A_REL = `itinerary-photos/auditfix-stay-a-${TAG}.webp`;
 // Risky #5 (R4) fixtures: attached files + unattached name collisions.
 // Attached deep file lives in a subfolder; the unattached suffix file
 // sits at the uploads root with the same basename. The _ and % files
@@ -95,6 +111,8 @@ const ALL_RELS = [
   HERO_B_REL,
   BLOCK_A_REL,
   BLOCK_B_REL,
+  SEG_A_REL,
+  STAY_A_REL,
   R4_DEEP_REL,
   R4_SUFFIX_REL,
   R4_AB_REL,
@@ -120,6 +138,9 @@ let dayAId = 0;
 let dayBId = 0;
 let blockAId = 0;
 let blockBId = 0;
+let segmentAId = 0;
+let stayAId = 0;
+let mediaSegId = 0;
 let libraryBareId = 0;
 let libraryPrefixedId = 0;
 let memberCookie: { name: string; value: string };
@@ -388,9 +409,45 @@ beforeAll(async () => {
     })
     .returning({ id: itineraryBlocks.id });
   blockBId = blockB.id;
+
+  // Risky #6 (R3): segment + stay card photos on itinerary A, plus a
+  // soft-deleted media row for the segment photo (the route must keep
+  // serving it while the itinerary is live — deliberate non-check).
+  const [segmentA] = await db
+    .insert(itinerarySegments)
+    .values({
+      dayId: dayAId,
+      type: "activity",
+      title: `Auditfix segment A ${TAG}`,
+      imagePath: SEG_A_REL,
+    })
+    .returning({ id: itinerarySegments.id });
+  segmentAId = segmentA.id;
+  const [stayA] = await db
+    .insert(itineraryStays)
+    .values({
+      sectionId: sectionAId,
+      hotelName: `Auditfix hotel A ${TAG}`,
+      checkInDate: "2027-05-01",
+      checkOutDate: "2027-05-03",
+      imagePath: STAY_A_REL,
+    })
+    .returning({ id: itineraryStays.id });
+  stayAId = stayA.id;
+  const [mediaSeg] = await db
+    .insert(media)
+    .values({
+      filePath: SEG_A_REL,
+      deletedAt: new Date().toISOString(),
+    })
+    .returning({ id: media.id });
+  mediaSegId = mediaSeg.id;
 });
 
 afterAll(async () => {
+  await db.delete(media).where(eq(media.id, mediaSegId));
+  await db.delete(itinerarySegments).where(eq(itinerarySegments.id, segmentAId));
+  await db.delete(itineraryStays).where(eq(itineraryStays.id, stayAId));
   await db.delete(itineraryBlocks).where(eq(itineraryBlocks.id, blockAId));
   await db.delete(itineraryBlocks).where(eq(itineraryBlocks.id, blockBId));
   await db.delete(itineraryDays).where(eq(itineraryDays.id, dayAId));
@@ -550,5 +607,60 @@ describe("uploads route exact-file identity (risky #5, pass1-r1 R4)", () => {
   it("anonymous denied on exact wall + library files (401)", async () => {
     expect(await getFile(R4_DEEP_REL, [])).toBe(401);
     expect(await getFile(R4_LIB_REL, [])).toBe(401);
+  });
+});
+
+describe("uploads route soft-deleted itinerary (risky #6, pass1-r1 R3)", () => {
+  async function setItineraryDeleted(deleted: boolean) {
+    await db
+      .update(itineraries)
+      .set({ deletedAt: deleted ? new Date().toISOString() : null })
+      .where(eq(itineraries.id, itineraryAId));
+  }
+
+  it("live itinerary segment + stay card photos serve their member (200)", async () => {
+    expect(await getFile(SEG_A_REL, [memberCookie])).toBe(200);
+    expect(await getFile(STAY_A_REL, [memberCookie])).toBe(200);
+  });
+
+  it("soft-deleted media row does not stop a live itinerary photo (deliberate non-check)", async () => {
+    // mediaSegId carries deletedAt from beforeAll; the segment tier
+    // never consults media.deleted_at by design.
+    expect(await getFile(SEG_A_REL, [memberCookie])).toBe(200);
+  });
+
+  it("soft-deleted itinerary segment + stay + block photos are 403 for their member", async () => {
+    await setItineraryDeleted(true);
+    try {
+      expect(await getFile(SEG_A_REL, [memberCookie])).toBe(403);
+      expect(await getFile(STAY_A_REL, [memberCookie])).toBe(403);
+      expect(await getFile(BLOCK_A_REL, [memberCookie])).toBe(403);
+    } finally {
+      await setItineraryDeleted(false);
+    }
+  });
+
+  it("portal hero still serves while an itinerary is soft-deleted (portal-scoped, untouched)", async () => {
+    await setItineraryDeleted(true);
+    try {
+      expect(await getFile(HERO_A_REL, [memberCookie])).toBe(200);
+    } finally {
+      await setItineraryDeleted(false);
+    }
+  });
+
+  it("restored itinerary serves its photos again (200)", async () => {
+    await setItineraryDeleted(true);
+    await setItineraryDeleted(false);
+    expect(await getFile(SEG_A_REL, [memberCookie])).toBe(200);
+    expect(await getFile(STAY_A_REL, [memberCookie])).toBe(200);
+    expect(await getFile(BLOCK_A_REL, [memberCookie])).toBe(200);
+  });
+
+  it("other-portal member and anonymous stay denied on itinerary photos (403/401)", async () => {
+    expect(await getFile(SEG_A_REL, [memberBCookie])).toBe(403);
+    expect(await getFile(STAY_A_REL, [memberBCookie])).toBe(403);
+    expect(await getFile(SEG_A_REL, [])).toBe(401);
+    expect(await getFile(STAY_A_REL, [])).toBe(401);
   });
 });

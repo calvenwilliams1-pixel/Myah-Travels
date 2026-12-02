@@ -288,6 +288,11 @@ export async function GET(
       // stored 1600 path, so match on the base path. Note: this
       // deliberately never consults media.deleted_at — hiding a
       // photo from the library picker must not break live portals.
+      // A soft-deleted itinerary, though, stops serving its photos
+      // (bug-hunt pass1-r1 R3: the join matched on portal_id only,
+      // so a deleted trip's photos kept serving by direct URL even
+      // though the wall already renders the item as missing).
+      // Restoring the itinerary (deletedAt cleared) serves again.
       if (rel.startsWith("itinerary-photos/")) {
         const baseRel = rel.replace(/-(2400|1100|320)\.webp$/, ".webp");
         const segHit = await db
@@ -299,6 +304,7 @@ export async function GET(
           .where(
             and(
               eq(itineraries.portalId, session.portalId),
+              isNull(itineraries.deletedAt),
               eq(itinerarySegments.imagePath, baseRel)
             )
           )
@@ -315,6 +321,7 @@ export async function GET(
           .where(
             and(
               eq(itineraries.portalId, session.portalId),
+              isNull(itineraries.deletedAt),
               eq(itineraryStays.imagePath, baseRel)
             )
           )
@@ -333,10 +340,11 @@ export async function GET(
       // the itinerary's portal_id — the same rule as segment/
       // stay photos (bug hunt pass 4 B1, 2026-12-02: block
       // photos 403'd for the portal's own clients). Match every
-      // stored form exactly; deliberately no itineraries.
-      // deletedAt filter, mirroring the segment/stay tier (R3 —
-      // Cal's call, not this fix's). Only image blocks carry an
-      // image_url, so matching on the reference is the check.
+      // stored form exactly. Like the segment/stay tier above, a
+      // soft-deleted itinerary stops serving its block photos
+      // (pass1-r1 R3, same root); restoring it serves again. Only
+      // image blocks carry an image_url, so matching on the
+      // reference is the check.
       const blockHit = await db
         .select({ id: itineraryBlocks.id })
         .from(itineraryBlocks)
@@ -344,6 +352,7 @@ export async function GET(
         .where(
           and(
             eq(itineraries.portalId, session.portalId),
+            isNull(itineraries.deletedAt),
             inArray(itineraryBlocks.imageUrl, storedFormsFor(rel))
           )
         )
