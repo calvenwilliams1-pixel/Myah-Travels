@@ -159,8 +159,11 @@ export async function publishScheduledPosts() {
       ))
       .all();
 
+    // scheduledAt is cleared on publish (bug-hunt pass1-booking R3):
+    // a published row must not keep its past schedule time, or a
+    // later unpublish/restore cycle can re-arm the job on stale data.
     const postResult = tx.update(posts)
-      .set({ status: "published", publishedAt: now, revision: sql`${posts.revision} + 1` })
+      .set({ status: "published", publishedAt: now, scheduledAt: null, revision: sql`${posts.revision} + 1` })
       .where(and(
         eq(posts.status, "scheduled"),
         isNull(posts.deletedAt),
@@ -170,7 +173,7 @@ export async function publishScheduledPosts() {
       .run();
 
     const guideResult = tx.update(guides)
-      .set({ status: "published", publishedAt: now })
+      .set({ status: "published", publishedAt: now, scheduledAt: null })
       .where(and(
         eq(guides.status, "scheduled"),
         isNull(guides.deletedAt),
@@ -180,7 +183,7 @@ export async function publishScheduledPosts() {
       .run();
 
     const reviewResult = tx.update(reviews)
-      .set({ status: "published", publishedAt: now })
+      .set({ status: "published", publishedAt: now, scheduledAt: null })
       .where(and(
         eq(reviews.status, "scheduled"),
         isNull(reviews.deletedAt),

@@ -4,8 +4,7 @@ import { redirect } from "next/navigation";
 import { requireAuth } from "@/lib/auth";
 import { createPost, updatePost, getPostById, softDeletePost, updatePostTags, getPostTags, generateSlug } from "@/lib/content";
 import { db } from "@/lib/db";
-import { posts } from "@/drizzle/schema";
-import { eq } from "drizzle-orm";
+import { restoreDeletedPost } from "@/lib/posts/restore";
 import { validatePost, validatePostUpdate } from "@/lib/security";
 import { validateRequiredBlocks } from "@/lib/blocks/validate";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
@@ -235,8 +234,12 @@ export async function getPostTagsAction(postId: number) {
 
 export async function restorePostAction(id: number) {
   await requireAuth();
-  const db = await import("@/lib/db");
-  await db.db.update(posts).set({ deletedAt: null }).where(eq(posts.id, id));
+  // Shared with the /m restore (lib/posts/restore): a scheduled post
+  // whose time passed while deleted comes back as a draft with the
+  // schedule cleared, never re-armed for the publish job (bug-hunt
+  // pass1-booking R3). Also bumps revision + updatedAt like the
+  // phone restore always did.
+  restoreDeletedPost(db, id);
   redirect("/admin/posts");
 }
 

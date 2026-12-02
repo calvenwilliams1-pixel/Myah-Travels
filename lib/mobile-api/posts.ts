@@ -58,6 +58,7 @@ import {
 } from "@/lib/blocks/schemas";
 import type { BlockData, Template } from "@/types/blocks";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
+import { restoreDeletedPost } from "@/lib/posts/restore";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PostRow = typeof posts.$inferSelect;
@@ -1106,8 +1107,13 @@ export function unpublishPostComposite(
       payload: { revision: row.revision, updatedAt: row.updatedAt, status: row.status },
     };
   }
+  // Clear any stale schedule too (bug-hunt pass1-booking R3): a
+  // published post can still carry its old scheduledAt (rows the
+  // job published before it learned to clear it), and it must not
+  // ride along into the draft.
   const updated = applyUpdate(tx, row, input.expectedRevision, {
     status: "draft",
+    scheduledAt: null,
   });
   return {
     status: 200,
@@ -1140,24 +1146,15 @@ export function restorePostComposite(
   tx: Tx,
   id: number
 ): { status: number; payload: unknown } {
-  const row = tx.select().from(posts).where(eq(posts.id, id)).get();
-  if (!row) {
+  // Shared with the desktop Deleted-tab action (lib/posts/restore):
+  // a scheduled post whose time passed while deleted comes back as
+  // a draft with the schedule cleared, never re-armed for the
+  // publish job (bug-hunt pass1-booking R3).
+  const result = restoreDeletedPost(tx, id);
+  if (result.outcome === "missing") {
     throw new MobileApiError(404, "not_found", "That post is gone.");
   }
-  if (!row.deletedAt) {
-    return { status: 200, payload: { revision: row.revision, restored: true } };
-  }
-  // No slug re-check needed: the unique index covers soft-deleted
-  // rows, so the slug was never freed while tombstoned.
-  const result = tx
-    .update(posts)
-    .set({ deletedAt: null, revision: row.revision + 1, updatedAt: nowIso() })
-    .where(eq(posts.id, id))
-    .run();
-  if (result.changes !== 1) {
-    throw new MobileApiError(500, "server_error", GENERIC);
-  }
-  return { status: 200, payload: { revision: row.revision + 1, restored: true } };
+  return { status: 200, payload: { revision: result.revision, restored: true } };
 }
 
 // ---------------------------------------------------------------------
