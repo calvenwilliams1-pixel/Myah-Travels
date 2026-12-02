@@ -209,8 +209,96 @@ describe("deriveDayByDay", () => {
       expect(checkin.day.stay?.isCheckoutDay).toBe(false);
     }
     const checkout = deriveDayByDay(full, now("2026-01-02"), "Tokyo");
+    expect(checkout.state).toBe("during-trip");
     if (checkout.state === "during-trip") {
-      expect(checkout.day.stay).toBeNull(); // checkout day, no current stay
+      // Checkout morning: the departing stay shows so the traveller
+      // sees the hotel name and checkout time (bug-hunt math M2).
+      expect(checkout.day.stay?.hotelName).toBe("Hotel");
+      expect(checkout.day.stay?.isCheckoutDay).toBe(true);
+      expect(checkout.day.stay?.isCheckinDay).toBe(false);
+      expect(checkout.day.stay?.checkOutTime).toBe("11:00");
+      expect(checkout.day.stay?.departingCheckout ?? null).toBeNull();
+    }
+  });
+
+  it("stay: mid-stay day unchanged (both flags false)", () => {
+    const full = fixture({
+      sections: [section({
+        days: [day({ date: "2026-01-02" })],
+        stays: [stay({ checkInDate: "2026-01-01", checkOutDate: "2026-01-04" })],
+      })],
+    });
+    const r = deriveDayByDay(full, now("2026-01-02"), "Tokyo");
+    expect(r.state).toBe("during-trip");
+    if (r.state === "during-trip") {
+      expect(r.day.stay?.hotelName).toBe("Hotel");
+      expect(r.day.stay?.isCheckinDay).toBe(false);
+      expect(r.day.stay?.isCheckoutDay).toBe(false);
+      expect(r.day.stay?.departingCheckout ?? null).toBeNull();
+    }
+  });
+
+  it("stay: turnover day shows tonight's stay plus departing checkout", () => {
+    const full = fixture({
+      sections: [section({
+        days: [day({ date: "2026-01-03" })],
+        stays: [
+          stay({ id: 1, hotelName: "Old Hotel", checkInDate: "2026-01-01", checkOutDate: "2026-01-03", checkOutTime: "11:00" }),
+          stay({ id: 2, hotelName: "New Hotel", checkInDate: "2026-01-03", checkOutDate: "2026-01-05", checkInTime: "15:00" }),
+        ],
+      })],
+    });
+    const r = deriveDayByDay(full, now("2026-01-03"), "Tokyo");
+    expect(r.state).toBe("during-trip");
+    if (r.state === "during-trip") {
+      expect(r.day.stay?.hotelName).toBe("New Hotel");
+      expect(r.day.stay?.isCheckinDay).toBe(true);
+      expect(r.day.stay?.isCheckoutDay).toBe(false);
+      expect(r.day.stay?.departingCheckout?.hotelName).toBe("Old Hotel");
+      expect(r.day.stay?.departingCheckout?.checkOutTime).toBe("11:00");
+    }
+  });
+
+  it("stay: day after checkout has no stay (past stay not resurrected)", () => {
+    const full = fixture({
+      sections: [section({
+        days: [day({ date: "2026-01-04" })],
+        stays: [stay({ checkInDate: "2026-01-01", checkOutDate: "2026-01-03" })],
+      })],
+    });
+    const r = deriveDayByDay(full, now("2026-01-04"), "Tokyo");
+    expect(r.state).toBe("during-trip");
+    if (r.state === "during-trip") {
+      expect(r.day.stay).toBeNull();
+    }
+  });
+
+  it("stay: same-day check-in/check-out shows as departing", () => {
+    const full = fixture({
+      sections: [section({
+        days: [day({ date: "2026-01-02" })],
+        stays: [stay({ checkInDate: "2026-01-02", checkOutDate: "2026-01-02" })],
+      })],
+    });
+    const r = deriveDayByDay(full, now("2026-01-02"), "Tokyo");
+    expect(r.state).toBe("during-trip");
+    if (r.state === "during-trip") {
+      expect(r.day.stay?.hotelName).toBe("Hotel");
+      expect(r.day.stay?.isCheckoutDay).toBe(true);
+    }
+  });
+
+  it("stay: departing stay in another section is not shown (section scope)", () => {
+    const full = fixture({
+      sections: [
+        section({ id: 1, title: "Tokyo", days: [day({ id: 1, date: "2026-01-01" })], stays: [stay({ checkInDate: "2026-01-01", checkOutDate: "2026-01-03" })] }),
+        section({ id: 2, title: "Kyoto", days: [day({ id: 2, date: "2026-01-03" })], stays: [] }),
+      ],
+    });
+    const r = deriveDayByDay(full, now("2026-01-03"), "Japan");
+    expect(r.state).toBe("during-trip");
+    if (r.state === "during-trip") {
+      expect(r.day.stay).toBeNull();
     }
   });
 

@@ -172,6 +172,18 @@ export interface DayByDayStay {
   checkOutTime: string | null;
   isCheckinDay: boolean;
   isCheckoutDay: boolean;
+  /**
+   * Turnover day only: a DIFFERENT stay in the same section checks out
+   * today while this stay covers tonight. Carries the departing stay's
+   * name + checkout time so the morning checkout isn't lost when
+   * tonight's stay is the card's subject. Null on all other days
+   * (when the departing stay IS the subject, isCheckoutDay covers it).
+   */
+  departingCheckout?: {
+    hotelName: string;
+    kind: string;
+    checkOutTime: string | null;
+  } | null;
 }
 
 export interface DayByDayData {
@@ -379,20 +391,33 @@ export function deriveDayByDay(
         return base;
       });
 
-    // Stay (checkIn <= today < checkOut)
-    const matchingStays = (section.stays ?? [])
-      .filter(
-        (s: any) =>
-          s.checkInDate &&
-          s.checkOutDate &&
-          s.checkInDate <= today &&
-          s.checkOutDate > today
-      )
-      .sort((a: any, b: any) =>
-        (b.checkInDate ?? "").localeCompare(a.checkInDate ?? "")
-      );
+    // Stay for today. Two candidates, same section scope as before:
+    // - tonight's stay: checkIn <= today < checkOut ("sleeping at" —
+    //   the rule glance and the full view's stayTonight use; unchanged).
+    // - departing stay: checkOut === today. The traveller is still
+    //   there this morning and needs the checkout time, so checkout
+    //   day must show a stay too (previously the checkOut > today
+    //   filter made isCheckoutDay unreachable and the card showed no
+    //   stay at all on checkout morning).
+    // Latest checkIn wins ties within each candidate set.
+    const byLatestCheckIn = (a: any, b: any) =>
+      (b.checkInDate ?? "").localeCompare(a.checkInDate ?? "");
+    const startedStays = (section.stays ?? []).filter(
+      (s: any) => s.checkInDate && s.checkOutDate && s.checkInDate <= today
+    );
+    const tonightStay = startedStays
+      .filter((s: any) => s.checkOutDate > today)
+      .sort(byLatestCheckIn)[0];
+    const departingStay = startedStays
+      .filter((s: any) => s.checkOutDate === today)
+      .sort(byLatestCheckIn)[0];
 
-    const stayRow = matchingStays[0];
+    // Tonight's stay is the card's subject when there is one; on a
+    // turnover day the departing stay rides along as
+    // departingCheckout so its checkout time still shows. With no
+    // tonight stay, the departing stay itself is the subject and
+    // isCheckoutDay drives the checkout-time line.
+    const stayRow = tonightStay ?? departingStay;
     const stay: DayByDayStay | null = stayRow
       ? {
           hotelName: stayRow.hotelName,
@@ -404,6 +429,14 @@ export function deriveDayByDay(
           checkOutTime: stayRow.checkOutTime ?? null,
           isCheckinDay: stayRow.checkInDate === today,
           isCheckoutDay: stayRow.checkOutDate === today,
+          departingCheckout:
+            tonightStay && departingStay
+              ? {
+                  hotelName: departingStay.hotelName,
+                  kind: departingStay.kind ?? "hotel",
+                  checkOutTime: departingStay.checkOutTime ?? null,
+                }
+              : null,
         }
       : null;
 

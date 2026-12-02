@@ -271,6 +271,16 @@ export default function DayByDayView({
               {day.stay.kind === "resort" && day.stay.mealPlan && (
                 <p className="text-xs text-gray-600">{day.stay.mealPlan}</p>
               )}
+              {day.stay.departingCheckout && (
+                <p className="text-xs text-gray-600">
+                  {day.stay.departingCheckout.kind === "cruise"
+                    ? "Disembark"
+                    : "Check out of"}{" "}
+                  {day.stay.departingCheckout.hotelName}
+                  {day.stay.departingCheckout.checkOutTime &&
+                    ` by ${formatTime(day.stay.departingCheckout.checkOutTime)}`}
+                </p>
+              )}
               <div className="text-xs text-gray-600 space-x-3">
                 {day.stay.isCheckinDay && day.stay.checkInTime && (
                   <span>
