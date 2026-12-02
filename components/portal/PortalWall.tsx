@@ -39,6 +39,9 @@ export interface PortalWallItem {
    * visible as a flag to remove the attachment. */
   isMissing?: boolean;
   glance?: GlanceData;
+  /** Server render instant for the glance's first-paint condense;
+   * the view recomputes "today" at view time (attach-derived-items). */
+  glanceServerNow?: string;
   dayByDay?: DayByDayState;
   /** Compact day index for client-side today recompute (attach-derived-items). */
   dayIndex?: DayIndexEntry[];
@@ -197,7 +200,7 @@ export default function PortalWall({
                     </span>
                   )}
                   {glanceItem ? (
-                    <ItineraryGlanceView glance={glanceItem.glance!} />
+                    <ItineraryGlanceView glance={glanceItem.glance!} serverNow={glanceItem.glanceServerNow} />
                   ) : (
                     <div className="p-6 border border-gray-200 rounded-lg bg-gray-50 text-center text-gray-600">
                       Summary unavailable
@@ -265,7 +268,7 @@ export default function PortalWall({
                     </span>
                   )}
                   {glanceItem ? (
-                    <ItineraryGlanceView glance={glanceItem.glance!} />
+                    <ItineraryGlanceView glance={glanceItem.glance!} serverNow={glanceItem.glanceServerNow} />
                   ) : (
                     <div className="p-6 border border-gray-200 rounded-lg bg-gray-50 text-center text-gray-600">
                       Summary unavailable

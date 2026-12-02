@@ -372,6 +372,9 @@ describe("deriveGlance", () => {
       "stayLine",
       "stayName",
       "transport",
+      // Section timezone name only — lets the client recompute
+      // "today" per section at view time (seams R5).
+      "tz",
     ]);
   });
 

@@ -1,11 +1,17 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import type { GlanceData, GlanceTransport } from "@/lib/itineraries/derive";
+import { condenseGlanceDays } from "@/lib/itineraries/derive";
 import { stayKindIcon, staySleepName } from "@/lib/itineraries/stayDisplay";
 
 interface ItineraryGlanceViewProps {
   glance: GlanceData;
+  /** Server render instant (ISO). First paint condenses against it
+   * (the same value SSR used); the mount effect then recomputes
+   * "today" from the device clock. Absent = show all days until the
+   * effect runs. */
+  serverNow?: string;
 }
 
 function transportIcon(mode: GlanceTransport["mode"]): string {
@@ -45,7 +51,27 @@ function formatDate(raw: string): string {
   }
 }
 
-export default function ItineraryGlanceView({ glance }: ItineraryGlanceViewProps) {
+export default function ItineraryGlanceView({ glance, serverNow }: ItineraryGlanceViewProps) {
+  // First paint condenses against the server's render instant (same
+  // value SSR used — no hydration mismatch). On mount, recompute
+  // against the device's current instant, per-section timezone, so a
+  // cached offline wall drops days that finished since it was saved
+  // (mirrors DayByDayView.recomputeToday; seams R5).
+  const [days, setDays] = useState(() =>
+    serverNow ? condenseGlanceDays(glance.days, new Date(serverNow)) : glance.days
+  );
+
+  useEffect(() => {
+    const next = condenseGlanceDays(glance.days, new Date());
+    setDays((prev) =>
+      prev.length === next.length && prev.every((d, i) => d.date === next[i].date)
+        ? prev
+        : next
+    );
+    // Server data is fixed per render; recompute once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="glance-view day-card p-4 sm:p-6">
       <div className="flex items-center justify-between mb-1 print:hidden">
@@ -65,12 +91,12 @@ export default function ItineraryGlanceView({ glance }: ItineraryGlanceViewProps
         {glance.itineraryTitle}
       </h2>
 
-      {glance.days.length === 0 && (
+      {days.length === 0 && (
         <p className="text-gray-600 italic">No upcoming days to show.</p>
       )}
 
       <div className="space-y-4">
-        {glance.days.map((day) => (
+        {days.map((day) => (
           <div
             key={day.dayNumber}
             className="glance-day border-l-4 border-primary/40 pl-4 py-1"

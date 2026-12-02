@@ -4,7 +4,6 @@ import {
   deriveDayByDay,
   resolveSectionTimezone,
 } from "./derive";
-import { todayISOInTimezone } from "./dates";
 import type { GlanceData, DayByDayState } from "./derive";
 
 /** One row of the compact day index the wall banner uses to
@@ -37,6 +36,9 @@ export async function attachDerivedItems<T extends PortalItemLike>(
   items: T[]
 ): Promise<(T & {
   glance?: GlanceData;
+  /** Server render instant (ISO) the glance view condenses against
+   * for first paint before its client-side today recompute. */
+  glanceServerNow?: string;
   dayByDay?: DayByDayState;
   dayIndex?: DayIndexEntry[];
   itineraryTz?: string | null;
@@ -67,12 +69,19 @@ export async function attachDerivedItems<T extends PortalItemLike>(
         }
 
         if (isGlance) {
-          // Condense against "today" in the itinerary's own timezone,
-          // so finished days drop out of the summary as the trip goes.
-          const glance = deriveGlance(full, {
-            todayISO: todayISOInTimezone((full as any).timezone ?? null),
-          });
-          return { ...item, glance, itineraryFontPairing: full.fontPairing ?? null };
+          // Ship the FULL day list (each day carries its section's
+          // timezone) plus the server instant. ItineraryGlanceView
+          // condenses against that instant for first paint, then
+          // recomputes at view time — so "today" is per-section like
+          // day-by-day, and a cached offline wall still drops finished
+          // days instead of freezing the server's render date (R5).
+          const glance = deriveGlance(full);
+          return {
+            ...item,
+            glance,
+            glanceServerNow: new Date().toISOString(),
+            itineraryFontPairing: full.fontPairing ?? null,
+          };
         }
 
         // itinerary_today

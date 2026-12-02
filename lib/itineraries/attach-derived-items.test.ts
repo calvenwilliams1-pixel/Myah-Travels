@@ -35,6 +35,35 @@ describe("attachDerivedItems", () => {
     expect(result[0].derivedError).toBeUndefined();
   });
 
+  it("itinerary_glance ships the FULL day list + server instant for client recompute (R5)", async () => {
+    // A long-finished day must still be in the payload: condensing is
+    // the view's job at view time (per-section tz), not baked here.
+    mockGetFull.mockResolvedValue({
+      id: 1,
+      title: "Trip",
+      timezone: "America/Toronto",
+      sections: [
+        {
+          id: 1, itineraryId: 1, title: "Tokyo", position: 0, timezone: "Asia/Tokyo",
+          days: [
+            { id: 1, sectionId: 1, date: "2020-01-01", dayNumber: 1, orderMode: "time", segments: [], blocks: [] },
+            { id: 2, sectionId: 1, date: "2999-01-01", dayNumber: 2, orderMode: "time", segments: [], blocks: [] },
+          ],
+          stays: [],
+        },
+      ],
+    });
+    const items = [{ id: 1, sourceType: "itinerary_glance", itineraryId: 1 }];
+    const result = await attachDerivedItems(items);
+    expect(result[0].glance?.days.map((d: any) => d.date)).toEqual([
+      "2020-01-01",
+      "2999-01-01",
+    ]);
+    expect(result[0].glance?.days[0].tz).toBe("Asia/Tokyo");
+    expect(typeof result[0].glanceServerNow).toBe("string");
+    expect(Number.isNaN(Date.parse(result[0].glanceServerNow!))).toBe(false);
+  });
+
   it("itinerary (full) item passes through unchanged", async () => {
     const items = [{ id: 2, sourceType: "itinerary", itineraryId: 1 }];
     const result = await attachDerivedItems(items);

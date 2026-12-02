@@ -51,6 +51,14 @@ export interface GlanceTransport {
 export interface GlanceDay {
   dayNumber: number;
   date: string;
+  /**
+   * Resolved timezone of this day's section (section -> itinerary ->
+   * "" = UTC fallback, same convention as DayIndexEntry.tz). Ships
+   * with the day so the client can recompute "today" per section at
+   * view time — offline snapshots condense against the traveller's
+   * clock, not the server's render instant (seams R5).
+   */
+  tz: string;
   sectionTitle: string;
   stayName: string | null;
   stayKind: string | null;
@@ -93,10 +101,11 @@ function mapTravelMode(raw: string | undefined): GlanceTransport["mode"] {
  */
 export function deriveGlance(
   fullItinerary: FullItinerary,
-  options?: { todayISO?: string }
+  options?: { todayISO?: string; now?: Date }
 ): GlanceData {
   const days: GlanceDay[] = [];
   const todayISO = options?.todayISO;
+  const now = options?.now;
 
   // Chronological across the whole trip, numbered by the shared
   // global-by-date rule (M1) — NOT by section position. Numbering
@@ -108,14 +117,9 @@ export function deriveGlance(
   for (let i = 0; i < entries.length; i++) {
     const { section, day } = entries[i];
 
-    // The glance condenses as the trip unfolds: once a day is
-    // finished it drops out, so the summary always shows what's
-    // still ahead (today included). Day numbers stay the trip's
-    // own — a remaining day keeps its real number.
+    // Day numbers stay the trip's own — a remaining day keeps its
+    // real number after condensing (below).
     const dayNumber = i + 1;
-    if (todayISO && day.date && day.date < todayISO) {
-      continue;
-    }
     // Stay: checkIn <= day.date < checkOut. Latest checkIn wins on tie.
     const matchingStays = section.stays
       .filter(
@@ -159,6 +163,7 @@ export function deriveGlance(
     days.push({
       dayNumber,
       date: day.date,
+      tz: resolveSectionTimezone(section, fullItinerary) ?? "",
       sectionTitle: section.title,
       stayName,
       stayKind,
@@ -168,7 +173,38 @@ export function deriveGlance(
     });
   }
 
+  // The glance condenses as the trip unfolds: once a day is finished
+  // it drops out, so the summary always shows what's still ahead
+  // (today included). With `now`, each day is judged against today
+  // IN ITS OWN SECTION'S timezone — the same per-section clock
+  // deriveDayByDay and the itinerary page use, so the glance never
+  // disagrees with the tiles beside it (seams R5). `todayISO` is the
+  // legacy single-date form, kept for existing callers/tests; `now`
+  // takes precedence when both are given.
+  if (now) {
+    return { itineraryTitle: fullItinerary.title, days: condenseGlanceDays(days, now) };
+  }
+  if (todayISO) {
+    return {
+      itineraryTitle: fullItinerary.title,
+      days: days.filter((d) => !(d.date && d.date < todayISO)),
+    };
+  }
   return { itineraryTitle: fullItinerary.title, days };
+}
+
+/**
+ * Drop finished days from a glance day list as of `now`, judging each
+ * day against today in its own section's timezone. Pure; shared by
+ * deriveGlance (server derivation) and ItineraryGlanceView (client
+ * recompute at view time, so a cached offline wall condenses against
+ * the traveller's clock instead of the server's render instant).
+ * Undated days are kept, matching deriveGlance's historical rule.
+ */
+export function condenseGlanceDays(days: GlanceDay[], now: Date): GlanceDay[] {
+  return days.filter(
+    (d) => !d.date || d.date >= formatDateISOInTimezone(now, d.tz || null)
+  );
 }
 
 // ============================================
