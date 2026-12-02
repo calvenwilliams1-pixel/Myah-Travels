@@ -56,16 +56,22 @@ export default function StaySheet({
   itineraryId,
   defaultCheckIn,
   stay,
+  revision,
   onClose,
   onSaved,
   onRemoved,
+  onConflict,
 }: {
   itineraryId: number;
   defaultCheckIn: string;
   stay?: StayCardData;
+  /** Current itinerary revision for the stale-edit guard. */
+  revision: number;
   onClose: () => void;
   onSaved: () => void;
   onRemoved: (stay: StayCardData, tombstoneId: number | null) => void;
+  /** After a 409: parent refreshes page data; sheet + edits stay. */
+  onConflict?: () => void;
 }) {
   const editing = !!stay;
   const [kind, setKind] = useState(stay?.kind ?? "hotel");
@@ -185,6 +191,7 @@ export default function StaySheet({
         notes: notes.trim() || null,
         imagePath,
         imageAlt,
+        ...(editing ? { expectedRevision: revision } : {}),
         ...(kind !== "cruise" && name.trim()
           ? {
               sugg: [
@@ -218,6 +225,12 @@ export default function StaySheet({
         onSaved();
         onClose();
         return;
+      }
+      if (res.status === 409) {
+        // Trip changed elsewhere: refresh the page data behind
+        // the sheet so a deliberate re-save uses the latest
+        // revision. The sheet and her edits stay put.
+        onConflict?.();
       }
       setError(data?.error?.message ?? "Couldn't save. Try again.");
     } catch {

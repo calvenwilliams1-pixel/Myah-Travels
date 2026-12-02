@@ -9,6 +9,7 @@ import {
 } from "@/drizzle/schema";
 import { MobileApiError, TOMBSTONE_TTL_DAYS } from "./index";
 import { createStay, deleteStay, updateStay, type StayData } from "@/lib/itineraries";
+import { readItineraryRevision } from "@/lib/itineraries/conflict";
 import { getCruiseLines, getResortBrands } from "@/lib/suggestions/statics";
 import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
 import { suggSchema } from "./sugg-schema";
@@ -124,6 +125,7 @@ export const patchStaySchema = z
     imagePath: PhotoPathSchema,
     imageAlt: PhotoAltSchema,
     sugg: suggSchema,
+    expectedRevision: z.number().int().positive().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -142,7 +144,9 @@ export const patchStaySchema = z
     }
   });
 
-export function parsePatchStay(body: unknown): Partial<StayInput> {
+export type PatchStayInput = z.infer<typeof patchStaySchema>;
+
+export function parsePatchStay(body: unknown): PatchStayInput {
   const parsed = patchStaySchema.safeParse(body);
   if (!parsed.success) {
     const fields: Record<string, string> = {};
@@ -225,13 +229,16 @@ export async function createStayComposite(
   const section = await sectionForDate(itineraryId, input.checkInDate);
   const data = toStayData(input) as StayData;
   const [stay] = await createStay(section.id, data);
-  return { status: 201, payload: { stay } };
+  return {
+    status: 201,
+    payload: { stay, itineraryRevision: await readItineraryRevision(itineraryId) },
+  };
 }
 
 export async function updateStayComposite(
   itineraryId: number,
   stayId: number,
-  input: Partial<StayInput>
+  input: PatchStayInput
 ): Promise<{ status: number; payload: unknown }> {
   const rows = await db
     .select()
@@ -250,14 +257,37 @@ export async function updateStayComposite(
   if (!section[0] || section[0].itineraryId !== itineraryId) {
     throw new MobileApiError(404, "stay_not_found", "That stay could not be found.");
   }
+  // Stale-edit guard, mirroring /api/m segment saves: a save based
+  // on an older itinerary revision is rejected instead of silently
+  // overwriting a newer edit. Absent expectedRevision keeps the
+  // old behaviour, exactly like segments.
+  if (input.expectedRevision !== undefined) {
+    const current = await readItineraryRevision(itineraryId);
+    if (input.expectedRevision !== current) {
+      throw new MobileApiError(
+        409,
+        "stale_edit",
+        "This trip changed elsewhere. Reopen the item to see the latest."
+      );
+    }
+  }
   const patch = toStayData(input);
   // A new check-in date can move the stay to another section.
   if (input.checkInDate && input.checkInDate !== stay.checkInDate) {
     const target = await sectionForDate(itineraryId, input.checkInDate);
     (patch as Record<string, unknown>).sectionId = target.id;
   }
-  const [updated] = await updateStay(stayId, patch as Partial<StayData>);
-  return { status: 200, payload: { stay: updated } };
+  // Mirror the segment composite: an empty patch (e.g. only
+  // expectedRevision sent) is a 200 no-op, never a Drizzle
+  // no-values-to-set error.
+  const updated =
+    Object.keys(patch).length > 0
+      ? (await updateStay(stayId, patch as Partial<StayData>))[0]
+      : stay;
+  return {
+    status: 200,
+    payload: { stay: updated, itineraryRevision: await readItineraryRevision(itineraryId) },
+  };
 }
 
 export async function deleteStayComposite(

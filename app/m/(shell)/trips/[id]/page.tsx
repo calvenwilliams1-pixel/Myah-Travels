@@ -167,7 +167,7 @@ export default async function MobileTripPage({
       </section>
 
       <section id="stays" className="scroll-mt-28 mt-12">
-        <StaysSection itineraryId={itineraryId} stays={stays} defaultCheckIn={firstDate} />
+        <StaysSection itineraryId={itineraryId} stays={stays} defaultCheckIn={firstDate} revision={payload.itinerary.revision} />
       </section>
 
       {portalId !== null && (

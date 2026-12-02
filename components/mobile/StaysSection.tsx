@@ -32,10 +32,13 @@ export default function StaysSection({
   itineraryId,
   stays,
   defaultCheckIn,
+  revision,
 }: {
   itineraryId: number;
   stays: StayCardData[];
   defaultCheckIn: string;
+  /** Current itinerary revision for the stay stale-edit guard. */
+  revision: number;
 }) {
   const router = useRouter();
   const [sheet, setSheet] = useState<{ stay?: StayCardData } | null>(null);
@@ -101,6 +104,8 @@ export default function StaysSection({
           itineraryId={itineraryId}
           defaultCheckIn={defaultCheckIn}
           stay={sheet.stay}
+          revision={revision}
+          onConflict={() => router.refresh()}
           onClose={() => setSheet(null)}
           onSaved={() => router.refresh()}
           onRemoved={(stay, tombstoneId) => {

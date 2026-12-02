@@ -10,6 +10,7 @@ import {
   createStayComposite,
   deleteStayComposite,
   getMobileCatalogs,
+  parsePatchStay,
   parseStay,
   updateStayComposite,
 } from "./stays";
@@ -135,5 +136,114 @@ describe("stays composites", () => {
     expect(Array.isArray(catalogs.cruiseLines)).toBe(true);
     expect(Array.isArray(catalogs.resortBrands)).toBe(true);
     expect(catalogs.recentStays).toContain("Hotel Test");
+  });
+});
+
+
+describe("stay stale-edit guard (pass2 R1 remainder)", () => {
+  async function revisionOf(itineraryId: number) {
+    const row = await db
+      .select({ revision: itineraries.revision })
+      .from(itineraries)
+      .where(eq(itineraries.id, itineraryId))
+      .get();
+    return row?.revision ?? 1;
+  }
+
+  async function makeStay() {
+    const { itinerary, section } = await makeTrip();
+    const created = await createStayComposite(
+      itinerary.id,
+      parseStay({
+        kind: "hotel",
+        hotelName: "Guard Hotel",
+        checkInDate: "2027-03-05",
+        checkOutDate: "2027-03-08",
+      })
+    );
+    const stay = (created.payload as { stay: { id: number } }).stay;
+    return { itinerary, section, stay, created };
+  }
+
+  it("create returns the new itineraryRevision", async () => {
+    const { itinerary, created } = await makeStay();
+    const rev = (created.payload as { itineraryRevision: number }).itineraryRevision;
+    expect(rev).toBe(await revisionOf(itinerary.id));
+  });
+
+  it("rejects a stale expectedRevision with 409 and writes nothing", async () => {
+    const { itinerary, section, stay } = await makeStay();
+    const loaded = await revisionOf(itinerary.id);
+    // A newer edit lands first and moves the revision.
+    await updateStayComposite(itinerary.id, stay.id, { hotelName: "Newer Name" });
+    const before = await revisionOf(itinerary.id);
+    expect(before).toBeGreaterThan(loaded);
+
+    await expect(
+      updateStayComposite(
+        itinerary.id,
+        stay.id,
+        parsePatchStay({ hotelName: "Stale Name", expectedRevision: loaded })
+      )
+    ).rejects.toMatchObject({ status: 409, code: "stale_edit" });
+
+    const stays = await getStaysForSection(section.id);
+    expect(stays[0].hotelName).toBe("Newer Name");
+    expect(await revisionOf(itinerary.id)).toBe(before);
+  });
+
+  it("accepts the current revision and returns the new one", async () => {
+    const { itinerary, stay } = await makeStay();
+    const loaded = await revisionOf(itinerary.id);
+    const res = await updateStayComposite(
+      itinerary.id,
+      stay.id,
+      parsePatchStay({ mealPlan: "Half board", expectedRevision: loaded })
+    );
+    expect(res.status).toBe(200);
+    const payload = res.payload as {
+      stay: { mealPlan: string };
+      itineraryRevision: number;
+    };
+    expect(payload.stay.mealPlan).toBe("Half board");
+    expect(payload.itineraryRevision).toBe(await revisionOf(itinerary.id));
+    expect(payload.itineraryRevision).toBeGreaterThan(loaded);
+  });
+
+  it("absent expectedRevision keeps the old behaviour", async () => {
+    const { itinerary, stay } = await makeStay();
+    const res = await updateStayComposite(itinerary.id, stay.id, {
+      hotelName: "No Guard Name",
+    });
+    expect(res.status).toBe(200);
+    expect(
+      (res.payload as { stay: { hotelName: string } }).stay.hotelName
+    ).toBe("No Guard Name");
+  });
+
+  it("an expectedRevision-only patch is a 200 no-op", async () => {
+    const { itinerary, stay } = await makeStay();
+    const loaded = await revisionOf(itinerary.id);
+    const res = await updateStayComposite(
+      itinerary.id,
+      stay.id,
+      parsePatchStay({ expectedRevision: loaded })
+    );
+    expect(res.status).toBe(200);
+    expect(
+      (res.payload as { stay: { hotelName: string } }).stay.hotelName
+    ).toBe("Guard Hotel");
+    expect(await revisionOf(itinerary.id)).toBe(loaded);
+  });
+
+  it("create schema stays strict: expectedRevision is not a create field", () => {
+    expect(() =>
+      parseStay({
+        hotelName: "X",
+        checkInDate: "2027-03-05",
+        checkOutDate: "2027-03-08",
+        expectedRevision: 1,
+      })
+    ).toThrow();
   });
 });
