@@ -100,6 +100,17 @@ export async function createSession(userId: number): Promise<string> {
 
 export async function destroySession(): Promise<void> {
   const cookieStore = await cookies();
+  // Revoke the session server-side, not just in this browser: a copied
+  // auth_session cookie must stop working the moment the user signs out.
+  const sessionId = cookieStore.get(lucia.sessionCookieName)?.value;
+  if (sessionId) {
+    try {
+      await lucia.invalidateSession(sessionId);
+    } catch {
+      // Already gone (expired/deleted) — blanking the cookie below
+      // still signs this browser out.
+    }
+  }
   const sessionCookie = lucia.createBlankSessionCookie();
   cookieStore.set(sessionCookie.name, sessionCookie.value, sessionCookie.attributes);
 }
