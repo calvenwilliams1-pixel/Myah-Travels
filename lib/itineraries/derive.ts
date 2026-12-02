@@ -2,6 +2,45 @@ import type { getFullItinerary } from "./index";
 
 type FullItinerary = NonNullable<Awaited<ReturnType<typeof getFullItinerary>>>;
 
+/**
+ * THE day-numbering rule for every client view (bug-hunt math M1):
+ * GLOBAL, BY DATE. Day 1 is the trip's earliest dated day; numbers
+ * run 1..N over all days sorted by date across sections. The stored
+ * per-section dayNumber restarts at 1 in each section — it is an
+ * editing artifact (editors and the sailing layout use it) and must
+ * never surface in a client view, or the same day is "Day 1" in the
+ * full itinerary and "Day 5" in glance/day-by-day.
+ *
+ * Days are collected in section order and stable-sorted by date —
+ * exactly what deriveDayByDay does — so every view agrees even on
+ * duplicate dates (which create/update validation should prevent).
+ */
+function tripDaysByDate(
+  sections: Array<{ days?: Array<any> }> | undefined
+): Array<{ section: any; day: any }> {
+  const entries: Array<{ section: any; day: any }> = [];
+  for (const section of sections ?? []) {
+    for (const day of section.days ?? []) {
+      entries.push({ section, day });
+    }
+  }
+  entries.sort((a, b) =>
+    (a.day.date ?? "").localeCompare(b.day.date ?? "")
+  );
+  return entries;
+}
+
+/** Day id -> global-by-date display number (see rule above). */
+export function globalDayNumbers(fullItinerary: {
+  sections?: Array<{ days?: Array<{ id: number; date?: string | null }> }>;
+}): Map<number, number> {
+  const map = new Map<number, number>();
+  tripDaysByDate(fullItinerary.sections).forEach(({ day }, i) => {
+    map.set(day.id, i + 1);
+  });
+  return map;
+}
+
 export interface GlanceTransport {
   mode: "flight" | "train" | "bus" | "transfer" | "other";
   operator: string | null;
@@ -57,75 +96,76 @@ export function deriveGlance(
   options?: { todayISO?: string }
 ): GlanceData {
   const days: GlanceDay[] = [];
-  let globalDayNumber = 1;
   const todayISO = options?.todayISO;
 
-  for (const section of fullItinerary.sections) {
-    // Sort days by date, don't rely on upstream ordering.
-    const sortedDays = [...section.days].sort((a, b) =>
-      (a.date ?? "").localeCompare(b.date ?? "")
-    );
+  // Chronological across the whole trip, numbered by the shared
+  // global-by-date rule (M1) — NOT by section position. Numbering
+  // and listing use the same date order, so numbers always ascend
+  // down the page even after sections are reordered in the editor;
+  // each day still carries its own section's title and stays.
+  const entries = tripDaysByDate(fullItinerary.sections);
 
-    for (const day of sortedDays) {
-      // The glance condenses as the trip unfolds: once a day is
-      // finished it drops out, so the summary always shows what's
-      // still ahead (today included). Day numbers stay the trip's
-      // own — a remaining day keeps its real number.
-      const dayNumber = globalDayNumber++;
-      if (todayISO && day.date && day.date < todayISO) {
-        continue;
-      }
-      // Stay: checkIn <= day.date < checkOut. Latest checkIn wins on tie.
-      const matchingStays = section.stays
-        .filter(
-          (s) =>
-            s.checkInDate &&
-            s.checkOutDate &&
-            s.checkInDate <= day.date &&
-            s.checkOutDate > day.date
-        )
-        .sort((a, b) => (b.checkInDate ?? "").localeCompare(a.checkInDate ?? ""));
-      const stayName = matchingStays[0]?.hotelName ?? null;
-      const stayKind = (matchingStays[0] as any)?.kind ?? null;
-      const stayLine = (matchingStays[0] as any)?.cruiseLine ?? null;
+  for (let i = 0; i < entries.length; i++) {
+    const { section, day } = entries[i];
 
-      // Transport: one entry per travel segment, sorted by startTime (null last),
-      // tiebreaker by segment id for deterministic output.
-      const travelSegments = day.segments
-        .filter((s: any) => s.type === "travel")
-        .sort((a: any, b: any) => {
-          if (a.startTime && b.startTime) return a.startTime.localeCompare(b.startTime);
-          if (a.startTime) return -1;
-          if (b.startTime) return 1;
-          return (a.id ?? 0) - (b.id ?? 0);
-        });
-
-      const transport: GlanceTransport[] = travelSegments.map((seg: any) => {
-        const legs: any[] = seg.legs ?? [];
-        const firstLeg = legs[0]; // may be undefined for zero-leg travel
-        return {
-          mode: mapTravelMode(firstLeg?.travelMode),
-          operator: firstLeg?.operator ?? seg.airline ?? null,
-          identifier: firstLeg?.identifier ?? seg.flightNumber ?? null,
-          legCount: legs.length,
-        };
-      });
-
-      // Anchor activity: first segment with type === "activity".
-      const anchorSeg = day.segments.find((s: any) => s.type === "activity");
-      const anchorActivity = anchorSeg?.title ?? null;
-
-      days.push({
-        dayNumber,
-        date: day.date,
-        sectionTitle: section.title,
-        stayName,
-        stayKind,
-        stayLine,
-        transport,
-        anchorActivity,
-      });
+    // The glance condenses as the trip unfolds: once a day is
+    // finished it drops out, so the summary always shows what's
+    // still ahead (today included). Day numbers stay the trip's
+    // own — a remaining day keeps its real number.
+    const dayNumber = i + 1;
+    if (todayISO && day.date && day.date < todayISO) {
+      continue;
     }
+    // Stay: checkIn <= day.date < checkOut. Latest checkIn wins on tie.
+    const matchingStays = section.stays
+      .filter(
+        (s: any) =>
+          s.checkInDate &&
+          s.checkOutDate &&
+          s.checkInDate <= day.date &&
+          s.checkOutDate > day.date
+      )
+      .sort((a: any, b: any) => (b.checkInDate ?? "").localeCompare(a.checkInDate ?? ""));
+    const stayName = matchingStays[0]?.hotelName ?? null;
+    const stayKind = (matchingStays[0] as any)?.kind ?? null;
+    const stayLine = (matchingStays[0] as any)?.cruiseLine ?? null;
+
+    // Transport: one entry per travel segment, sorted by startTime (null last),
+    // tiebreaker by segment id for deterministic output.
+    const travelSegments = day.segments
+      .filter((s: any) => s.type === "travel")
+      .sort((a: any, b: any) => {
+        if (a.startTime && b.startTime) return a.startTime.localeCompare(b.startTime);
+        if (a.startTime) return -1;
+        if (b.startTime) return 1;
+        return (a.id ?? 0) - (b.id ?? 0);
+      });
+
+    const transport: GlanceTransport[] = travelSegments.map((seg: any) => {
+      const legs: any[] = seg.legs ?? [];
+      const firstLeg = legs[0]; // may be undefined for zero-leg travel
+      return {
+        mode: mapTravelMode(firstLeg?.travelMode),
+        operator: firstLeg?.operator ?? seg.airline ?? null,
+        identifier: firstLeg?.identifier ?? seg.flightNumber ?? null,
+        legCount: legs.length,
+      };
+    });
+
+    // Anchor activity: first segment with type === "activity".
+    const anchorSeg = day.segments.find((s: any) => s.type === "activity");
+    const anchorActivity = anchorSeg?.title ?? null;
+
+    days.push({
+      dayNumber,
+      date: day.date,
+      sectionTitle: section.title,
+      stayName,
+      stayKind,
+      stayLine,
+      transport,
+      anchorActivity,
+    });
   }
 
   return { itineraryTitle: fullItinerary.title, days };

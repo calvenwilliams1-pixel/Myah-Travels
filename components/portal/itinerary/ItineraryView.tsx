@@ -1,6 +1,6 @@
 import React from "react";
 import { resolveReferenceLabel } from "@/lib/itineraries/referenceTypes";
-import { resolveSectionTimezone } from "@/lib/itineraries/derive";
+import { resolveSectionTimezone, globalDayNumbers } from "@/lib/itineraries/derive";
 import { getPalette } from "@/lib/theme/palettes";
 import { palettePairings } from "@/lib/theme/pairings";
 import { fontPairingOverrideVars } from "@/lib/theme/font-pairings";
@@ -216,6 +216,11 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
     : null;
   const summary = tripSummaryStrip(itinerary.sections);
   const totalDays = itinerary.sections.reduce((sum, s) => sum + s.days.length, 0);
+  // Display numbers are GLOBAL, BY DATE (M1) — the same numbers
+  // glance and day-by-day show. The stored per-section dayNumber
+  // restarts at 1 per section and stays an editing artifact; it is
+  // only a fallback here if a day somehow has no derived number.
+  const dayNumbers = globalDayNumbers(itinerary);
 
   return (
     <div
@@ -302,6 +307,7 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
           <SectionView
             key={section.id}
             section={section}
+            dayNumbers={dayNumbers}
             itineraryTheme={itinerary.themePreset}
             itineraryTimezone={itinerary.timezone ?? null}
             packPaletteName={theme.packPaletteName}
@@ -329,6 +335,7 @@ export default function ItineraryView({ itinerary, portalSlug, mode = "client", 
 
 function SectionView({
   section,
+  dayNumbers,
   itineraryTheme,
   itineraryTimezone,
   packPaletteName,
@@ -336,6 +343,8 @@ function SectionView({
   dividerArtId,
 }: {
   section: Section;
+  /** Day id -> global-by-date display number (M1). */
+  dayNumbers: Map<number, number>;
   itineraryTheme: string | null;
   itineraryTimezone: string | null;
   packPaletteName: string | null;
@@ -450,7 +459,7 @@ function SectionView({
         {section.days.map((day, i) => (
           <React.Fragment key={day.id}>
             {i > 0 && dividerArtId && <DividerRule assetId={dividerArtId} />}
-            <DayView day={day} stays={section.stays} dividerArtId={dividerArtId} timezone={resolvedTz} />
+            <DayView day={day} displayDayNumber={dayNumbers.get(day.id) ?? day.dayNumber} stays={section.stays} dividerArtId={dividerArtId} timezone={resolvedTz} />
           </React.Fragment>
         ))}
       </div>
@@ -460,11 +469,14 @@ function SectionView({
 
 function DayView({
   day,
+  displayDayNumber,
   stays,
   dividerArtId,
   timezone,
 }: {
   day: Day;
+  /** Global-by-date display number (M1) — NOT day.dayNumber. */
+  displayDayNumber: number;
   stays: Stay[];
   dividerArtId: string | null;
   /** Resolved section timezone ("" = UTC fallback) for the offline
@@ -489,7 +501,7 @@ function DayView({
           <span className="text-lg">{day.title === "At Sea" ? "🌊" : "🌹"}</span>
           <div>
             <p className="font-semibold">
-              Day {day.dayNumber} · {formatDate(day.date)}
+              Day {displayDayNumber} · {formatDate(day.date)}
             </p>
             {day.title && <p className="text-sm text-gray-600">{day.title}</p>}
           </div>
