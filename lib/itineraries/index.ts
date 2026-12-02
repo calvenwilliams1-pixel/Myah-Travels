@@ -11,7 +11,7 @@ import {
 import { eq, ne, and, isNull, desc, asc, inArray } from "drizzle-orm";
 import { getLegsForSegments, getLegsForSegment } from "./travelLegs";
 import { addDaysToISODate, todayISOInTimezone } from "./dates";
-import { getBlocksForDays } from "./blocks";
+import { getBlocksForDays, getBlocksForItinerary } from "./blocks";
 import {
   PHOTO_FOLDER,
   cleanPhotoLabel,
@@ -914,9 +914,13 @@ export async function createSegmentsBulk(
 
 /**
  * Deep-copy an itinerary into a target portal as a fresh template.
- * Sections, days, segments, stays, travel legs copied. Occurrence
+ * Sections, days, segments, stays, travel legs and itinerary blocks
+ * copied, including stay kind + cruise/resort fields, segment flight
+ * fields, day order modes and the itinerary timezone. Occurrence
  * data (dates, references, confirmations, booking numbers) is NOT
- * carried — those are per-trip. Structure and titles carry.
+ * carried — those are per-trip: section dates null, day dates
+ * 2000-01-01+n placeholders, stay dates blank, confirmations and leg
+ * times/references nulled. Structure and titles carry.
  *
  * Called by the Itinerary Library's "Use as template" flow.
  */
@@ -928,6 +932,11 @@ export async function duplicateItineraryAsTemplate(
   const source = await getFullItinerary(sourceId);
   if (!source) return null;
 
+  // Blocks load straight from the table: getFullItinerary only
+  // surfaces day-anchored blocks (and only for days with segments),
+  // while section-anchored blocks never appear in its shape.
+  const sourceBlocks = await getBlocksForItinerary(sourceId);
+
   return db.transaction((tx) => {
     const createdItinerary = tx
       .insert(itineraries)
@@ -938,12 +947,16 @@ export async function duplicateItineraryAsTemplate(
         fontPairing: source.fontPairing ?? null,
         themePack: source.themePack ?? null,
         themeArt: source.themeArt ?? null,
+        timezone: source.timezone ?? null,
         isArchived: false,
       })
       .returning()
       .get();
 
     const itineraryId = createdItinerary.id;
+
+    const sectionIdMap = new Map<number, number>();
+    const dayIdMap = new Map<number, number>();
 
     for (const section of source.sections) {
       const sectionRow = tx
@@ -960,6 +973,7 @@ export async function duplicateItineraryAsTemplate(
         })
         .returning()
         .get();
+      sectionIdMap.set(section.id, sectionRow.id);
 
       for (const stay of section.stays) {
         tx.insert(itineraryStays).values({
@@ -971,6 +985,17 @@ export async function duplicateItineraryAsTemplate(
           checkInTime: stay.checkInTime,
           checkOutTime: stay.checkOutTime,
           notes: stay.notes,
+          kind: stay.kind ?? "hotel",
+          cruiseLine: stay.cruiseLine ?? null,
+          cabin: stay.cabin ?? null,
+          deck: stay.deck ?? null,
+          embarkPort: stay.embarkPort ?? null,
+          disembarkPort: stay.disembarkPort ?? null,
+          resortBrand: stay.resortBrand ?? null,
+          mealPlan: stay.mealPlan ?? null,
+          transfersIncluded: stay.transfersIncluded ?? null,
+          transfersNote: stay.transfersNote ?? null,
+          portsList: stay.portsList ?? null,
           imagePath: stay.imagePath ?? null,
           imageAlt: stay.imageAlt ?? null,
         }).run();
@@ -990,11 +1015,12 @@ export async function duplicateItineraryAsTemplate(
             dayNumber: day.dayNumber,
             title: day.title,
             notes: day.notes,
-            orderMode: "time",
-            position: 0,
+            orderMode: day.orderMode ?? "time",
+            position: day.position ?? 0,
           })
           .returning()
           .get();
+        dayIdMap.set(day.id, dayRow.id);
 
         for (const segment of day.segments) {
           const segRow = tx
@@ -1010,8 +1036,15 @@ export async function duplicateItineraryAsTemplate(
               confirmation: null,
               referenceType: segment.referenceType,
               referenceLabel: segment.referenceLabel,
+              departureAirport: segment.departureAirport ?? null,
+              arrivalAirport: segment.arrivalAirport ?? null,
+              departureDatetime: segment.departureDatetime ?? null,
+              arrivalDatetime: segment.arrivalDatetime ?? null,
+              airline: segment.airline ?? null,
+              flightNumber: segment.flightNumber ?? null,
               isHighlighted: segment.isHighlighted ?? false,
               position: segment.position ?? 0,
+              manualPosition: segment.manualPosition ?? null,
               imagePath: segment.imagePath ?? null,
               imageAlt: segment.imageAlt ?? null,
             })
@@ -1037,6 +1070,33 @@ export async function duplicateItineraryAsTemplate(
           }
         }
       }
+    }
+
+    // Itinerary blocks (image/callout/notice), remapped onto the
+    // copied sections/days. A block whose anchor didn't copy (should
+    // not happen — anchors cascade from this itinerary) is skipped
+    // rather than failing the whole template copy.
+    for (const block of sourceBlocks) {
+      const newSectionId =
+        block.sectionId != null ? sectionIdMap.get(block.sectionId) : undefined;
+      const newDayId =
+        block.dayId != null ? dayIdMap.get(block.dayId) : undefined;
+      if (block.sectionId != null && newSectionId == null) continue;
+      if (block.dayId != null && newDayId == null) continue;
+      tx.insert(itineraryBlocks).values({
+        itineraryId,
+        sectionId: newSectionId ?? null,
+        dayId: newDayId ?? null,
+        blockType: block.blockType,
+        slot: block.slot,
+        position: block.position ?? 0,
+        imageUrl: block.imageUrl ?? null,
+        imageAlt: block.imageAlt ?? null,
+        textContent: block.textContent ?? null,
+        variant: block.variant ?? null,
+        size: block.size,
+        paletteOverride: block.paletteOverride ?? null,
+      }).run();
     }
 
     return createdItinerary;

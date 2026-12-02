@@ -4,9 +4,11 @@ import { db } from "@/lib/db";
 import {
   instructionSnippets,
   itineraries,
+  itineraryBlocks,
   itineraryDays,
   itinerarySections,
   itinerarySegments,
+  itineraryStays,
   portals,
 } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
@@ -17,6 +19,7 @@ import {
   createSegment,
   createStay,
   getSegmentsForDay,
+  updateItinerary,
 } from "@/lib/itineraries";
 import {
   listRemovedForItinerary,
@@ -210,6 +213,160 @@ describe("itinerary tools (slice D)", () => {
       .where(inArray(itinerarySegments.dayId, days.map((d) => d.id)));
     expect(segments.map((s) => s.title)).toEqual(["Castle tour"]);
     expect(segments[0].confirmation).toBeNull();
+  });
+
+
+  it("use-as-template preserves cruise/resort stays, flight fields, blocks, timezone and day order", async () => {
+    const source = await makeTrip();
+    await updateItinerary(source.itinerary.id, { timezone: "America/Toronto" });
+    await createStay(source.section.id, {
+      hotelName: "Wonder of the Seas",
+      checkInDate: "2027-03-04",
+      checkOutDate: "2027-03-11",
+      kind: "cruise",
+      cruiseLine: "Royal Caribbean",
+      cabin: "Balcony 8123",
+      deck: "Deck 8",
+      embarkPort: "Miami",
+      disembarkPort: "Miami",
+      portsList: "Nassau\nCozumel",
+    });
+    await createStay(source.section.id, {
+      hotelName: "Sandals Grande",
+      checkInDate: "2027-03-11",
+      checkOutDate: "2027-03-14",
+      kind: "resort",
+      resortBrand: "Sandals",
+      mealPlan: "All-inclusive",
+      transfersIncluded: true,
+      transfersNote: "Airport shuttle included",
+    });
+    const [flight] = await createSegment(source.day.id, {
+      type: "travel",
+      title: "AC0020 YYZ to NRT",
+      confirmation: "SECRET2",
+      airline: "Air Canada",
+      flightNumber: "AC0020",
+      departureAirport: "YYZ",
+      arrivalAirport: "NRT",
+      departureDatetime: "2027-03-04T13:00",
+      arrivalDatetime: "2027-03-05T16:30",
+    });
+    // Manually-ordered day + manual segment position (structure, must carry).
+    await db
+      .update(itineraryDays)
+      .set({ orderMode: "manual", position: 5 })
+      .where(eq(itineraryDays.id, source.day.id));
+    await db
+      .update(itinerarySegments)
+      .set({ manualPosition: 3 })
+      .where(eq(itinerarySegments.id, flight.id));
+    // One day-anchored block, one section-anchored block.
+    await db.insert(itineraryBlocks).values([
+      {
+        itineraryId: source.itinerary.id,
+        dayId: source.day.id,
+        blockType: "image",
+        slot: "before-day",
+        position: 1,
+        imageUrl: "itinerary-photos/abc123.webp",
+        imageAlt: "Harbour at dawn",
+        size: "full",
+      },
+      {
+        itineraryId: source.itinerary.id,
+        sectionId: source.section.id,
+        blockType: "callout",
+        slot: "after-morning",
+        position: 2,
+        textContent: "Pack reef-safe sunscreen",
+        variant: "tip",
+        size: "medium",
+      },
+    ]);
+    const [targetPortal] = await createPortal({
+      name: `Template target ${Date.now()}-${Math.random()}`,
+    });
+    createdPortalIds.push(targetPortal.id);
+
+    const res = await duplicateToPortalComposite(
+      source.itinerary.id,
+      parseDuplicateToPortal({ portalId: targetPortal.id, title: "Cruise copy" })
+    );
+    expect(res.status).toBe(201);
+    const newId = (res.payload as { itinerary: { id: number } }).itinerary.id;
+    createdItineraryIds.push(newId);
+
+    const [copy] = await db
+      .select()
+      .from(itineraries)
+      .where(eq(itineraries.id, newId));
+    expect(copy.timezone).toBe("America/Toronto");
+
+    const sections = await db
+      .select()
+      .from(itinerarySections)
+      .where(eq(itinerarySections.itineraryId, newId));
+    expect(sections).toHaveLength(1);
+    expect(sections[0].startDate).toBeNull();
+
+    const stays = await db
+      .select()
+      .from(itineraryStays)
+      .where(eq(itineraryStays.sectionId, sections[0].id));
+    expect(stays).toHaveLength(2);
+    const cruise = stays.find((s) => s.kind === "cruise");
+    expect(cruise?.cruiseLine).toBe("Royal Caribbean");
+    expect(cruise?.cabin).toBe("Balcony 8123");
+    expect(cruise?.deck).toBe("Deck 8");
+    expect(cruise?.embarkPort).toBe("Miami");
+    expect(cruise?.disembarkPort).toBe("Miami");
+    expect(cruise?.portsList).toBe("Nassau\nCozumel");
+    expect(cruise?.checkInDate).toBe("");
+    const resort = stays.find((s) => s.kind === "resort");
+    expect(resort?.resortBrand).toBe("Sandals");
+    expect(resort?.mealPlan).toBe("All-inclusive");
+    expect(resort?.transfersIncluded).toBe(true);
+    expect(resort?.transfersNote).toBe("Airport shuttle included");
+
+    const days = await db
+      .select()
+      .from(itineraryDays)
+      .where(eq(itineraryDays.sectionId, sections[0].id));
+    expect(days).toHaveLength(1);
+    expect(days[0].date.startsWith("2000-")).toBe(true);
+    expect(days[0].orderMode).toBe("manual");
+    expect(days[0].position).toBe(5);
+
+    const segments = await db
+      .select()
+      .from(itinerarySegments)
+      .where(eq(itinerarySegments.dayId, days[0].id));
+    expect(segments).toHaveLength(1);
+    expect(segments[0].airline).toBe("Air Canada");
+    expect(segments[0].flightNumber).toBe("AC0020");
+    expect(segments[0].departureAirport).toBe("YYZ");
+    expect(segments[0].arrivalAirport).toBe("NRT");
+    expect(segments[0].departureDatetime).toBe("2027-03-04T13:00");
+    expect(segments[0].arrivalDatetime).toBe("2027-03-05T16:30");
+    expect(segments[0].manualPosition).toBe(3);
+    expect(segments[0].confirmation).toBeNull();
+
+    const blocks = await db
+      .select()
+      .from(itineraryBlocks)
+      .where(eq(itineraryBlocks.itineraryId, newId));
+    expect(blocks).toHaveLength(2);
+    const dayBlock = blocks.find((b) => b.dayId != null);
+    expect(dayBlock?.dayId).toBe(days[0].id);
+    expect(dayBlock?.blockType).toBe("image");
+    expect(dayBlock?.imageUrl).toBe("itinerary-photos/abc123.webp");
+    expect(dayBlock?.imageAlt).toBe("Harbour at dawn");
+    expect(dayBlock?.size).toBe("full");
+    const sectionBlock = blocks.find((b) => b.sectionId != null);
+    expect(sectionBlock?.sectionId).toBe(sections[0].id);
+    expect(sectionBlock?.textContent).toBe("Pack reef-safe sunscreen");
+    expect(sectionBlock?.variant).toBe("tip");
   });
 
   it("desktop tombstone snapshot restores the segment with its id", async () => {
