@@ -18,6 +18,7 @@ import {
 import { eq, isNull, like, desc, and, or, lt, sql, isNotNull, notInArray, inArray } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
+  MAX_INPUT_PIXELS,
   PHOTO_CATEGORIES,
   PHOTO_CATEGORY_SLUGS,
   PHOTO_FOLDER,
@@ -125,7 +126,7 @@ export async function saveFile(
       // .rotate() bakes EXIF orientation in (portrait phone photos
       // would otherwise render sideways) and, with no
       // withMetadata(), the re-encode strips EXIF/GPS entirely.
-      const optimized = await sharp(buffer)
+      const optimized = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .resize(1920, 1920, { fit: "inside", withoutEnlargement: true })
         .webp({ quality: 80 })

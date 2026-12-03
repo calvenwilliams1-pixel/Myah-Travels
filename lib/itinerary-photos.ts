@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { fileTypeFromBuffer } from "file-type";
 import { addMediaRecord } from "@/lib/media";
 import {
+  MAX_INPUT_PIXELS,
   PHOTO_FOLDER,
   categoryForKind,
   cleanPhotoLabel,
@@ -113,7 +114,7 @@ export async function processItineraryPhoto(
 
   let meta: sharp.Metadata;
   try {
-    meta = await sharp(buffer, { limitInputPixels: 60_000_000 }).metadata();
+    meta = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
   } catch {
     throw new PhotoError("That photo could not be read. Please try a different one.");
   }
@@ -121,7 +122,7 @@ export async function processItineraryPhoto(
     throw new PhotoError("That photo could not be read. Please try a different one.");
   }
 
-  const base = sharp(buffer, { limitInputPixels: 60_000_000 })
+  const base = sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
     .rotate() // bake EXIF orientation into pixels before metadata is dropped
     .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
     .flatten({ background: "#ffffff" })
@@ -134,7 +135,7 @@ export async function processItineraryPhoto(
   try {
     // 2400px hero variant (welcome editor): fresh pipeline from the
     // original bytes so it never upscales from the 1600 base.
-    const large = await sharp(buffer, { limitInputPixels: 60_000_000 })
+    const large = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
       .flatten({ background: "#ffffff" })

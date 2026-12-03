@@ -16,6 +16,16 @@ import { z } from "zod";
 
 export const PHOTO_FOLDER = "itinerary-photos";
 
+/**
+ * Input pixel ceiling for server-side image decoding (risky fix #53,
+ * pass4-uploads R3): one consistent cap for every sharp pipeline that
+ * decodes an uploaded image, so a small file declaring hundreds of
+ * megapixels cannot force a ~1 GB decode. The itinerary-photo pipeline
+ * and saveFile (general uploads) both use this; the logo pipeline keeps
+ * its own stricter 25 Mpx cap.
+ */
+export const MAX_INPUT_PIXELS = 60_000_000;
+
 export const PHOTO_PATH_RE =
   /^itinerary-photos\/[A-Za-z0-9_-]{16,}(-1100)?\.webp$/;
 
