@@ -40,7 +40,17 @@ export default async function TagsPage({
       )}
 
       <div className="bg-white rounded-lg border border-gray-200 overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[760px] table-fixed text-sm">
+          <colgroup>
+            <col className="w-[20%]" />
+            <col className="w-[16%]" />
+            <col className="w-[8%]" />
+            <col className="w-[20%]" />
+            <col className="w-[5%]" />
+            <col className="w-[11%]" />
+            <col className="w-[12%]" />
+            <col className="w-[8%]" />
+          </colgroup>
           <thead>
             <tr className="border-b border-gray-100">
               <th className="text-left px-3 py-3">Name</th>
@@ -76,8 +86,8 @@ export default async function TagsPage({
 
               return (
                 <tr key={tag.id} className="border-b border-gray-50 align-top">
-                  <td className="px-3 py-2">{tag.name}</td>
-                  <td className="px-3 py-2 text-gray-500">{tag.slug}</td>
+                  <td className="px-3 py-2 break-words [overflow-wrap:anywhere]">{tag.name}</td>
+                  <td className="px-3 py-2 text-gray-500 break-words [overflow-wrap:anywhere]">{tag.slug}</td>
                   <td className="px-3 py-2">
                     {tag.usageCount ?? 0}
                     {(tag.photoCount ?? 0) > 0 && (
@@ -87,7 +97,7 @@ export default async function TagsPage({
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-xs">
+                  <td className="px-3 py-2 text-xs break-words [overflow-wrap:anywhere]">
                     {isAlias && (
                       <div className="text-gray-700">
                         <span className="font-medium">→ alias of #{aliasEntry!.isAliasOf!.name}</span>
@@ -124,11 +134,11 @@ export default async function TagsPage({
                             Tags that redirect here when filtering:
                           </p>
                           {aliasChildCandidates.length > 0 ? (
-                            <form action={addAliasAction} className="flex gap-1">
+                            <form action={addAliasAction} className="flex flex-col gap-1">
                               <input type="hidden" name="canonicalId" value={tag.id} />
                               <select
                                 name="aliasId"
-                                className="px-2 py-1 border rounded text-xs flex-1 min-w-0"
+                                className="px-2 py-1 border rounded text-xs w-full min-w-0"
                                 required
                                 defaultValue=""
                               >
@@ -160,32 +170,32 @@ export default async function TagsPage({
                   <td className="px-3 py-2">
                     <details>
                       <summary className="text-xs text-primary cursor-pointer">Rename</summary>
-                      <form action={renameTagAction} className="flex gap-1 mt-2">
+                      <form action={renameTagAction} className="flex flex-col gap-1 mt-2">
                         <input type="hidden" name="tagId" value={tag.id} />
                         <input
                           type="text"
                           name="newName"
                           placeholder="New name"
                           defaultValue={tag.name}
-                          className="px-2 py-1 border rounded text-xs"
+                          className="px-2 py-1 border rounded text-xs w-full min-w-0"
                           required
                         />
-                        <button className="text-xs text-primary">Save</button>
+                        <button className="text-xs text-primary whitespace-nowrap">Save</button>
                       </form>
                     </details>
                   </td>
                   <td className="px-3 py-2">
                     <details>
                       <summary className="text-xs text-amber-600 cursor-pointer">Merge into…</summary>
-                      <form action={mergeTagsAction} className="flex gap-1 mt-2">
+                      <form action={mergeTagsAction} className="flex flex-col gap-1 mt-2">
                         <input type="hidden" name="sourceId" value={tag.id} />
-                        <select name="targetId" className="px-2 py-1 border rounded text-xs" required>
+                        <select name="targetId" className="px-2 py-1 border rounded text-xs w-full min-w-0" required>
                           <option value="">Select target</option>
                           {tags.filter((t: any) => t.id !== tag.id).map((t: any) => (
                             <option key={t.id} value={t.id}>{t.name}</option>
                           ))}
                         </select>
-                        <button className="text-xs text-amber-600">Confirm Merge</button>
+                        <button className="text-xs text-amber-600 whitespace-nowrap">Confirm Merge</button>
                       </form>
                     </details>
                   </td>

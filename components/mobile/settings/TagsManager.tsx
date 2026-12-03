@@ -99,25 +99,25 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
             className="w-full text-left rounded-ui-lg border border-ui-border bg-surface shadow-card px-4 py-3 min-h-11"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-body font-semibold text-ui-text">
+              <span className="text-ui-body font-semibold text-ui-text min-w-0 break-words [overflow-wrap:anywhere]">
                 #{tag.name}
                 {tag.isFavourite && (
                   <Star className="inline ml-1 h-4 w-4 text-ui-accent" aria-label="Favourite" />
                 )}
               </span>
-              <span className="text-ui-caption text-ui-muted">
+              <span className="text-ui-caption text-ui-muted shrink-0 whitespace-nowrap">
                 {tag.usageCount} {tag.usageCount === 1 ? "use" : "uses"}
                 {tag.photoCount > 0 &&
                   ` · ${tag.photoCount} ${tag.photoCount === 1 ? "photo" : "photos"}`}
               </span>
             </div>
             {tag.isAliasOf && (
-              <p className="text-ui-secondary text-ui-muted mt-1">
+              <p className="text-ui-secondary text-ui-muted mt-1 break-words [overflow-wrap:anywhere]">
                 Alias of #{tag.isAliasOf.name}
               </p>
             )}
             {tag.aliasesOf.length > 0 && (
-              <p className="text-ui-secondary text-ui-muted mt-1">
+              <p className="text-ui-secondary text-ui-muted mt-1 break-words [overflow-wrap:anywhere]">
                 Aliases: {tag.aliasesOf.map((a) => `#${a.name}`).join(", ")}
               </p>
             )}
@@ -141,7 +141,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                   value={renameValue}
                   onChange={(e) => setRenameValue(e.target.value)}
                   autoComplete="off"
-                  className={`${INPUT_CLASSES} flex-1`}
+                  className={`${INPUT_CLASSES} flex-1 min-w-0`}
                 />
                 <Button
                   disabled={busy || renameValue.trim() === "" || renameValue.trim() === open.name}
@@ -151,7 +151,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                       "Tag renamed."
                     )
                   }
-                  className="min-h-11"
+                  className="min-h-11 shrink-0"
                 >
                   Save
                 </Button>
@@ -174,7 +174,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
 
             {open.isAliasOf ? (
               <div>
-                <p className="text-ui-secondary text-ui-text">
+                <p className="text-ui-secondary text-ui-text break-words [overflow-wrap:anywhere]">
                   This tag is an alias of #{open.isAliasOf.name}. Filtering by
                   #{open.name} finds #{open.isAliasOf.name} content.
                 </p>
@@ -196,14 +196,14 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                   <div className="space-y-2 mt-2">
                     {open.aliasesOf.map((a) => (
                       <div key={a.id} className="flex items-center justify-between gap-2">
-                        <span className="text-ui-secondary text-ui-text">#{a.name}</span>
+                        <span className="text-ui-secondary text-ui-text min-w-0 break-words [overflow-wrap:anywhere]">#{a.name}</span>
                         <Button
                           variant="secondary"
                           disabled={busy}
                           onClick={() =>
                             void run({ action: "removeAlias", aliasId: a.id }, "Alias removed.")
                           }
-                          className="min-h-11"
+                          className="min-h-11 shrink-0"
                         >
                           Remove
                         </Button>
@@ -211,7 +211,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-ui-secondary text-ui-muted mt-1">
+                  <p className="text-ui-secondary text-ui-muted mt-1 break-words [overflow-wrap:anywhere]">
                     No aliases yet. An alias tag redirects here when filtering.
                   </p>
                 )}
@@ -221,7 +221,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                       aria-label="Tag to make an alias"
                       value={aliasPick}
                       onChange={(e) => setAliasPick(e.target.value)}
-                      className={`${INPUT_CLASSES} flex-1`}
+                      className={`${INPUT_CLASSES} flex-1 min-w-0`}
                     >
                       <option value="">Pick a tag…</option>
                       {aliasCandidates.map((t) => (
@@ -244,7 +244,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                           if (ok) setAliasPick("");
                         })
                       }
-                      className="min-h-11"
+                      className="min-h-11 shrink-0"
                     >
                       Add alias
                     </Button>
@@ -255,7 +255,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
 
             <div>
               <p className="text-ui-secondary font-semibold text-ui-text">Merge into another tag</p>
-              <p className="text-ui-secondary text-ui-muted mt-1">
+              <p className="text-ui-secondary text-ui-muted mt-1 break-words [overflow-wrap:anywhere]">
                 Everything tagged #{open.name} moves to the other tag, and
                 #{open.name} goes away. This cannot be undone.
               </p>
@@ -267,7 +267,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                     setMergeTarget(e.target.value);
                     setMergeConfirm(false);
                   }}
-                  className={`${INPUT_CLASSES} flex-1`}
+                  className={`${INPUT_CLASSES} flex-1 min-w-0`}
                 >
                   <option value="">Pick a tag…</option>
                   {tags
@@ -296,7 +296,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                         if (ok) setOpenId(null);
                       })
                     }
-                    className="min-h-11 mt-2 w-full"
+                    className="min-h-11 mt-2 w-full break-words [overflow-wrap:anywhere]"
                   >
                     Yes, merge #{open.name} away
                   </Button>
@@ -324,7 +324,7 @@ export function TagsManager({ initialTags }: { initialTags: MobileTagView[] }) {
                       }
                     )
                   }
-                  className="min-h-11 w-full"
+                  className="min-h-11 w-full break-words [overflow-wrap:anywhere]"
                 >
                   Yes, delete #{open.name}
                 </Button>
