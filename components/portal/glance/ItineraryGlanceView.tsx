@@ -41,7 +41,12 @@ function formatDate(raw: string): string {
   if (!raw) return "";
   try {
     const d = new Date(raw + "T00:00:00");
-    return d.toLocaleDateString(undefined, {
+    // Locale pinned (pass3 R1): with `undefined` the server formats in
+    // its own locale (en-CA: "Thu, Dec 3") and the browser in the
+    // visitor's (en-GB: "Thu 3 Dec") — every glance date mismatched at
+    // hydration (React #425). en-CA matches the server's output, so
+    // first paint is identical on both sides.
+    return d.toLocaleDateString("en-CA", {
       weekday: "short",
       month: "short",
       day: "numeric",

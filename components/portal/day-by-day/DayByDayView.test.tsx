@@ -169,6 +169,23 @@ describe("DayByDayView offline recompute (pwa R9)", () => {
     expect(bannerText(container)).toContain("Welcome home");
   });
 
+  it("formats the banner date in the pinned en-CA locale (pass3 R1)", () => {
+    vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+    const html = renderToString(
+      <DayByDayView
+        dayByDay={SERVER_D1}
+        itineraryTitle="Probe Trip"
+        dayIndex={DAY_INDEX}
+        itineraryTz="UTC"
+      />
+    ).replaceAll("<!-- -->", "");
+    // en-CA long form. Ambient locale gave en-GB browsers
+    // "Thursday 1 January" against the server's "Thursday,
+    // January 1" — React #425 on every during-trip banner.
+    expect(html).toContain("Thursday, January 1");
+    expect(html).not.toContain("1 January");
+  });
+
   it("hydrates without mismatch when the device clock has moved on", () => {
     vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
     const html = renderToString(

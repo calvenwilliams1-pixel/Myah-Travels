@@ -80,6 +80,21 @@ describe("ItineraryGlanceView today recompute (R5)", () => {
     expect(container.textContent).not.toContain("Day 3");
   });
 
+  it("formats glance dates in the pinned en-CA locale (pass3 R1)", () => {
+    vi.setSystemTime(new Date(SERVER_NOW));
+    const html = renderToString(
+      <ItineraryGlanceView glance={GLANCE} serverNow={SERVER_NOW} />
+    ).replaceAll("<!-- -->", "");
+    // en-CA short form. An ambient-locale formatter renders the
+    // en-GB "Mon 15 Mar" in a British browser against the server's
+    // "Mon, Mar 15" — the text mismatch (React #425) that fired on
+    // every portal wall.
+    expect(html).toContain("Mon, Mar 15");
+    expect(html).toContain("Tue, Mar 16");
+    expect(html).toContain("Wed, Mar 17");
+    expect(html).not.toContain("15 Mar");
+  });
+
   it("hydrates without mismatch even when the device clock has moved on", () => {
     vi.setSystemTime(new Date(SERVER_NOW));
     const html = renderToString(

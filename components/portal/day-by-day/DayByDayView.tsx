@@ -109,7 +109,11 @@ function formatDate(raw: string): string {
   if (!raw) return "";
   try {
     const d = new Date(raw + "T00:00:00");
-    return d.toLocaleDateString(undefined, {
+    // Locale pinned (pass3 R1): `undefined` let the browser format in
+    // the visitor's locale ("Thursday 3 December") against the
+    // server's en-CA ("Thursday, December 3") — a hydration text
+    // mismatch (React #425) on every during-trip banner.
+    return d.toLocaleDateString("en-CA", {
       weekday: "long",
       month: "long",
       day: "numeric",

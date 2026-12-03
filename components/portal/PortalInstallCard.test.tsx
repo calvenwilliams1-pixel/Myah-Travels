@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import React from "react";
-import PortalInstallCard, { classifyIOSInstall } from "./PortalInstallCard";
+import PortalInstallCard, { classifyIOSInstall, relativeTime } from "./PortalInstallCard";
+import { renderToString } from "react-dom/server";
+import { hydrateRoot } from "react-dom/client";
 import { SAVE_TIMEOUT_MS } from "@/lib/portal/save-status";
 
 // Installed-app save states (bug-hunt pwa R8): "Saving your trip…"
@@ -436,5 +438,125 @@ describe("PortalInstallCard iOS guidance (pwa R10)", () => {
     renderCard();
     expect(screen.getByText("Saving your trip…")).toBeTruthy();
     expect(screen.queryByText(/open this page in Safari/i)).toBeNull();
+  });
+});
+
+// Hydration determinism (bug-hunt pass3 R1): first paint must not
+// depend on anything the server cannot know — navigator (iOS kind)
+// or the device clock (nudge window, relative dates). The card used
+// to read navigator.userAgent during render, so an iPhone's first
+// client render disagreed structurally with SSR; and its dates
+// formatted in the ambient locale against the server's en-CA.
+describe("PortalInstallCard hydration determinism (pass3 R1)", () => {
+  function setBrowser(ua: string) {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: ua });
+    Object.defineProperty(navigator, "platform", { configurable: true, value: "iPhone" });
+    Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 5 });
+  }
+
+  it("first paint (SSR) does not read navigator: no iOS markup even with an iOS UA", () => {
+    setBrowser(UA_IOS_SAFARI);
+    const html = renderToString(
+      <PortalInstallCard
+        label="Save this trip to your phone"
+        slug={SLUG}
+        portalId={42}
+        departureDate={null}
+      />
+    );
+    // Server output for every visitor: nudge only (here: nothing).
+    // Pre-fix, this string carried the iOS card + label button.
+    expect(html).not.toContain("Save this trip to your phone");
+    expect(html).not.toContain("open this page in Safari");
+  });
+
+  it("hydrates cleanly with an iOS UA, then shows the guidance after mount", () => {
+    setBrowser(UA_IOS_CHROME);
+    const el = (
+      <PortalInstallCard
+        label="Save this trip to your phone"
+        slug={SLUG}
+        portalId={42}
+        departureDate={null}
+      />
+    );
+    const html = renderToString(el);
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: any[]) => {
+      errors.push(args.map(String).join(" "));
+    });
+    try {
+      act(() => {
+        hydrateRoot(container, el);
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    const hydrationErrors = errors.filter((e) =>
+      /hydrat|did not match|server rendered/i.test(e)
+    );
+    expect(hydrationErrors).toEqual([]);
+    // Mount effect resolved the iOS kind: guidance is on screen.
+    expect(container.textContent).toContain("open this page in Safari");
+  });
+
+  it("nudge window is judged on the server instant at first paint, device clock after mount", () => {
+    vi.useFakeTimers();
+    // Device clock is long past the trip; the server rendered 5 days
+    // before departure, so SSR (and first client paint) show the nudge.
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    const el = (
+      <PortalInstallCard
+        label="Save this trip to your phone"
+        slug={SLUG}
+        portalId={42}
+        departureDate="2026-12-10"
+        serverNow="2026-12-05T12:00:00Z"
+      />
+    );
+    const html = renderToString(el);
+    expect(html).toContain("Heading out soon");
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: any[]) => {
+      errors.push(args.map(String).join(" "));
+    });
+    try {
+      act(() => {
+        hydrateRoot(container, el);
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      errors.filter((e) => /hydrat|did not match|server rendered/i.test(e))
+    ).toEqual([]);
+    // After mount the device clock rules: trip is over, nudge gone.
+    expect(container.textContent).not.toContain("Heading out soon");
+  });
+
+  it("relativeTime date fallback is pinned to en-CA", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00Z"));
+    // en-CA "Nov 20"; an ambient-locale formatter gives en-GB "20 Nov".
+    expect(relativeTime("2026-11-20T12:00:00Z")).toBe("Nov 20");
   });
 });

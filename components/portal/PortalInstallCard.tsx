@@ -100,7 +100,10 @@ export function relativeTime(iso: string | null): string {
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
-  return new Date(then).toLocaleDateString(undefined, {
+  // Locale pinned (pass3 R1): same server/client agreement rule as
+  // the glance/banner dates — never format render output in the
+  // runtime's ambient locale.
+  return new Date(then).toLocaleDateString("en-CA", {
     month: "short",
     day: "numeric",
   });
@@ -144,11 +147,17 @@ export default function PortalInstallCard({
   slug,
   portalId,
   departureDate,
+  serverNow,
 }: {
   label: string;
   slug: string;
   portalId: number;
   departureDate: string | null;
+  /** Server render instant (ISO). First paint evaluates the
+   * pre-departure nudge against it (the same value SSR used); the
+   * mount effect then switches to the device clock (pass3 R1 —
+   * mirrors the glance's serverNow pattern). */
+  serverNow?: string;
 }) {
   const [standalone, setStandalone] = useState(false);
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
@@ -161,6 +170,17 @@ export default function PortalInstallCard({
     INITIAL_SAVE_STATUS
   );
   const [copied, setCopied] = useState(false);
+  // iOS install kind is read from navigator, which the server does
+  // not have: first paint must be the server's "none" (pass3 R1 —
+  // reading it during render made iOS first renders disagree with
+  // SSR structurally). The mount effect sets the real kind.
+  const [iosKind, setIosKind] = useState<IOSInstallKind>("none");
+  // Clock for the pre-departure nudge: server instant for first
+  // paint, device clock after mount (see serverNow prop).
+  const [nowMs, setNowMs] = useState(() => {
+    const t = serverNow ? Date.parse(serverNow) : NaN;
+    return Number.isNaN(t) ? Date.now() : t;
+  });
 
   const wallUrl = `/portal/${slug}`;
 
@@ -200,6 +220,8 @@ export default function PortalInstallCard({
   }, [slug, wallUrl]);
 
   useEffect(() => {
+    setIosKind(currentIOSInstallKind());
+    setNowMs(Date.now());
     setStandalone(isStandalone());
     setDismissed(readFlag(`mct-install-dismissed-${slug}`));
     setNudgeDismissed(readFlag(`mct-nudge-dismissed-${slug}`));
@@ -366,7 +388,7 @@ export default function PortalInstallCard({
   if (departureDate && !ready && !optedOut && !nudgeDismissed && !standalone) {
     const departure = Date.parse(departureDate + "T00:00:00Z");
     if (!Number.isNaN(departure)) {
-      const today = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+      const today = Date.parse(new Date(nowMs).toISOString().slice(0, 10) + "T00:00:00Z");
       const daysUntil = Math.round((departure - today) / 86400000);
       showNudge = daysUntil >= 0 && daysUntil <= 7;
     }
@@ -444,8 +466,6 @@ export default function PortalInstallCard({
   }
 
   if (dismissed || installedFlag) return nudge;
-
-  const iosKind = currentIOSInstallKind();
 
   // Nothing actionable on this browser: not iOS and no deferred
   // prompt (desktop, or Android before the prompt fires). The

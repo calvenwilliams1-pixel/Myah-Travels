@@ -137,6 +137,7 @@ export default function PortalWall({
             slug={portal.slug}
             portalId={portal.id}
             departureDate={portal.departureDate}
+            serverNow={new Date().toISOString()}
           />
         </div>
       )}
