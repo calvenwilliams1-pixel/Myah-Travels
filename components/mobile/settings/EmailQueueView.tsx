@@ -15,7 +15,7 @@ import { depthMutation } from "./depth-client";
 import { ErrorBanner } from "./SettingsBanners";
 
 export interface MobileEmailQueueView {
-  counts: { pending: number; processing: number; sent: number; failed: number };
+  counts: { pending: number; processing: number; sent: number; failed: number; expired: number };
   failed: {
     id: number;
     toEmail: string;
@@ -31,6 +31,7 @@ const CARDS: { key: keyof MobileEmailQueueView["counts"]; label: string; hint: s
   { key: "processing", label: "Processing", hint: "Being sent right now" },
   { key: "sent", label: "Sent", hint: "Sent on its way" },
   { key: "failed", label: "Failed", hint: "Didn't go through after 3 tries" },
+  { key: "expired", label: "Expired", hint: "Sat too long — not sent late" },
 ];
 
 export function EmailQueueView({ initial }: { initial: MobileEmailQueueView }) {

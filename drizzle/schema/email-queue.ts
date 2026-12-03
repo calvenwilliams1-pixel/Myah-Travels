@@ -9,6 +9,10 @@ export const emailQueue = sqliteTable(
     subject: text("subject").notNull(),
     body: text("body").notNull(),
     status: text("status").default("pending"),
+    // Mail class for the per-type expiry policy (0050, consensus B3):
+    // magic_link | password_reset | notice | contact_form. NULL =
+    // unclassified (legacy rows, admin test mail) — never expires.
+    emailType: text("email_type"),
     attempts: integer("attempts").default(0),
     lastAttemptAt: text("last_attempt_at"),
     errorMessage: text("error_message"),

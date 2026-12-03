@@ -91,6 +91,7 @@ export async function submitInquiryAction(formData: FormData) {
       toEmail: adminEmail,
       subject: notification.subject,
       body: notification.html,
+      emailType: "contact_form",
     });
   } catch (error) {
     console.error("Failed to queue inquiry notification:", error);

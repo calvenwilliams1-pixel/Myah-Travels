@@ -301,6 +301,7 @@ export function createNoticeComposite(
         subject: email.subject,
         body: email.body,
         status: "pending",
+        emailType: "notice",
         attempts: 0,
         dedupeKey: `portal-notice:${row.id}:member:${email.memberId}`,
       })

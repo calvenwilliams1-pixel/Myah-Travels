@@ -38,7 +38,14 @@ export async function cleanupProcessedEmails(daysToKeep = 30) {
   const result = await db.delete(emailQueue)
     .where(and(
       lte(emailQueue.createdAt, cutoff.toISOString()),
-      or(eq(emailQueue.status, "sent"), eq(emailQueue.status, "failed"))
+      // Expired is terminal like failed (consensus B3) — same
+      // retention. (lib/email carries a twin of this function;
+      // keep the status list in sync.)
+      or(
+        eq(emailQueue.status, "sent"),
+        eq(emailQueue.status, "failed"),
+        eq(emailQueue.status, "expired")
+      )
     ));
   return result.changes ?? 0;
 }

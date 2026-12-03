@@ -387,7 +387,7 @@ export async function runCertActionForMobile(
 // ---------------------------------------------------------------------
 
 export interface MobileEmailQueue {
-  counts: { pending: number; processing: number; sent: number; failed: number };
+  counts: { pending: number; processing: number; sent: number; failed: number; expired: number };
   failed: {
     id: number;
     toEmail: string;

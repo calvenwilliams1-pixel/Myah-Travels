@@ -21,6 +21,7 @@ export default async function EmailQueuePage({
     { label: "Processing", value: counts.processing, hint: "Being sent right now" },
     { label: "Sent", value: counts.sent, hint: "Sent on its way" },
     { label: "Failed", value: counts.failed, hint: "Didn't go through after 3 tries. Send it again below" },
+    { label: "Expired", value: counts.expired, hint: "Sat too long to send — marked expired instead of going out late" },
   ];
 
   return (
@@ -44,7 +45,7 @@ export default async function EmailQueuePage({
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         {cards.map((card) => (
           <div key={card.label} className="border border-gray-200 rounded p-4">
             <p className="text-sm text-gray-500">{card.label}</p>

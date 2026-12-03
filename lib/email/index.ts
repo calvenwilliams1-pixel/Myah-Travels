@@ -136,7 +136,38 @@ export interface QueueEmailInput {
    * never email the same traveller twice.
    */
   dedupeKey?: string;
+  /**
+   * Mail class for the per-type expiry policy (0050, consensus B3).
+   * Omitted = unclassified = never expires.
+   */
+  emailType?: EmailType;
 }
+
+/** Mail classes the expiry policy knows about (0050). */
+export type EmailType = "magic_link" | "password_reset" | "notice" | "contact_form";
+
+/**
+ * How long a PENDING email of each type may sit in the queue before
+ * it is marked "expired" instead of sent (consensus B3, 2026-12-03).
+ * Measured from created_at. null = never expires.
+ *
+ * - magic_link (72h): the invite moment passes — a fresh resend
+ *   revokes the old link anyway, so an older queued invite would
+ *   deliver a dead link. 72h covers a long-weekend outage.
+ * - password_reset (1h): the reset token's own TTL — after that
+ *   the link is guaranteed dead.
+ * - notice (7d): trip updates survive a weekend outage without
+ *   becoming weeks-old noise.
+ * - contact_form (never): inbound client inquiries. Expiring one
+ *   turns a recoverable outage into a lost booking lead.
+ * Unclassified mail (email_type NULL) never expires.
+ */
+const EMAIL_TTL_MS: Record<EmailType, number | null> = {
+  magic_link: 72 * 60 * 60 * 1000,
+  password_reset: 60 * 60 * 1000,
+  notice: 7 * 24 * 60 * 60 * 1000,
+  contact_form: null,
+};
 
 export async function queueEmail(input: QueueEmailInput): Promise<number | null> {
   try {
@@ -151,6 +182,7 @@ export async function queueEmail(input: QueueEmailInput): Promise<number | null>
       subject: input.subject,
       body: input.body,
       status: "pending",
+      emailType: input.emailType ?? null,
       attempts: 0,
       dedupeKey: input.dedupeKey ?? null,
     });
@@ -376,17 +408,60 @@ export async function recoverStuckProcessingEmails(): Promise<number> {
   }
 }
 
+/**
+ * Mark stale pending mail "expired" per the per-type TTL policy
+ * (consensus B3, 2026-12-03). Runs at the top of every queue
+ * processing pass, before claiming, so mail that sat through an
+ * outage is never blasted out stale. Expired rows are kept (the
+ * outbox shows the count) and cleaned up with sent/failed after
+ * 30 days. Contact-form and unclassified mail never expire.
+ */
+export async function expireStalePendingEmails(
+  now: number = Date.now()
+): Promise<number> {
+  try {
+    const pending = await db
+      .select()
+      .from(emailQueue)
+      .where(eq(emailQueue.status, "pending"));
+
+    let expired = 0;
+    for (const row of pending) {
+      const ttl = row.emailType
+        ? EMAIL_TTL_MS[row.emailType as EmailType]
+        : undefined;
+      if (ttl == null || !row.createdAt) continue;
+      if (now - parseDbTime(row.createdAt) <= ttl) continue;
+      // Guard on status too, like stuck-recovery: a concurrent run
+      // may have just claimed or sent the row.
+      const marked = await db
+        .update(emailQueue)
+        .set({ status: "expired" })
+        .where(
+          and(eq(emailQueue.id, row.id), eq(emailQueue.status, "pending"))
+        )
+        .returning({ id: emailQueue.id });
+      expired += marked.length;
+    }
+    return expired;
+  } catch (error) {
+    console.error("Failed to expire stale emails:", error);
+    return 0;
+  }
+}
+
 export async function getEmailQueueCounts(): Promise<{
   pending: number;
   processing: number;
   sent: number;
   failed: number;
+  expired: number;
 }> {
   const rows = await db
     .select({ status: emailQueue.status, count: sql<number>`count(*)` })
     .from(emailQueue)
     .groupBy(emailQueue.status);
-  const counts = { pending: 0, processing: 0, sent: 0, failed: 0 };
+  const counts = { pending: 0, processing: 0, sent: 0, failed: 0, expired: 0 };
   for (const row of rows) {
     if (row.status && row.status in counts) {
       counts[row.status as keyof typeof counts] = row.count;
@@ -399,12 +474,17 @@ export async function processEmailQueue(batchSize = 50): Promise<{
   processed: number;
   sent: number;
   failed: number;
+  expired: number;
 }> {
+  // Expire stale pending mail BEFORE claiming (consensus B3): mail
+  // that sat through an outage past its type's TTL is marked
+  // expired instead of sent late.
+  const expired = await expireStalePendingEmails();
   await recoverStuckProcessingEmails();
   const claimedIds = await claimEmailsForProcessing(batchSize);
 
   if (claimedIds.length === 0) {
-    return { processed: 0, sent: 0, failed: 0 };
+    return { processed: 0, sent: 0, failed: 0, expired };
   }
 
   const emails = await getEmailsByIds(claimedIds);
@@ -431,6 +511,7 @@ export async function processEmailQueue(batchSize = 50): Promise<{
     processed: emails.length,
     sent,
     failed,
+    expired,
   };
 }
 
@@ -446,7 +527,10 @@ export async function cleanupProcessedEmails(daysToKeep = 30): Promise<number> {
         and(
           or(
             eq(emailQueue.status, "sent"),
-            eq(emailQueue.status, "failed")
+            eq(emailQueue.status, "failed"),
+            // Expired is terminal like failed (consensus B3) — same
+            // 30-day retention.
+            eq(emailQueue.status, "expired")
           ),
           lte(emailQueue.createdAt, cutoffString)
         )

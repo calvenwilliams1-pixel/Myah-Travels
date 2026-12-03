@@ -1,0 +1,14 @@
+-- Consensus B3 (2026-12-03): per-type pending-email expiry.
+-- email_type classifies queued mail so stale pending rows can be
+-- marked "expired" instead of blasting out after an SMTP outage:
+--   magic_link     — expires after 72h (a fresh resend revokes the
+--                    old link anyway; beyond a long weekend the
+--                    invite moment has passed)
+--   password_reset — expires after 1h (the reset token's own TTL)
+--   notice         — expires after 7 days (portal notices +
+--                    global announcements)
+--   contact_form   — NEVER expires (inbound client inquiries;
+--                    expiring one silently drops a real lead)
+-- NULL = unclassified (legacy rows, admin test mail) — never
+-- expires. Additive nullable column; existing rows untouched.
+ALTER TABLE email_queue ADD COLUMN email_type TEXT;

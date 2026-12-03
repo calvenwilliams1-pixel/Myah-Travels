@@ -697,6 +697,7 @@ export async function sendMagicLinkToMember(
       toEmail: member.email,
       subject: email.subject,
       body: email.html,
+      emailType: "magic_link",
     });
   } catch (err) {
     console.error("Failed to queue magic link email:", err);

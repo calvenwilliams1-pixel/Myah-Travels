@@ -13,7 +13,12 @@ import { describe, it, expect, afterAll } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { emailQueue } from "@/drizzle/schema";
-import { markEmailFailed, retryFailedEmails } from "./index";
+import {
+  expireStalePendingEmails,
+  getEmailQueueCounts,
+  markEmailFailed,
+  retryFailedEmails,
+} from "./index";
 
 const TAG = `bugfixf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const createdIds: number[] = [];
@@ -121,5 +126,72 @@ describe("retryFailedEmails (bugfix slice F)", () => {
     const row = await rowById(sent.id);
     expect(row.status).toBe("sent");
     expect(row.attempts).toBe(1);
+  });
+});
+
+describe("expireStalePendingEmails (consensus B3)", () => {
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+  async function insertPending(
+    emailType: string | null,
+    createdAt: string,
+    status = "pending"
+  ): Promise<number> {
+    const [row] = await db
+      .insert(emailQueue)
+      .values({
+        toEmail: `${TAG}-expiry@example.invalid`,
+        subject: `${TAG} expiry`,
+        body: "body",
+        status,
+        emailType,
+        attempts: 0,
+        createdAt,
+      })
+      .returning({ id: emailQueue.id });
+    createdIds.push(row.id);
+    return row.id;
+  }
+
+  it("expires each type at its own TTL; contact_form and untyped never expire", async () => {
+    const cases: { type: string | null; ageMs: number; expected: string }[] = [
+      { type: "magic_link", ageMs: 73 * HOUR, expected: "expired" },
+      { type: "magic_link", ageMs: 71 * HOUR, expected: "pending" },
+      { type: "password_reset", ageMs: 61 * 60 * 1000, expected: "expired" },
+      { type: "password_reset", ageMs: 59 * 60 * 1000, expected: "pending" },
+      { type: "notice", ageMs: 7 * DAY + HOUR, expected: "expired" },
+      { type: "notice", ageMs: 6 * DAY, expected: "pending" },
+      { type: "contact_form", ageMs: 365 * DAY, expected: "pending" },
+      { type: null, ageMs: 365 * DAY, expected: "pending" },
+    ];
+    const ids: number[] = [];
+    for (const c of cases) ids.push(await insertPending(c.type, ago(c.ageMs)));
+
+    const expired = await expireStalePendingEmails();
+    expect(expired).toBeGreaterThanOrEqual(3);
+
+    for (let i = 0; i < cases.length; i++) {
+      const row = await rowById(ids[i]);
+      expect(row.status, `${cases[i].type} @ ${cases[i].ageMs}ms`).toBe(cases[i].expected);
+    }
+  });
+
+  it("leaves non-pending rows untouched, however old", async () => {
+    const failed = await insertPending("magic_link", ago(30 * DAY), "failed");
+    const sent = await insertPending("notice", ago(30 * DAY), "sent");
+    await expireStalePendingEmails();
+    expect((await rowById(failed)).status).toBe("failed");
+    expect((await rowById(sent)).status).toBe("sent");
+  });
+
+  it("expired rows show up in the queue counts", async () => {
+    const before = await getEmailQueueCounts();
+    const id = await insertPending("password_reset", ago(2 * HOUR));
+    await expireStalePendingEmails();
+    expect((await rowById(id)).status).toBe("expired");
+    const after = await getEmailQueueCounts();
+    expect(after.expired).toBe(before.expired + 1);
   });
 });

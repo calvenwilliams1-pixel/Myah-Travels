@@ -61,6 +61,7 @@ export async function requestPasswordReset(username: string): Promise<void> {
     toEmail: adminEmail,
     subject: email.subject,
     body: email.html,
+    emailType: "password_reset",
   });
 }
 
