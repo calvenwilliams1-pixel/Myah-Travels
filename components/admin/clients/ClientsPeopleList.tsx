@@ -47,9 +47,9 @@ export default function ClientsPeopleList() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search by name or email..."
-          className="flex-1 px-3 py-2 border border-gray-300 rounded-lg"
+          className="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg"
         />
-        <button type="submit" className="px-4 py-2 bg-primary text-white rounded-lg">
+        <button type="submit" className="shrink-0 px-4 py-2 bg-primary text-white rounded-lg">
           Search
         </button>
         {query && (
@@ -59,7 +59,7 @@ export default function ClientsPeopleList() {
               setQuery("");
               load();
             }}
-            className="px-4 py-2 text-gray-500 hover:text-gray-700"
+            className="shrink-0 px-4 py-2 text-gray-500 hover:text-gray-700"
           >
             Clear
           </button>
