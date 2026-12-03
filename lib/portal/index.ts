@@ -10,9 +10,8 @@ import {
 } from "@/drizzle/schema";
 import { eq, and, or, isNull, isNotNull, desc, ne } from "drizzle-orm";
 import crypto from "crypto";
-import { queueEmail, queueBulkEmails, isEmailSuppressed } from "@/lib/email";
-import { magicLinkEmail, portalNoticeEmail, globalAnnouncementEmail } from "@/lib/email/templates";
-import { unsubscribeUrlFor } from "@/lib/email/unsubscribe";
+import { queueEmail, isEmailSuppressed } from "@/lib/email";
+import { magicLinkEmail } from "@/lib/email/templates";
 import { getInviteCopy, loadEmailIdentity, formatExpiryLabel } from "@/lib/wording";
 // (Settings are read straight from the table here — lib/settings
 // uses React's cache(), which only exists in the server runtime.)
@@ -817,91 +816,6 @@ export async function getPortalNotices(
   // them (includeExpired) so they can be edited or deleted.
   if (options?.includeExpired) return rows;
   return rows.filter((r) => !isNoticeExpired(r.expiresAt));
-}
-
-/**
- * Post a notice to a portal's wall. Emailing travellers is OPT-IN:
- * by default the notice only appears on the wall. When
- * `emailTravellers` is set, every active member gets the notice by
- * email (queued with a per-notice dedupe key, so a retried post can
- * never double-email). A global announcement is an explicit blast
- * and always emails. The notice row is inserted first; a queueing
- * failure never fails the post — it is reported via `emailsQueued`.
- */
-export async function createPortalNotice(
-  portalId: number,
-  data: {
-    title: string;
-    content: string;
-    isPinned?: boolean;
-    isGlobalAnnouncement?: boolean;
-    /** ISO timestamp; the notice leaves the wall after this. */
-    expiresAt?: string | null;
-    /** Urgent: attention email on first post + Important badge. */
-    isUrgent?: boolean;
-  },
-  options?: { emailTravellers?: boolean }
-) {
-  const notice = await db.insert(portalNotices).values({
-    portalId,
-    title: data.title,
-    content: data.content,
-    isPinned: data.isPinned ?? false,
-    isGlobalAnnouncement: data.isGlobalAnnouncement ?? false,
-    expiresAt: data.expiresAt ?? null,
-    isUrgent: data.isUrgent ?? false,
-  }).returning();
-  const noticeRow = notice[0];
-
-  let emailsQueued = 0;
-  try {
-    const identity = await loadEmailIdentity();
-    if (data.isGlobalAnnouncement) {
-      const allMembers = await db.select().from(portalMembers).where(isNull(portalMembers.deletedAt));
-      const seenEmails = new Set<string>();
-      const emails = [];
-      for (const member of allMembers) {
-        if (member.optOutGlobalAnnouncement) continue;
-        const normalizedEmail = member.email.toLowerCase();
-        if (seenEmails.has(normalizedEmail)) continue;
-        seenEmails.add(normalizedEmail);
-
-        const email = globalAnnouncementEmail(member.name, data.title, data.content, identity.siteName, unsubscribeUrlFor(member.email));
-        emails.push({
-          toEmail: member.email,
-          subject: email.subject,
-          body: email.html,
-          dedupeKey: `global-notice:${noticeRow.id}:${normalizedEmail}`,
-        });
-      }
-      emailsQueued = (await queueBulkEmails(emails)).length;
-    } else if (options?.emailTravellers) {
-      const portal = await getPortalById(portalId);
-      if (portal) {
-        const members = await getPortalMembers(portalId);
-        const emails = [];
-        for (const member of members) {
-          // Banned/paused members can't open the portal — don't mail
-          // them the notice content either.
-          if (member.status !== "active") continue;
-          const portalUrl = `${process.env.SITE_URL || "http://localhost:3000"}/portal/${portal.slug}`;
-          const email = portalNoticeEmail(member.name, portal.name, data.title, data.content, portalUrl, identity.siteName, { urgent: data.isUrgent ?? false });
-          emails.push({
-            toEmail: member.email,
-            subject: email.subject,
-            body: email.html,
-            dedupeKey: `portal-notice:${noticeRow.id}:member:${member.id}`,
-          });
-        }
-        emailsQueued = (await queueBulkEmails(emails)).length;
-      }
-    }
-  } catch (error) {
-    // The notice is posted either way; email is best-effort.
-    console.error("Failed to queue notice emails:", error);
-  }
-
-  return { notice: noticeRow, emailsQueued };
 }
 
 // ============================================

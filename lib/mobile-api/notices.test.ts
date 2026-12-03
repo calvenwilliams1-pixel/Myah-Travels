@@ -16,7 +16,6 @@ import {
 import {
   archivePortal,
   createPortal,
-  createPortalNotice,
   getPortalNotices,
   restorePortal,
   softDeletePortal,
@@ -346,39 +345,6 @@ describe("notice expiry + urgent (0044)", () => {
     const listed = await listNoticesForMobile(portal.id);
     expect(listed.notices.find((n) => n.id === payload.notice.id)?.isUrgent).toBe(false);
   });
-
-  it("lib createPortalNotice stores expiry/urgent and mails with urgent copy", async () => {
-    const portal = await makePortal();
-    await makeMember(portal.id, "Lib Urgent");
-    const loud = await createPortalNotice(
-      portal.id,
-      { title: `Lib urgent ${uniq()}`, content: "x", isUrgent: true, expiresAt: future() },
-      { emailTravellers: true }
-    );
-    expect(loud.notice.isUrgent).toBe(true);
-    expect(loud.notice.expiresAt).toBeTruthy();
-    const queued = await queuedForNotice(loud.notice.id);
-    expect(queued).toHaveLength(1);
-    expect(queued[0].subject).toContain("Important");
-  });
-});
-
-describe("lib createPortalNotice (desktop path)", () => {
-  it("defaults to no email; opt-in emails active members only", async () => {
-    const portal = await makePortal();
-    await makeMember(portal.id, "Lib Active");
-    await makeMember(portal.id, "Lib Banned", "banned");
-    const quiet = await createPortalNotice(portal.id, { title: `Quiet ${uniq()}`, content: "x" });
-    expect(quiet.emailsQueued).toBe(0);
-    expect(await queuedForNotice(quiet.notice.id)).toHaveLength(0);
-    const loud = await createPortalNotice(
-      portal.id,
-      { title: `Loud ${uniq()}`, content: "x" },
-      { emailTravellers: true }
-    );
-    expect(loud.emailsQueued).toBe(1);
-    expect(await queuedForNotice(loud.notice.id)).toHaveLength(1);
-  });
 });
 
 describe("global announcements (slice C)", () => {
@@ -581,6 +547,30 @@ describe("global announcements (slice C)", () => {
     expect(mine).toHaveLength(1);
     expect(emails.map((e) => e.toEmail)).not.toContain(optedOut.email);
     expect(emails.map((e) => e.toEmail)).not.toContain(paused.email);
+  });
+
+  it("global email prep skips members of soft-deleted portals, keeps archived (E1)", async () => {
+    const home = await makePortal();
+    const deleted = await makePortal();
+    const archived = await makePortal();
+    const inDeleted = await makeMember(deleted.id, "Deleted Portal");
+    const inArchived = await makeMember(archived.id, "Archived Portal");
+    await softDeletePortal(deleted.id);
+    await archivePortal(archived.id);
+
+    const emails = await prepareNoticeEmails(
+      home.id,
+      parseCreateNotice({
+        title: `Blast ${uniq()}`,
+        content: "hello all",
+        emailTravellers: true,
+        isGlobalAnnouncement: true,
+      })
+    );
+    // Deleting a portal withdraws it (R7): its travellers stop
+    // receiving broadcasts. Archive is a reversible pause: stays in.
+    expect(emails.map((e) => e.toEmail)).not.toContain(inDeleted.email);
+    expect(emails.map((e) => e.toEmail)).toContain(inArchived.email);
   });
 
   it("global email stays off unless emailTravellers or urgent is set", async () => {

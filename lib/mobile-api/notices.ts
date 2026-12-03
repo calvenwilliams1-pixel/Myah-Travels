@@ -2,12 +2,14 @@
 //
 // A notice is a short plain-text announcement on the client wall.
 // Posting one does NOT email anyone unless the phone explicitly
-// asks (emailTravellers) — the desktop-era createPortalNotice
-// emailed every member on every post, which is exactly the surprise
-// this surface must not repeat. Global announcements (parity fix
+// asks (emailTravellers) — with one exception: an URGENT notice
+// always emails on first post (attention copy + Important badge),
+// and the phone's urgent toggle turns the email toggle on to match.
+// Edits never re-email. Global announcements (parity fix
 // slice C): isGlobalAnnouncement shows the notice on every trip's
-// wall; emailing still follows the emailTravellers opt-in, but the
-// recipients become every active traveller across all trips.
+// wall; emailing still follows the emailTravellers opt-in (or the
+// urgent rule), but the recipients become every active traveller
+// across all trips.
 //
 // Same write discipline as the other mobile composites: routes wrap
 // these in withIdempotency (one synchronous transaction). Email
@@ -16,10 +18,10 @@
 // per-notice dedupe keys (0043), so the notice row and its emails
 // commit atomically and a retry can never double-email.
 
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { emailQueue, portalMembers, portalNotices } from "@/drizzle/schema";
+import { emailQueue, portalMembers, portalNotices, portals } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { assertPortalWritable, loadPortalTx, parseStrict } from "./portals";
 import { getPortalById, getPortalMembers, getPortalNotices, isNoticeExpired } from "@/lib/portal";
@@ -99,15 +101,20 @@ export async function listNoticesForMobile(portalId: number): Promise<{
  * Everyone a global announcement would email: active members of
  * every portal who haven't opted out, deduped by email (one person
  * on three trips gets one email). Paused/banned members are skipped
- * — same rule as portal notices.
+ * — same rule as portal notices. Members of soft-deleted portals
+ * are skipped too: deleting a portal withdraws it (pass1-itinerary
+ * R7), so its travellers stop receiving broadcasts. Members of
+ * archived (paused) portals stay in — archive is a reversible pause.
  */
 async function globalRecipients(): Promise<
   { memberId: number; name: string | null; email: string }[]
 > {
   const all = await db
-    .select()
+    .select({ member: portalMembers })
     .from(portalMembers)
-    .where(isNull(portalMembers.deletedAt));
+    .innerJoin(portals, eq(portals.id, portalMembers.portalId))
+    .where(and(isNull(portalMembers.deletedAt), isNull(portals.deletedAt)))
+    .then((rows) => rows.map((r) => r.member));
   const seen = new Set<string>();
   const out: { memberId: number; name: string | null; email: string }[] = [];
   for (const m of all) {
