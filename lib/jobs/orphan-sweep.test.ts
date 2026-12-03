@@ -144,4 +144,25 @@ describe("sweepOrphanUploads (Risky fix #64)", () => {
     expect(report.youngGroups.map((g) => g.base)).not.toContain(old);
     expect(exists(old)).toBe(false);
   });
+
+  it("minimum-age guard: a future-mtime file is age 0, not negative (sub-ms race)", async () => {
+    // stat mtimeMs has sub-ms precision Date.now() truncates, so a
+    // just-written file can read as from-the-future. With the guard
+    // disabled (minAgeMs 0) it must still count as an orphan; with
+    // the default guard it counts as young. Regression test for a
+    // flake seen in the 2026-12-03 full-suite run.
+    const rel = `library/${TAG}-future-orphan.pdf`;
+    writeFile(rel);
+    backdate(rel, -500); // mtime 500ms in the future
+
+    const noGuard = await sweepOrphanUploads({ minAgeMs: 0 });
+    expect(noGuard.orphanGroups.map((g) => g.base)).toContain(rel);
+    expect(noGuard.youngGroups.map((g) => g.base)).not.toContain(rel);
+
+    const guarded = await sweepOrphanUploads();
+    expect(guarded.youngGroups.map((g) => g.base)).toContain(rel);
+    expect(guarded.orphanGroups.map((g) => g.base)).not.toContain(rel);
+
+    fs.unlinkSync(path.join(tmpRoot, rel));
+  });
 });

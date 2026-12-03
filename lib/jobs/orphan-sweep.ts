@@ -141,7 +141,12 @@ export async function sweepOrphanUploads(opts?: {
       files: [...group.files].sort(),
       bytes: group.bytes,
     };
-    if (now - group.newestMtimeMs < minAgeMs) {
+    // Clamp at 0: stat mtimeMs carries sub-ms precision Date.now()
+    // truncates, so a file written microseconds before the sweep
+    // can read as "from the future" — that must not count as
+    // negative age (with minAgeMs=0 it would wrongly land young).
+    const ageMs = Math.max(0, now - group.newestMtimeMs);
+    if (ageMs < minAgeMs) {
       youngGroups.push(entry);
     } else {
       orphanGroups.push(entry);
