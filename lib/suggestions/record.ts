@@ -8,6 +8,13 @@ import { normalizeFreeform, normalizeHotelName } from "./normalize";
 // Fire-and-forget helpers called from API routes after a successful
 // save. Every failure is caught and logged so a suggestion-system
 // problem never breaks a real write.
+// NOTE (Risky fix #66, 2026-12-03): the old per-entity recorders
+// (recordStayFields/recordSegmentFields/recordSectionFields/
+// recordDayFields) were deleted — they had zero callers and the stay
+// one wrote stay.notes into suggestion memory (privacy footgun).
+// Stay/segment/section recording goes through the allowlist
+// recordStaySave/recordSegmentSave/recordSectionSave below; legs use
+// recordLegFields. Do not re-add a notes/free-text recorder.
 // ============================================================
 
 async function safe(promises: Promise<void>[]): Promise<void> {
@@ -16,57 +23,6 @@ async function safe(promises: Promise<void>[]): Promise<void> {
   } catch (err) {
     console.warn("[suggestions] record failed:", (err as Error).message);
   }
-}
-
-export async function recordSegmentFields(segment: {
-  title?: string | null;
-  location?: string | null;
-  referenceLabel?: string | null;
-}): Promise<void> {
-  const tasks: Promise<void>[] = [];
-  if (segment.title) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.SEGMENT_TITLE, value: segment.title }));
-  if (segment.location) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.SEGMENT_LOCATION, value: segment.location }));
-  if (segment.referenceLabel) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.SEGMENT_REFERENCE_LABEL, value: segment.referenceLabel }));
-  await safe(tasks);
-}
-
-export async function recordStayFields(stay: {
-  hotelName?: string | null;
-  address?: string | null;
-  notes?: string | null;
-  kind?: string | null;
-  cruiseLine?: string | null;
-  resortBrand?: string | null;
-}): Promise<void> {
-  const tasks: Promise<void>[] = [];
-  const isCruise = stay.kind === "cruise";
-  if (stay.hotelName) {
-    tasks.push(
-      upsertFieldValue({
-        fieldKey: isCruise ? FIELD_KEYS.STAY_SHIP : FIELD_KEYS.STAY_HOTEL_NAME,
-        value: stay.hotelName,
-      })
-    );
-  }
-  if (stay.address) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.STAY_ADDRESS, value: stay.address }));
-  if (stay.notes) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.STAY_NOTES, value: stay.notes }));
-  if (stay.cruiseLine) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.STAY_CRUISE_LINE, value: stay.cruiseLine }));
-  if (stay.resortBrand) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.STAY_RESORT_BRAND, value: stay.resortBrand }));
-
-  // Upsert a hotel entity with identity metadata — properties only;
-  // a ship is not a hotel and must not land in the hotel memory.
-  if (stay.hotelName && !isCruise) {
-    const identity: Record<string, string> = {};
-    if (stay.address) identity.address = stay.address;
-    tasks.push(
-      upsertEntity({
-        kind: ENTITY_KINDS.HOTEL,
-        canonicalName: stay.hotelName,
-        identity,
-      })
-    );
-  }
-  await safe(tasks);
 }
 
 export async function recordLegFields(leg: {
@@ -91,22 +47,6 @@ export async function recordLegFields(leg: {
       })
     );
   }
-  await safe(tasks);
-}
-
-export async function recordSectionFields(section: {
-  title?: string | null;
-  baseCity?: string | null;
-}): Promise<void> {
-  const tasks: Promise<void>[] = [];
-  if (section.title) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.SECTION_TITLE, value: section.title }));
-  if (section.baseCity) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.SECTION_BASE_CITY, value: section.baseCity }));
-  await safe(tasks);
-}
-
-export async function recordDayFields(day: { title?: string | null }): Promise<void> {
-  const tasks: Promise<void>[] = [];
-  if (day.title) tasks.push(upsertFieldValue({ fieldKey: FIELD_KEYS.DAY_TITLE, value: day.title }));
   await safe(tasks);
 }
 

@@ -2,6 +2,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { and, eq, like } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { entities, fieldValues } from "@/drizzle/schema";
+import * as recordModule from "./record";
 import { recordSegmentSave, recordStaySave } from "./record";
 import { FIELD_KEYS } from "./field-keys";
 
@@ -151,5 +152,23 @@ describe("recordSegmentSave", () => {
 
   it("never throws on empty input", async () => {
     await expect(recordSegmentSave(null, {})).resolves.toBeUndefined();
+  });
+});
+
+describe("dead recorders stay deleted (Risky fix #66)", () => {
+  it("record.ts exports no notes/free-text recorder", () => {
+    // The pre-allowlist recorders wrote stay.notes and other free text
+    // into suggestion memory. They had zero callers and were deleted;
+    // re-adding one should fail here, not in production.
+    const exports_ = recordModule as Record<string, unknown>;
+    expect(exports_.recordStayFields).toBeUndefined();
+    expect(exports_.recordSegmentFields).toBeUndefined();
+    expect(exports_.recordSectionFields).toBeUndefined();
+    expect(exports_.recordDayFields).toBeUndefined();
+    // Live allowlist recorders remain.
+    expect(typeof exports_.recordStaySave).toBe("function");
+    expect(typeof exports_.recordSegmentSave).toBe("function");
+    expect(typeof exports_.recordSectionSave).toBe("function");
+    expect(typeof exports_.recordLegFields).toBe("function");
   });
 });
