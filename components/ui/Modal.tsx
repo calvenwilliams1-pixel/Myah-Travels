@@ -1,7 +1,8 @@
 
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
+import { useDialogFocus } from "@/lib/hooks/useDialogFocus";
 
 interface ModalProps {
   isOpen: boolean;
@@ -12,39 +13,42 @@ interface ModalProps {
 }
 
 export function Modal({ isOpen, onClose, title, children, footer }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Focus trap + Escape + focus restore (pass4-seams R1), shared
+  // with Sheet so desktop and /m dialogs behave the same.
+  useDialogFocus({ panelRef, open: isOpen, onEscape: onClose });
+
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    
     if (isOpen) {
       document.body.style.overflow = "hidden";
-      document.addEventListener("keydown", handleEscape);
     } else {
       document.body.style.overflow = "auto";
     }
-    
+
     return () => {
       document.body.style.overflow = "auto";
-      document.removeEventListener("keydown", handleEscape);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   return (
-    <div 
+    <div
       className="fixed inset-0 z-50 flex items-center justify-center"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
     >
       <div className="fixed inset-0 bg-black bg-opacity-50" onClick={onClose} />
-      <div className="relative bg-white rounded-xl shadow-xl max-w-lg w-full mx-4 max-h-[90vh] flex flex-col">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="relative bg-white rounded-xl shadow-xl max-w-lg w-full mx-4 max-h-[90vh] flex flex-col focus:outline-none"
+      >
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <h2 id="modal-title" className="text-lg font-semibold">{title}</h2>
-          <button 
-            onClick={onClose} 
+          <button
+            onClick={onClose}
             className="text-gray-400 hover:text-gray-600 text-2xl leading-none"
             aria-label="Close modal"
           >

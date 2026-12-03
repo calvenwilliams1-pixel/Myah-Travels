@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "./IconButton";
 import { SheetHeader } from "./SheetHeader";
+import { useDialogFocus } from "@/lib/hooks/useDialogFocus";
 
 /*
  * UI round 2 (2026-12-01) — the one sheet anatomy for every /m
@@ -19,6 +20,13 @@ import { SheetHeader } from "./SheetHeader";
  *
  * Body scroll is locked while any sheet is open (reference
  * counted for nested sheets).
+ *
+ * Focus (pass4-seams R1): the panel takes focus on mount (unless
+ * a child already claimed it via autoFocus), Tab cycles inside
+ * the panel, Escape closes when `onClose` is passed (mirroring
+ * backdrop tap — sheets that withhold onClose keep their guarded
+ * close), and focus returns to the opener on unmount. See
+ * lib/hooks/useDialogFocus.ts.
  */
 
 let scrollLockCount = 0;
@@ -72,6 +80,9 @@ export function Sheet({
   panelClassName = "",
   children,
 }: SheetProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus({ panelRef, onEscape: onClose });
+
   useEffect(() => {
     lockScroll();
     return unlockScroll;
@@ -99,7 +110,9 @@ export function Sheet({
         aria-hidden="true"
       />
       <div
-        className={`relative flex w-full max-w-2xl flex-col overflow-hidden rounded-t-ui-sheet bg-surface shadow-sheet animate-sheet-up ${
+        ref={panelRef}
+        tabIndex={-1}
+        className={`relative flex w-full max-w-2xl flex-col overflow-hidden rounded-t-ui-sheet bg-surface shadow-sheet animate-sheet-up focus:outline-none ${
           tall
             ? tabletCentered
               ? "h-[90dvh] sm:h-auto"
