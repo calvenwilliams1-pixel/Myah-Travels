@@ -258,7 +258,7 @@ export default function PostsList() {
             tab === "draft"
               ? "No drafts yet. Start with a title — the words can come later."
               : tab === "deleted"
-                ? "Nothing deleted. Deleted posts wait here for 90 days, in case you change your mind."
+                ? "Nothing deleted. Deleted posts wait here for a year, in case you change your mind."
                 : "Nothing published yet. Your finished stories will live here."
           }
           action={

@@ -5,8 +5,9 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { activityLog, posts } from "@/drizzle/schema";
-import { publishScheduledPosts } from "./index";
+import { activityLog, clients, posts } from "@/drizzle/schema";
+import { publishScheduledPosts, purgeSoftDeletedRecords, runWeeklyCleanup } from "./index";
+import { runScheduledDailyCleanup } from "./daily-cleanup";
 import { serializeBodyContent } from "@/lib/editor/body-content";
 
 const createdIds: number[] = [];
@@ -167,5 +168,144 @@ describe("publish job activity logging (Risky fix #47)", () => {
         )
       );
     expect(rows).toHaveLength(0);
+  });
+});
+
+describe("scheduled daily cleanup (consensus C1)", () => {
+  const postIds: number[] = [];
+  const clientIds: number[] = [];
+  const activityIds: number[] = [];
+
+  afterAll(async () => {
+    if (postIds.length > 0) {
+      await db.delete(posts).where(inArray(posts.id, postIds));
+    }
+    if (clientIds.length > 0) {
+      await db.delete(clients).where(inArray(clients.id, clientIds));
+    }
+    if (activityIds.length > 0) {
+      await db.delete(activityLog).where(inArray(activityLog.id, activityIds));
+    }
+  });
+
+  const daysAgo = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return d.toISOString();
+  };
+
+  async function makePost(deletedDaysAgo: number | null) {
+    const slug = `c1-job-${uniq()}`;
+    const [row] = await db
+      .insert(posts)
+      .values({
+        title: `C1 job ${uniq()}`,
+        slug,
+        content: "{}",
+        status: "draft",
+        deletedAt: deletedDaysAgo === null ? null : daysAgo(deletedDaysAgo),
+      })
+      .returning();
+    postIds.push(row.id);
+    return row;
+  }
+
+  async function makeActivity(createdDaysAgo: number) {
+    const [row] = await db
+      .insert(activityLog)
+      .values({
+        actionType: "c1-test",
+        entityType: "post",
+        entityId: 0,
+        details: `c1 fixture ${uniq()}`,
+        createdAt: daysAgo(createdDaysAgo),
+      })
+      .returning();
+    activityIds.push(row.id);
+    return row;
+  }
+
+  async function makeOldClient() {
+    const [row] = await db
+      .insert(clients)
+      .values({
+        fullName: `C1 Inactive ${uniq()}`,
+        email: `c1-${uniq()}@example.com`,
+        createdAt: daysAgo(365 * 3),
+      })
+      .returning();
+    clientIds.push(row.id);
+    return row;
+  }
+
+  it("dry-run counts eligible rows and deletes nothing", async () => {
+    const oldPost = await makePost(400);
+    const oldActivity = await makeActivity(400);
+
+    const result = await runScheduledDailyCleanup({ dryRun: true });
+    expect(result.dryRun).toBe(true);
+    expect(result.purged.perTable.posts).toBeGreaterThanOrEqual(1);
+    expect("count" in result.activity && result.activity.count).toBeGreaterThanOrEqual(1);
+
+    const postAfter = await db.select().from(posts).where(eq(posts.id, oldPost.id));
+    expect(postAfter).toHaveLength(1);
+    const activityAfter = await db
+      .select()
+      .from(activityLog)
+      .where(eq(activityLog.id, oldActivity.id));
+    expect(activityAfter).toHaveLength(1);
+  });
+
+  it("purges >365d soft-deletes and trims >365d activity; recent rows survive", async () => {
+    const oldPost = await makePost(400);
+    const recentPost = await makePost(10);
+    const livePost = await makePost(null);
+    const oldActivity = await makeActivity(400);
+    const recentActivity = await makeActivity(1);
+
+    await runScheduledDailyCleanup();
+
+    const remaining = await db
+      .select({ id: posts.id })
+      .from(posts)
+      .where(inArray(posts.id, [oldPost.id, recentPost.id, livePost.id]));
+    expect(remaining.map((r) => r.id).sort()).toEqual(
+      [recentPost.id, livePost.id].sort()
+    );
+
+    const activityRemaining = await db
+      .select({ id: activityLog.id })
+      .from(activityLog)
+      .where(inArray(activityLog.id, [oldActivity.id, recentActivity.id]));
+    expect(activityRemaining.map((r) => r.id)).toEqual([recentActivity.id]);
+  });
+
+  it("batches: batchLimit 1 still purges every eligible row", async () => {
+    const a = await makePost(500);
+    const b = await makePost(500);
+    const result = await purgeSoftDeletedRecords(365, { batchLimit: 1 });
+    expect(result.perTable.posts).toBeGreaterThanOrEqual(2);
+    const remaining = await db
+      .select({ id: posts.id })
+      .from(posts)
+      .where(inArray(posts.id, [a.id, b.id]));
+    expect(remaining).toHaveLength(0);
+  });
+
+  it("never anonymizes: scheduled path + weekly bundle leave inactive clients untouched", async () => {
+    const client = await makeOldClient();
+
+    await runScheduledDailyCleanup();
+    const weekly = await runWeeklyCleanup();
+    expect(weekly.clientsAnonymized).toBe(0);
+
+    const after = await db
+      .select()
+      .from(clients)
+      .where(eq(clients.id, client.id))
+      .limit(1);
+    expect(after[0].fullName).toBe(client.fullName);
+    expect(after[0].email).toBe(client.email);
+    expect(after[0].isAnonymized).toBe(false);
   });
 });

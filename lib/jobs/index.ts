@@ -50,52 +50,97 @@ export async function cleanupProcessedEmails(daysToKeep = 30) {
   return result.changes ?? 0;
 }
 
-export async function purgeSoftDeletedRecords(daysToKeep = 90) {
+export interface PurgeSoftDeletedResult {
+  total: number;
+  perTable: Record<string, number>;
+}
+
+/**
+ * Hard-delete rows soft-deleted more than `daysToKeep` ago
+ * (consensus C1, 2026-12-03 — scheduled at 365 days via
+ * runScheduledDailyCleanup). DB rows only: this NEVER unlinks
+ * files — the orphan sweep (npm run sweep-orphans) stays the only
+ * file-deleting path, so a purged media row can never take a
+ * still-referenced file with it. Deletes are batched (id-subquery
+ * loop) so a first purge after a year of accumulation stays gentle
+ * on the single-writer SQLite DB, and each table is isolated: one
+ * table's failure (e.g. an unexpected FK) logs and moves on
+ * instead of aborting the rest. FK cascades on these tables are
+ * all subordinate rows (tags, sessions, links, views,
+ * attachments) — verified 2026-12-03; no live business children
+ * hang off any of them. `dryRun` counts without deleting.
+ */
+export async function purgeSoftDeletedRecords(
+  daysToKeep = 90,
+  options?: { dryRun?: boolean; batchLimit?: number }
+): Promise<PurgeSoftDeletedResult> {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - daysToKeep);
   const cutoffString = cutoff.toISOString();
+  const dryRun = options?.dryRun ?? false;
+  const batchLimit = options?.batchLimit ?? 500;
 
+  const targets = [
+    { name: "posts", table: posts },
+    { name: "guides", table: guides },
+    { name: "reviews", table: reviews },
+    { name: "clients", table: clients },
+    { name: "media", table: media },
+    { name: "portalMembers", table: portalMembers },
+    { name: "portalNotices", table: portalNotices },
+    { name: "portalDocuments", table: portalDocuments },
+    { name: "portalFaqs", table: portalFaqs },
+  ] as const;
+
+  const perTable: Record<string, number> = {};
   let total = 0;
 
-  const postResult = await db.delete(posts)
-    .where(and(isNotNull(posts.deletedAt), lte(posts.deletedAt, cutoffString)));
-  total += postResult.changes ?? 0;
+  for (const { name, table } of targets) {
+    try {
+      const eligible = and(
+        isNotNull(table.deletedAt),
+        lte(table.deletedAt, cutoffString)
+      );
+      if (dryRun) {
+        const rows = await db
+          .select({ count: sql<number>`count(*)` })
+          .from(table)
+          .where(eligible);
+        perTable[name] = rows[0]?.count ?? 0;
+      } else {
+        let deleted = 0;
+        for (;;) {
+          const ids = db
+            .select({ id: table.id })
+            .from(table)
+            .where(eligible)
+            .limit(batchLimit);
+          const result = await db.delete(table).where(inArray(table.id, ids));
+          const changes = result.changes ?? 0;
+          deleted += changes;
+          if (changes < batchLimit) break;
+        }
+        perTable[name] = deleted;
+      }
+      total += perTable[name];
+    } catch (err) {
+      console.error(`purgeSoftDeletedRecords: ${name} failed:`, err);
+      perTable[name] = 0;
+    }
+  }
 
-  const guideResult = await db.delete(guides)
-    .where(and(isNotNull(guides.deletedAt), lte(guides.deletedAt, cutoffString)));
-  total += guideResult.changes ?? 0;
-
-  const reviewResult = await db.delete(reviews)
-    .where(and(isNotNull(reviews.deletedAt), lte(reviews.deletedAt, cutoffString)));
-  total += reviewResult.changes ?? 0;
-
-  const clientResult = await db.delete(clients)
-    .where(and(isNotNull(clients.deletedAt), lte(clients.deletedAt, cutoffString)));
-  total += clientResult.changes ?? 0;
-
-  const mediaResult = await db.delete(media)
-    .where(and(isNotNull(media.deletedAt), lte(media.deletedAt, cutoffString)));
-  total += mediaResult.changes ?? 0;
-
-  const memberResult = await db.delete(portalMembers)
-    .where(and(isNotNull(portalMembers.deletedAt), lte(portalMembers.deletedAt, cutoffString)));
-  total += memberResult.changes ?? 0;
-
-  const noticeResult = await db.delete(portalNotices)
-    .where(and(isNotNull(portalNotices.deletedAt), lte(portalNotices.deletedAt, cutoffString)));
-  total += noticeResult.changes ?? 0;
-
-  const docResult = await db.delete(portalDocuments)
-    .where(and(isNotNull(portalDocuments.deletedAt), lte(portalDocuments.deletedAt, cutoffString)));
-  total += docResult.changes ?? 0;
-
-  const faqResult = await db.delete(portalFaqs)
-    .where(and(isNotNull(portalFaqs.deletedAt), lte(portalFaqs.deletedAt, cutoffString)));
-  total += faqResult.changes ?? 0;
-
-  return total;
+  return { total, perTable };
 }
 
+/**
+ * DELIBERATELY UNWIRED (consensus C1, 2026-12-03): auto-anonymizing
+ * inactive clients is irreversible PII destruction. Travel clients
+ * commonly return after 2–3 years, and business-record retention
+ * obligations (CRA generally 6 years) make the window a policy
+ * decision for Cal, not a cron default. Do NOT schedule this. If
+ * anonymization is ever wanted, it should be a deliberate,
+ * previewed per-client action.
+ */
 export async function anonymizeInactiveClients(yearsToKeep = 2) {
   const cutoff = new Date();
   cutoff.setFullYear(cutoff.getFullYear() - yearsToKeep);
@@ -132,19 +177,20 @@ export async function runDailyCleanup() {
   const emailsDeleted = await cleanupProcessedEmails();
   console.log(`Processed emails deleted: ${emailsDeleted}`);
 
-  const recordsPurged = await purgeSoftDeletedRecords();
-  console.log(`Soft-deleted records purged: ${recordsPurged}`);
+  const recordsPurged = await purgeSoftDeletedRecords(365);
+  console.log(`Soft-deleted records purged: ${recordsPurged.total}`);
 
-  return { magicLinksDeleted, sessionsDeleted, emailsDeleted, recordsPurged };
+  return { magicLinksDeleted, sessionsDeleted, emailsDeleted, recordsPurged: recordsPurged.total };
 }
 
 export async function runWeeklyCleanup() {
   console.log("Running weekly cleanup...");
 
-  const clientsAnonymized = await anonymizeInactiveClients();
-  console.log(`Inactive clients anonymized: ${clientsAnonymized}`);
-
-  return { clientsAnonymized };
+  // Deliberately does NOT anonymize inactive clients (consensus
+  // C1, 2026-12-03): anonymizeInactiveClients stays unwired — see
+  // the note on that function. This bundle is a no-op until a
+  // weekly job earns its place.
+  return { clientsAnonymized: 0 };
 }
 
 export async function publishScheduledPosts() {

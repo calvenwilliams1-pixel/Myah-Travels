@@ -216,16 +216,33 @@ export async function searchActivity(query: string) {
   }
 }
 
-export async function cleanupOldActivity(daysToKeep = 365) {
+export async function cleanupOldActivity(
+  daysToKeep = 365,
+  options?: { dryRun?: boolean }
+) {
   try {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - daysToKeep);
+    const cutoffIso = cutoffDate.toISOString();
 
-    await db
+    if (options?.dryRun) {
+      const rows = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(activityLog)
+        .where(lte(activityLog.createdAt, cutoffIso));
+      return {
+        success: true,
+        deletedBefore: cutoffIso,
+        count: rows[0]?.count ?? 0,
+        dryRun: true,
+      };
+    }
+
+    const result = await db
       .delete(activityLog)
-      .where(lte(activityLog.createdAt, cutoffDate.toISOString()));
+      .where(lte(activityLog.createdAt, cutoffIso));
 
-    return { success: true, deletedBefore: cutoffDate.toISOString() };
+    return { success: true, deletedBefore: cutoffIso, count: result.changes ?? 0 };
   } catch (error) {
     console.error("Failed to cleanup activity:", error);
     return { success: false, error: String(error) };
