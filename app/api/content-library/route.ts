@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
 import { getLibraryItems, addLibraryItem, getLibraryUsageCounts } from "@/lib/content-library";
 import { AddLibraryItemSchema } from "@/lib/validation/portal";
+import { FilePathValidationError } from "@/lib/media/validate-file-path";
 
 export async function GET(req: NextRequest) { try {
   const user = await requireAuth();
@@ -37,4 +38,4 @@ export async function POST(req: NextRequest) { try {
   const item = await addLibraryItem(parsed.data);
 
   return NextResponse.json({ success: true, item: item[0] });
- } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
+ } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } if (e instanceof FilePathValidationError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

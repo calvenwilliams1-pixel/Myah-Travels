@@ -1,4 +1,6 @@
 import { describe, it, expect, afterAll } from "vitest";
+import fs from "fs";
+import path from "path";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { portals } from "@/drizzle/schema/portals";
@@ -139,6 +141,10 @@ describe("portal session cookies", () => {
 describe("library attachments on the wall", () => {
   let portalId: number | undefined;
   let libraryId: number | undefined;
+  // R8: addLibraryItem now requires filePath to be a real uploads
+  // file, so the attach fixture writes one (and removes it after).
+  const attachFileRel = `library/r58-attach-test-${Date.now()}.pdf`;
+  const attachFileAbs = path.join(process.cwd(), "data", "uploads", attachFileRel);
 
   afterAll(async () => {
     if (portalId !== undefined) {
@@ -148,6 +154,7 @@ describe("library attachments on the wall", () => {
     if (libraryId !== undefined) {
       await db.delete(contentLibrary).where(eq(contentLibrary.id, libraryId));
     }
+    fs.rmSync(attachFileAbs, { force: true });
   });
 
   it("attaching the same item twice keeps one card, and deleting the item marks it missing", async () => {
@@ -155,10 +162,12 @@ describe("library attachments on the wall", () => {
       name: `Attach Test ${Date.now().toString(36)}`,
     });
     portalId = portal.id;
+    fs.mkdirSync(path.dirname(attachFileAbs), { recursive: true });
+    fs.writeFileSync(attachFileAbs, "%PDF-1.4 attach test\n");
     const [lib] = await addLibraryItem({
       title: "Attach Test Doc",
       type: "pdf",
-      filePath: "library/attach-test.pdf",
+      filePath: attachFileRel,
     });
     libraryId = lib.id;
 

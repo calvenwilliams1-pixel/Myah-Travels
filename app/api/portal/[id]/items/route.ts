@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireAuth } from "@/lib/auth";
 import { getPortalItemsWithContent, attachLibraryItemToPortal, addPortalSpecificItem } from "@/lib/portal-items";
 import { AttachLibraryItemSchema, AddPortalSpecificItemSchema } from "@/lib/validation/portal";
+import { FilePathValidationError } from "@/lib/media/validate-file-path";
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) { try {
   const user = await requireAuth();
@@ -38,4 +39,4 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
   const item = await addPortalSpecificItem(portalId, parsed.data);
   return NextResponse.json({ success: true, itemId: item[0].id });
- } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
+ } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } if (e instanceof FilePathValidationError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

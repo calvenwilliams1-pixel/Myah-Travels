@@ -5,6 +5,7 @@ import { portalItems, contentLibrary, itineraries } from "@/drizzle/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { ITINERARY_SOURCE_TYPES } from "@/types/portal-items";
 import { defaultDisplayModeForType, type DisplayMode } from "./display-mode";
+import { validateUploadsFilePath } from "@/lib/media/validate-file-path";
 
 const UPLOADS_DIR =
   process.env.UPLOADS_DIR || path.join(process.cwd(), "data", "uploads");
@@ -178,6 +179,15 @@ export async function attachLibraryItemToPortal(portalId: number, libraryItemId:
 }
 
 export async function addPortalSpecificItem(portalId: number, data: PortalSpecificItemData) {
+  // R8: filePath must be an existing uploads file; another trip's
+  // private document is refused (this trip's own documents are
+  // fine). Throws FilePathValidationError before any insert.
+  const filePath = data.filePath ?? null;
+  const validatedFilePath =
+    filePath === null
+      ? null
+      : await validateUploadsFilePath(filePath, { kind: "portal", portalId });
+
   const items = await getPortalItems(portalId);
   const nextPosition = items.length > 0 ? Math.max(...items.map((i) => i.position ?? 0)) + 1 : 0;
 
@@ -189,7 +199,7 @@ export async function addPortalSpecificItem(portalId: number, data: PortalSpecif
     description: data.description ?? null,
     type: data.type,
     category: data.category ?? null,
-    filePath: data.filePath ?? null,
+    filePath: validatedFilePath,
     textContent: data.textContent ?? null,
     displayMode: data.displayMode ?? defaultDisplayModeForType(data.type),
     position: nextPosition,

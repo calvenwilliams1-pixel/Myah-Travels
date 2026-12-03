@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { contentLibrary, portalItems, portals } from "@/drizzle/schema";
 import { eq, and, isNull, desc, like, inArray, or } from "drizzle-orm";
+import { validateUploadsFilePath } from "@/lib/media/validate-file-path";
 
 export type LibraryItemType = "pdf" | "image" | "text";
 export type LibraryCategory = "guide" | "checklist" | "faq" | "alert" | "document" | "other";
@@ -43,18 +44,32 @@ export async function getLibraryItemById(id: number) {
 }
 
 export async function addLibraryItem(data: LibraryItemData) {
+  // R8: filePath must be an existing uploads file and never a
+  // trip's private document (the library is global). Throws
+  // FilePathValidationError before anything is inserted.
+  const filePath = data.filePath ?? null;
+  const validatedFilePath =
+    filePath === null
+      ? null
+      : await validateUploadsFilePath(filePath, { kind: "library" });
   return db.insert(contentLibrary).values({
     title: data.title,
     description: data.description ?? null,
     type: data.type,
     category: data.category ?? null,
-    filePath: data.filePath ?? null,
+    filePath: validatedFilePath,
     textContent: data.textContent ?? null,
   }).returning();
 }
 
 export async function updateLibraryItem(id: number, data: Partial<LibraryItemData>) {
-  return db.update(contentLibrary).set(data).where(eq(contentLibrary.id, id)).returning();
+  const updates: Partial<LibraryItemData> = { ...data };
+  if (updates.filePath != null) {
+    updates.filePath = await validateUploadsFilePath(updates.filePath, {
+      kind: "library",
+    });
+  }
+  return db.update(contentLibrary).set(updates).where(eq(contentLibrary.id, id)).returning();
 }
 
 export async function softDeleteLibraryItem(id: number) {
