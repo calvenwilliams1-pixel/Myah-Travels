@@ -2,13 +2,35 @@
 
 import { headers } from "next/headers";
 import { createClient, findDuplicateClients } from "@/lib/clients";
-import { validateClientInquiry, getClientIp, formRateLimit } from "@/lib/security";
+import {
+  validateClientInquiry,
+  getClientIp,
+  formRateLimit,
+  contactFormSpamReason,
+  CONTACT_HONEYPOT_FIELD,
+  CONTACT_FORM_STARTED_FIELD,
+} from "@/lib/security";
 import { logActivity } from "@/lib/logging";
 import { queueEmail } from "@/lib/email";
 import { inquiryNotificationEmail } from "@/lib/email/templates";
 import { loadEmailIdentity } from "@/lib/wording";
 
 export async function submitInquiryAction(formData: FormData) {
+  // Spam traps (Risky #59): a filled honeypot or an implausibly fast
+  // submit is silently dropped — same success response as a real
+  // inquiry, but no clients row and no queued email, so bots can't
+  // learn the trap. Checked first so drops don't burn the IP's
+  // rate-limit budget (a bot flood shouldn't lock out a real person
+  // sharing the address). Ambiguous submissions fail open.
+  const spamReason = contactFormSpamReason({
+    honeypot: String(formData.get(CONTACT_HONEYPOT_FIELD) || ""),
+    formStartedAt: String(formData.get(CONTACT_FORM_STARTED_FIELD) || ""),
+  });
+  if (spamReason) {
+    console.log(`[contact] dropped suspected spam submission (${spamReason})`);
+    return { success: true, clientId: 0, isDuplicate: false };
+  }
+
   const headersList = await headers();
   const ip = getClientIp(headersList);
 

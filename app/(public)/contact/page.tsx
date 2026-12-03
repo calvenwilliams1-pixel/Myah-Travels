@@ -1,15 +1,26 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { submitInquiryAction } from "./actions";
+import {
+  CONTACT_HONEYPOT_FIELD,
+  CONTACT_FORM_STARTED_FIELD,
+} from "@/lib/security/contact-spam";
 
 export default function ContactPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // Render timestamp for the server's too-fast check (Risky #59).
+  // Stamped on mount; 0 until then, which the server treats as
+  // "unknown" and lets through.
+  const [formStartedAt, setFormStartedAt] = useState(0);
+  useEffect(() => {
+    setFormStartedAt(Date.now());
+  }, []);
 
   async function handleSubmit(formData: FormData) {
     const fullName = String(formData.get("fullName") || "").trim();
@@ -67,6 +78,36 @@ export default function ContactPage() {
 
       <Card>
         <form action={handleSubmit} className="space-y-6">
+          {/* Honeypot (Risky #59): invisible to people — off-screen,
+              unfocusable, unlabelled, hidden from assistive tech.
+              Bots that fill every field give themselves away; the
+              server silently drops any submission where it is
+              non-empty. Never label it or make it reachable. */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              left: "-9999px",
+              top: "auto",
+              width: "1px",
+              height: "1px",
+              overflow: "hidden",
+            }}
+          >
+            <input
+              type="text"
+              name={CONTACT_HONEYPOT_FIELD}
+              tabIndex={-1}
+              autoComplete="off"
+            />
+          </div>
+          <input
+            type="hidden"
+            name={CONTACT_FORM_STARTED_FIELD}
+            value={formStartedAt}
+            readOnly
+          />
+
           <Input
             label="Full Name *"
             name="fullName"

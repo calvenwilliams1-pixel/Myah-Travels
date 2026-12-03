@@ -140,6 +140,16 @@ export function resetLoginRateLimits(ip: string, username: string): void {
 export const formRateLimit = (ip: string) =>
   rateLimit(ip, { maxRequests: 3, windowSeconds: 3600, prefix: "form" });
 
+// Contact-form spam traps (honeypot + timing) — pure check in
+// ./contact-spam so the client form can share the field names.
+export {
+  CONTACT_HONEYPOT_FIELD,
+  CONTACT_FORM_STARTED_FIELD,
+  CONTACT_FORM_MIN_FILL_MS,
+  contactFormSpamReason,
+  type ContactSpamReason,
+} from "./contact-spam";
+
 // Scoped per IP + token when a token is known: a household sharing one IP
 // (several clients, each with their own link) shouldn't share one budget,
 // while brute force against a single link still hits the same limit.
