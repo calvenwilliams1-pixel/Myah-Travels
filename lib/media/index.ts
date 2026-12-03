@@ -16,6 +16,7 @@ import {
   clientAttachments,
 } from "@/drizzle/schema";
 import { eq, isNull, like, desc, and, or, lt, sql, isNotNull, notInArray, inArray } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
   PHOTO_CATEGORIES,
   PHOTO_CATEGORY_SLUGS,
@@ -317,7 +318,7 @@ export async function findMediaReferences(filePath: string): Promise<MediaRefere
     .where(
       and(
         isNull(posts.deletedAt),
-        or(like(posts.content, stemPattern), inArray(posts.featuredImage, forms))
+        or(likeEscaped(posts.content, stemPattern), inArray(posts.featuredImage, forms))
       )
     );
   for (const post of postsWithMedia) {
@@ -342,7 +343,7 @@ export async function findMediaReferences(filePath: string): Promise<MediaRefere
       and(
         isNull(guides.deletedAt),
         or(
-          like(guides.content, stemPattern),
+          likeEscaped(guides.content, stemPattern),
           inArray(guides.headerImage, forms),
           inArray(guides.featuredImage, forms)
         )
@@ -365,7 +366,7 @@ export async function findMediaReferences(filePath: string): Promise<MediaRefere
     .where(
       and(
         isNull(reviews.deletedAt),
-        or(like(reviews.content, stemPattern), inArray(reviews.featuredImage, forms))
+        or(likeEscaped(reviews.content, stemPattern), inArray(reviews.featuredImage, forms))
       )
     );
   for (const review of reviewsWithMedia) {
@@ -381,7 +382,7 @@ export async function findMediaReferences(filePath: string): Promise<MediaRefere
   const settingsWithMedia = await db
     .select()
     .from(settings)
-    .where(like(settings.value, stemPattern));
+    .where(likeEscaped(settings.value, stemPattern));
   for (const setting of settingsWithMedia) {
     refs.push({ kind: "setting", id: null, label: `Setting: ${setting.key}` });
   }
@@ -643,6 +644,18 @@ export interface LibraryPhotoList {
   unfiledCount: number;
 }
 
+/**
+ * LIKE with the backslash escape character named. escapeLikePattern
+ * backslash-escapes %, _ and \, but SQLite has no default escape
+ * character, so a bare `LIKE ?` treats those backslashes as literal
+ * characters and never matches (pass4-uploads R1). Every pattern
+ * built from escapeLikePattern must go through here — the tag
+ * branch in listItineraryPhotos already names its escape char.
+ */
+export function likeEscaped(column: AnySQLiteColumn, pattern: string) {
+  return sql`${column} LIKE ${pattern} ESCAPE '\\'`;
+}
+
 function escapeLikePattern(q: string): string {
   return q.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
@@ -823,8 +836,8 @@ export async function listItineraryPhotos(opts: {
     const tagPattern = `%${escapeLikePattern(q.replace(/^#/, ""))}%`;
     conditions.push(
       or(
-        like(media.caption, pattern),
-        like(media.fileName, pattern),
+        likeEscaped(media.caption, pattern),
+        likeEscaped(media.fileName, pattern),
         sql`exists (select 1 from media_tags mt where mt.media_id = ${media.id} and mt.tag like ${tagPattern} escape '\\')`
       )!
     );
@@ -884,7 +897,7 @@ export async function listItineraryPhotos(opts: {
           ...base,
           eq(media.category, "stays"),
           isNotNull(media.caption),
-          sql`lower(${media.caption}) LIKE ${`%${escapeLikePattern(needle)}%`}`
+          sql`lower(${media.caption}) LIKE ${`%${escapeLikePattern(needle)}%`} ESCAPE '\\'`
         )
       )
       .orderBy(desc(media.id))

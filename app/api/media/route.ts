@@ -3,7 +3,7 @@ import { AuthError, requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { media } from "@/drizzle/schema";
 import { and, isNull, like, desc, eq, sql } from "drizzle-orm";
-import { listItineraryPhotos, listLogoCandidates } from "@/lib/media";
+import { likeEscaped, listItineraryPhotos, listLogoCandidates } from "@/lib/media";
 
 function escapeLike(q: string): string {
   return q.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) { try {
       conditions.push(eq(media.isLibrary, true));
     }
     if (q) {
-      conditions.push(like(media.fileName, `%${escapeLike(q)}%`));
+      conditions.push(likeEscaped(media.fileName, `%${escapeLike(q)}%`));
     }
     const where = and(...conditions);
 
