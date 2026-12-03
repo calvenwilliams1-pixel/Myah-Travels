@@ -65,11 +65,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       throw err;
     }
     await recordStaySave(
-      { hotelName: before.hotelName, address: before.address, kind: before.kind },
+      {
+        hotelName: before.hotelName,
+        address: before.address,
+        kind: before.kind,
+        cruiseLine: before.cruiseLine,
+        resortBrand: before.resortBrand,
+      },
       {
         hotelName: parsed.data.hotelName ?? before.hotelName,
         address: parsed.data.address !== undefined ? parsed.data.address : before.address,
         kind: parsed.data.kind ?? before.kind,
+        cruiseLine: parsed.data.cruiseLine !== undefined ? parsed.data.cruiseLine : before.cruiseLine,
+        resortBrand: parsed.data.resortBrand !== undefined ? parsed.data.resortBrand : before.resortBrand,
       }
     );
   }

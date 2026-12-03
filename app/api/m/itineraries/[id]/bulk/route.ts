@@ -49,6 +49,7 @@ export async function POST(
         await recordSegmentSave(null, { title: s.title, location: s.location ?? null });
         if (s.leg) {
           await recordLegFields({
+            travelMode: s.leg.travelMode,
             origin: s.leg.origin,
             destination: s.leg.destination,
             operator: s.leg.operator,

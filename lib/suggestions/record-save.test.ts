@@ -1,9 +1,15 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { entities, fieldValues } from "@/drizzle/schema";
 import * as recordModule from "./record";
-import { recordSegmentSave, recordStaySave } from "./record";
+import {
+  isRecordableIdentifier,
+  recordLegFields,
+  recordSectionSave,
+  recordSegmentSave,
+  recordStaySave,
+} from "./record";
 import { FIELD_KEYS } from "./field-keys";
 
 /**
@@ -115,6 +121,77 @@ describe("recordStaySave", () => {
       recordStaySave({ hotelName: " ", address: null, kind: null }, { hotelName: null })
     ).resolves.toBeUndefined();
   });
+
+  it("records cruise line / resort brand only when catalog-matched (consensus B2)", async () => {
+    const line = "Royal Caribbean International"; // in data/cruise-lines.json
+    const brand = "Sandals Resorts"; // in data/resort-brands.json
+    const beforeLine = await fv(FIELD_KEYS.STAY_CRUISE_LINE, line);
+    const beforeBrand = await fv(FIELD_KEYS.STAY_RESORT_BRAND, brand);
+    try {
+      // Case-insensitive match records under the catalog spelling.
+      await recordStaySave(null, {
+        hotelName: `Ship ${MARK} B2`,
+        kind: "cruise",
+        cruiseLine: "royal caribbean international",
+        resortBrand: "SANDALS RESORTS",
+      });
+      expect((await fv(FIELD_KEYS.STAY_CRUISE_LINE, line))?.useCount).toBe(
+        (beforeLine?.useCount ?? 0) + 1
+      );
+      expect((await fv(FIELD_KEYS.STAY_RESORT_BRAND, brand))?.useCount).toBe(
+        (beforeBrand?.useCount ?? 0) + 1
+      );
+
+      // Free-text (non-catalog) values are never recorded.
+      const freeLine = `Not A Real Line ${MARK}`;
+      const freeBrand = `Not A Real Brand ${MARK}`;
+      await recordStaySave(null, {
+        hotelName: `Ship ${MARK} B2b`,
+        kind: "cruise",
+        cruiseLine: freeLine,
+        resortBrand: freeBrand,
+      });
+      expect(await fv(FIELD_KEYS.STAY_CRUISE_LINE, freeLine)).toBeNull();
+      expect(await fv(FIELD_KEYS.STAY_RESORT_BRAND, freeBrand)).toBeNull();
+
+      // Switching a catalog value to free text decrements the catalog row.
+      await recordStaySave(
+        { hotelName: `Ship ${MARK} B2`, kind: "cruise", cruiseLine: line },
+        { hotelName: `Ship ${MARK} B2`, kind: "cruise", cruiseLine: freeLine }
+      );
+      expect((await fv(FIELD_KEYS.STAY_CRUISE_LINE, line))?.useCount).toBe(
+        beforeLine?.useCount ?? 0
+      );
+    } finally {
+      // Restore the pre-test state for the real catalog rows.
+      if (!beforeLine) {
+        await db
+          .delete(fieldValues)
+          .where(
+            and(
+              eq(fieldValues.fieldKey, FIELD_KEYS.STAY_CRUISE_LINE),
+              eq(fieldValues.value, line)
+            )
+          );
+      }
+      if (!beforeBrand) {
+        await db
+          .delete(fieldValues)
+          .where(
+            and(
+              eq(fieldValues.fieldKey, FIELD_KEYS.STAY_RESORT_BRAND),
+              eq(fieldValues.value, brand)
+            )
+          );
+      } else {
+        // Brand was incremented once above; put the count back.
+        await recordStaySave(
+          { hotelName: `Ship ${MARK} B2`, kind: "cruise", resortBrand: brand },
+          { hotelName: `Ship ${MARK} B2`, kind: "cruise", resortBrand: null }
+        );
+      }
+    }
+  });
 });
 
 describe("recordSegmentSave", () => {
@@ -170,5 +247,96 @@ describe("dead recorders stay deleted (Risky fix #66)", () => {
     expect(typeof exports_.recordSegmentSave).toBe("function");
     expect(typeof exports_.recordSectionSave).toBe("function");
     expect(typeof exports_.recordLegFields).toBe("function");
+  });
+
+  it("no live recorder ever writes reference_label / day.title / stay.notes (consensus B2)", async () => {
+    // Exercise every live recorder with marker values in every field
+    // it accepts, then assert the writerless/free-text keys got
+    // nothing. (reference_label and day.title lost their only
+    // writers in fix #66; consensus B2 keeps them unrecorded.)
+    await recordStaySave(null, {
+      hotelName: `Hotel ${MARK} Marker`,
+      address: `9 ${MARK} Road`,
+      kind: "hotel",
+      cruiseLine: `Line ${MARK}`,
+      resortBrand: `Brand ${MARK}`,
+    });
+    await recordSegmentSave(null, { title: `Seg ${MARK}`, location: `Loc ${MARK}` });
+    await recordSectionSave(null, { title: `Sec ${MARK}`, baseCity: `City ${MARK}` });
+    await recordLegFields({
+      travelMode: "flight",
+      origin: `Org${MARK}`,
+      destination: `Dst${MARK}`,
+      operator: `Air ${MARK}`,
+      identifier: "AC123",
+    });
+    // AC123 carries no marker for afterAll to find — undo it here.
+    const ac123 = await fv(FIELD_KEYS.LEG_IDENTIFIER, "AC123");
+    if (ac123) {
+      if ((ac123.useCount ?? 1) <= 1) {
+        await db.delete(fieldValues).where(eq(fieldValues.id, ac123.id));
+      } else {
+        await db
+          .update(fieldValues)
+          .set({ useCount: (ac123.useCount ?? 1) - 1 })
+          .where(eq(fieldValues.id, ac123.id));
+      }
+    }
+
+    const forbidden = [
+      FIELD_KEYS.SEGMENT_REFERENCE_LABEL,
+      FIELD_KEYS.DAY_TITLE,
+      FIELD_KEYS.STAY_NOTES,
+    ];
+    const rows = await db
+      .select()
+      .from(fieldValues)
+      .where(
+        and(
+          inArray(fieldValues.fieldKey, forbidden),
+          like(fieldValues.value, `%${MARK}%`)
+        )
+      );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("recordLegFields guards (consensus B2)", () => {
+  it("identifier shape-check accepts flight/train numbers, rejects PNRs and free text", () => {
+    for (const ok of ["AC001", "AC 1058", "9K1822", "JY711", "HIKARI 641", "ROMANCECAR 17", "PA123"]) {
+      expect(isRecordableIdentifier(ok), ok).toBe(true);
+    }
+    for (const bad of ["XK7P2Q", "ABC123", "Smith family", "AC123456", "", "  ", "call driver"]) {
+      expect(isRecordableIdentifier(bad), bad).toBe(false);
+    }
+  });
+
+  it("records a flight identifier but never a PNR-shaped one", async () => {
+    const pnr = `PNR${MARK.slice(-4)}X`; // e.g. PNR1234X — not flight-shaped
+    await recordLegFields({ travelMode: "flight", identifier: "AC777" });
+    await recordLegFields({ travelMode: "flight", identifier: pnr });
+    const before = await fv(FIELD_KEYS.LEG_IDENTIFIER, "AC777");
+    expect(before).not.toBeNull();
+    expect(await fv(FIELD_KEYS.LEG_IDENTIFIER, pnr)).toBeNull();
+    // Undo the AC777 increment so the clone DB stays tidy.
+    await db
+      .update(fieldValues)
+      .set({ useCount: (before!.useCount ?? 1) - 1 })
+      .where(eq(fieldValues.id, before!.id));
+    if ((before!.useCount ?? 1) - 1 <= 0) {
+      await db.delete(fieldValues).where(eq(fieldValues.id, before!.id));
+    }
+  });
+
+  it("operator recorded for carrier modes, never for transfer/other (driver-name risk)", async () => {
+    const carrier = `Air ${MARK} Carrier`;
+    const driver = `Driver ${MARK} Name`;
+    await recordLegFields({ travelMode: "flight", operator: carrier });
+    await recordLegFields({ travelMode: "transfer", operator: driver });
+    await recordLegFields({ travelMode: "other", operator: driver });
+    expect((await fv(FIELD_KEYS.LEG_OPERATOR, carrier))?.useCount).toBe(1);
+    expect(await fv(FIELD_KEYS.LEG_OPERATOR, driver)).toBeNull();
+    expect(await ent("airline", carrier)).not.toBeNull();
+    expect(await ent("airline", driver)).toBeNull();
   });
 });

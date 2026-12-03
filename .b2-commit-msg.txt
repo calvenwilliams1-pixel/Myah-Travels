@@ -1,0 +1,26 @@
+Consensus B2: suggestion allowlist — catalog cruise/resort, leg guards
+
+- recordStaySave now records stay.cruise_line / stay.resort_brand,
+  but ONLY values matching the catalog (data/cruise-lines.json /
+  data/resort-brands.json, case-insensitive, stored under the
+  catalog spelling). The stay fields are free-text at the API
+  level, so non-catalog values stay out of suggestion memory.
+  Change-only like the other fields. Threaded through
+  readStayRecordValues/effectiveStayRecordValues and the desktop
+  + /m stay routes.
+- recordLegFields: identifier is shape-checked
+  (isRecordableIdentifier) — flight/train-number shapes only, so
+  a PNR or free text typed into the identifier field never lands
+  in suggestion memory. Operator is recorded only for carrier
+  modes (flight/train/bus); transfer/other operators can be a
+  driver's name and are never recorded (nor made into airline
+  entities). travelMode threaded through all 4 leg call sites.
+- segment.reference_label / day.title remain unrecorded (fix #66
+  writerless keys stay writerless). Prod check: reference_label
+  has 0 rows; day.title's 26 backfill rows are generic showcase
+  day titles, no PII — recall left as-is.
+- Marker test extended: no live recorder writes
+  reference_label / day.title / stay.notes. New tests: catalog
+  match/miss/decrement, identifier shapes, operator mode guard.
+
+Tests: 2218/2218. tsc: no new errors (44 pre-existing).

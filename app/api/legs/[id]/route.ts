@@ -49,6 +49,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     leg = result[0];
     void recordLegFields({
+      travelMode: leg.travelMode,
       origin: parsed.data.origin,
       destination: parsed.data.destination,
       operator: parsed.data.operator,

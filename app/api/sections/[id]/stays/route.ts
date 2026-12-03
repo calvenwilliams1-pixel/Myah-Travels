@@ -25,12 +25,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const result = await createStay(sectionId, parsed.data, actor);
   // Suggestion memory: same change-only, allowlisted recording as
-  // /api/m (stay name/address only, never notes). recordStaySave
-  // swallows its own failures, so it can never fail the save.
+  // /api/m (stay name/address + catalog cruise line/resort brand,
+  // never notes). recordStaySave swallows its own failures, so it
+  // can never fail the save.
   await recordStaySave(null, {
     hotelName: parsed.data.hotelName,
     address: parsed.data.address ?? null,
     kind: parsed.data.kind ?? null,
+    cruiseLine: parsed.data.cruiseLine ?? null,
+    resortBrand: parsed.data.resortBrand ?? null,
   });
   return NextResponse.json({ success: true, stay: result[0] });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

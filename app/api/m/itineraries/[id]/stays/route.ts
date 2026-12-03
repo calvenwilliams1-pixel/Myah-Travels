@@ -50,6 +50,8 @@ export async function POST(
         hotelName: input.hotelName,
         address: input.address ?? null,
         kind: input.kind,
+        cruiseLine: input.cruiseLine ?? null,
+        resortBrand: input.resortBrand ?? null,
       });
       await recordSuggestionTelemetry(input.sugg);
     }

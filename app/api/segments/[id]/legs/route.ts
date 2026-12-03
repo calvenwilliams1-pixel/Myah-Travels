@@ -27,6 +27,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const result = await createLeg(segmentId, parsed.data, actor);
   void recordLegFields({
+    travelMode: parsed.data.travelMode,
     origin: parsed.data.origin,
     destination: parsed.data.destination,
     operator: parsed.data.operator,

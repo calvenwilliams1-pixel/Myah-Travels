@@ -35,6 +35,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       });
       if (s.leg) {
         void recordLegFields({
+          travelMode: s.leg.travelMode,
           origin: s.leg.origin,
           destination: s.leg.destination,
           operator: s.leg.operator,
