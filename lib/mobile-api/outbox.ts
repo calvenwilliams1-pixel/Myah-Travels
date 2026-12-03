@@ -15,3 +15,18 @@
 export function isPermanentOutboxRejection(status: number): boolean {
   return status === 422;
 }
+
+/**
+ * Retry backoff for a non-empty outbox while the app stays open
+ * (pass4-jobs R5): after a flush that leaves notes queued, the next
+ * flush is scheduled after this delay — doubling per consecutive
+ * flush that ends with notes still queued, capped. A fully drained
+ * queue (or coming back online) resets the attempt count.
+ */
+export const OUTBOX_RETRY_BASE_MS = 5000;
+export const OUTBOX_RETRY_MAX_MS = 60000;
+
+export function outboxRetryDelayMs(attempt: number): number {
+  const n = Number.isFinite(attempt) && attempt > 0 ? Math.floor(attempt) : 0;
+  return Math.min(OUTBOX_RETRY_BASE_MS * 2 ** n, OUTBOX_RETRY_MAX_MS);
+}

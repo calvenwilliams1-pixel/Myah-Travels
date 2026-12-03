@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NotebookPen, Search, X } from "lucide-react";
 import type { MobileNotepadEntry } from "@/lib/mobile-api/portals";
-import { isPermanentOutboxRejection } from "@/lib/mobile-api/outbox";
+import { isPermanentOutboxRejection, outboxRetryDelayMs } from "@/lib/mobile-api/outbox";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
@@ -90,6 +90,8 @@ export default function NotepadScreen({
   const [toast, setToast] = useState<{ entryId: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const flushingRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryAttemptRef = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,9 +101,15 @@ export default function NotepadScreen({
   const flushOutbox = useCallback(async () => {
     if (flushingRef.current) return;
     flushingRef.current = true;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     try {
       let items = loadOutbox();
       for (const item of [...items]) {
+        // Removed from the outbox while this flush was running.
+        if (!loadOutbox().some((i) => i.clientId === item.clientId)) continue;
         let res: Response;
         try {
           res = await fetch(`/api/m/portals/${item.portalId}/notepad`, {
@@ -113,11 +121,13 @@ export default function NotepadScreen({
             body: JSON.stringify({ content: item.content, tags: item.tags ?? undefined }),
           });
         } catch {
-          break; // offline — keep the rest queued
+          // Offline — keep this note queued and try the rest; one
+          // unreachable note must not block the queue (pass4-jobs R5).
+          continue;
         }
         const data = await res.json().catch(() => null);
         if (res.ok && data?.entry) {
-          items = items.filter((i) => i.clientId !== item.clientId);
+          items = loadOutbox().filter((i) => i.clientId !== item.clientId);
           saveOutbox(items);
           if (item.portalId === portalId) {
             setQueued((prev) => prev.filter((i) => i.clientId !== item.clientId));
@@ -132,18 +142,28 @@ export default function NotepadScreen({
           // never accept this one, so drop it loudly. Every
           // other failure (401 expired session, 409 archived
           // portal, 429, 5xx) keeps the note queued below.
-          items = items.filter((i) => i.clientId !== item.clientId);
+          items = loadOutbox().filter((i) => i.clientId !== item.clientId);
           saveOutbox(items);
           if (item.portalId === portalId) {
             setQueued((prev) => prev.filter((i) => i.clientId !== item.clientId));
             setError(data?.error?.message ?? "A note couldn't be saved.");
           }
-        } else {
-          break;
         }
+        // Any other failure keeps the note queued and the flush
+        // moves on to the next note — a single bad note no longer
+        // blocks everything behind it (pass4-jobs R5).
       }
     } finally {
       flushingRef.current = false;
+      // Notes still queued: retry on a timer with backoff while
+      // the app stays open; a drained queue resets the backoff.
+      if (loadOutbox().length > 0) {
+        const delay = outboxRetryDelayMs(retryAttemptRef.current);
+        retryAttemptRef.current += 1;
+        retryTimerRef.current = setTimeout(() => void flushOutbox(), delay);
+      } else {
+        retryAttemptRef.current = 0;
+      }
     }
   }, [portalId]);
 
@@ -157,11 +177,24 @@ export default function NotepadScreen({
       // ignore
     }
     void flushOutbox();
-    const onOnline = () => void flushOutbox();
+    const onOnline = () => {
+      retryAttemptRef.current = 0;
+      void flushOutbox();
+    };
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portalId]);
+
+  function removeQueuedNote(clientId: string) {
+    // The note never reached the server — dropping the local
+    // copy is the whole removal (pass4-jobs R5 escape hatch).
+    saveOutbox(loadOutbox().filter((i) => i.clientId !== clientId));
+    setQueued((prev) => prev.filter((i) => i.clientId !== clientId));
+  }
 
   function onDraftChange(value: string) {
     setDraft(value);
@@ -474,6 +507,13 @@ export default function NotepadScreen({
                 Saved on this phone — will sync
               </Chip>
               {item.tags && <span className="text-ui-caption text-ui-muted break-words [overflow-wrap:anywhere]">{item.tags}</span>}
+              <button
+                type="button"
+                onClick={() => removeQueuedNote(item.clientId)}
+                className="ml-auto font-sans text-ui-secondary font-medium text-ui-danger min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Remove
+              </button>
             </div>
           </div>
         ))}

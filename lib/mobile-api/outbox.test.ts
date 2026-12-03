@@ -10,7 +10,7 @@ import path from "path";
 import { describe, expect, it } from "vitest";
 import { MobileApiError } from "./index";
 import { parseCreateNote } from "./clients";
-import { isPermanentOutboxRejection } from "./outbox";
+import { isPermanentOutboxRejection, outboxRetryDelayMs } from "./outbox";
 
 describe("isPermanentOutboxRejection", () => {
   it("drops only on 422 validation", () => {
@@ -58,4 +58,35 @@ describe("parseCreateNote validation status", () => {
       portalId: null,
     });
   });
+});
+
+describe("outboxRetryDelayMs (pass4-jobs R5)", () => {
+  it("doubles from the 5s base and caps at 60s", () => {
+    expect(outboxRetryDelayMs(0)).toBe(5000);
+    expect(outboxRetryDelayMs(1)).toBe(10000);
+    expect(outboxRetryDelayMs(2)).toBe(20000);
+    expect(outboxRetryDelayMs(3)).toBe(40000);
+    expect(outboxRetryDelayMs(4)).toBe(60000);
+    expect(outboxRetryDelayMs(10)).toBe(60000);
+  });
+
+  it("treats negative/NaN attempts as the base delay", () => {
+    expect(outboxRetryDelayMs(-1)).toBe(5000);
+    expect(outboxRetryDelayMs(Number.NaN)).toBe(5000);
+  });
+});
+
+describe("both outboxes continue past failures and retry (pass4-jobs R5)", () => {
+  const root = path.resolve(__dirname, "../..");
+  for (const rel of [
+    "components/mobile/NotepadScreen.tsx",
+    "components/mobile/PersonDetail.tsx",
+  ]) {
+    it(`${rel} has no head-of-line break and schedules backoff retries`, () => {
+      const src = fs.readFileSync(path.join(root, rel), "utf8");
+      expect(src).not.toContain("break; // offline");
+      expect(src).toContain("outboxRetryDelayMs(retryAttemptRef.current)");
+      expect(src).toContain("removeQueuedNote");
+    });
+  }
 });

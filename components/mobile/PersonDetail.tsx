@@ -11,7 +11,7 @@ import type {
   PersonDetail,
   PersonNoteItem,
 } from "@/lib/mobile-api/clients";
-import { isPermanentOutboxRejection } from "@/lib/mobile-api/outbox";
+import { isPermanentOutboxRejection, outboxRetryDelayMs } from "@/lib/mobile-api/outbox";
 import { BackLink } from "@/components/ui/BackLink";
 
 /**
@@ -97,6 +97,8 @@ export default function PersonDetailScreen({
   );
   const [error, setError] = useState<string | null>(null);
   const flushingRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryAttemptRef = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // One commit timer per pending delete, keyed by note id — deleting
   // a second note inside the undo window must not cancel the first
@@ -111,9 +113,15 @@ export default function PersonDetailScreen({
   const flushOutbox = useCallback(async () => {
     if (flushingRef.current) return;
     flushingRef.current = true;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     try {
       let items = loadOutbox();
       for (const item of [...items]) {
+        // Removed from the outbox while this flush was running.
+        if (!loadOutbox().some((i) => i.clientId === item.clientId)) continue;
         let res: Response;
         try {
           res = await fetch(`/api/m/people/${item.personId}/notes`, {
@@ -128,11 +136,13 @@ export default function PersonDetailScreen({
             }),
           });
         } catch {
-          break; // offline — keep the rest queued
+          // Offline — keep this note queued and try the rest; one
+          // unreachable note must not block the queue (pass4-jobs R5).
+          continue;
         }
         const data = await res.json().catch(() => null);
         if (res.ok && data?.note) {
-          items = items.filter((i) => i.clientId !== item.clientId);
+          items = loadOutbox().filter((i) => i.clientId !== item.clientId);
           saveOutbox(items);
           if (item.personId === person.id) {
             const note = data.note as PersonNoteItem;
@@ -162,18 +172,28 @@ export default function PersonDetailScreen({
           // never accept this one, so drop the queued copy and
           // say so. Every other failure (401 expired session,
           // 409, 429, 5xx) keeps the note queued below.
-          items = items.filter((i) => i.clientId !== item.clientId);
+          items = loadOutbox().filter((i) => i.clientId !== item.clientId);
           saveOutbox(items);
           if (item.personId === person.id) {
             setGlobalNotes((prev) => prev.filter((n) => n.clientId !== item.clientId));
             setError(data?.error?.message ?? "A note couldn't be saved.");
           }
-        } else {
-          break;
         }
+        // Any other failure keeps the note queued and the flush
+        // moves on to the next note — a single bad note no longer
+        // blocks everything behind it (pass4-jobs R5).
       }
     } finally {
       flushingRef.current = false;
+      // Notes still queued: retry on a timer with backoff while
+      // the app stays open; a drained queue resets the backoff.
+      if (loadOutbox().length > 0) {
+        const delay = outboxRetryDelayMs(retryAttemptRef.current);
+        retryAttemptRef.current += 1;
+        retryTimerRef.current = setTimeout(() => void flushOutbox(), delay);
+      } else {
+        retryAttemptRef.current = 0;
+      }
     }
   }, [person.id]);
 
@@ -208,9 +228,15 @@ export default function PersonDetailScreen({
       ]);
     }
     flushOutbox();
-    const onOnline = () => flushOutbox();
+    const onOnline = () => {
+      retryAttemptRef.current = 0;
+      flushOutbox();
+    };
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
   }, [person.id, flushOutbox]);
 
   async function submitNew(content: string, portalId: number | null): Promise<boolean> {
@@ -272,6 +298,14 @@ export default function PersonDetailScreen({
     } catch {
       return false;
     }
+  }
+
+  function removeQueuedNote(note: DisplayNote) {
+    // The note never reached the server — dropping the local
+    // copy is the whole removal (pass4-jobs R5 escape hatch).
+    if (!note.clientId) return;
+    saveOutbox(loadOutbox().filter((i) => i.clientId !== note.clientId));
+    setGlobalNotes((prev) => prev.filter((n) => n.clientId !== note.clientId));
   }
 
   function removeFromView(note: DisplayNote, group: "global" | number) {
@@ -353,7 +387,15 @@ export default function PersonDetailScreen({
           <span className="text-ui-caption text-ui-muted">
             {note.queued ? "Saved on this phone" : fmtDate(note.createdAt)}
           </span>
-          {!note.queued && (
+          {note.queued ? (
+            <button
+              type="button"
+              onClick={() => removeQueuedNote(note)}
+              className="font-sans text-ui-secondary font-medium text-ui-danger min-h-11 inline-flex items-center rounded-ui-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Remove
+            </button>
+          ) : (
             <span className="flex gap-3">
               <button
                 type="button"
