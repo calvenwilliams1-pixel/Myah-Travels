@@ -510,29 +510,60 @@ export async function hardDeleteMedia(id: number) {
   await db.delete(media).where(eq(media.id, id));
 }
 
+/**
+ * Disk usage of everything media rows own (bug-hunt pass4-seams R8):
+ * every row counts, soft-deleted included (their files stay on disk),
+ * and each photo counts all of its variant files (base 1600 +
+ * -2400/-1100/-320, named by the itinerary-photo pipeline), not just
+ * the base. Files missing from disk contribute nothing — neither
+ * bytes nor file count — so the Storage card approximates the real
+ * uploads-dir footprint instead of undercounting by ~1/3.
+ */
 export async function getStorageUsage(): Promise<{
   totalFiles: number;
   totalSize: number;
 }> {
-  const allMedia = await db.select().from(media).where(isNull(media.deletedAt));
-  
-  const filePromises = allMedia.map(async (item) => {
-    const fullPath = path.join(UPLOADS_DIR, item.filePath);
-    try {
-      const stats = await fs.promises.stat(fullPath);
-      return stats.size;
-    } catch {
-      return 0;
-    }
-  });
-  
-  const sizes = await Promise.all(filePromises);
-  const totalSize = sizes.reduce((sum, size) => sum + size, 0);
+  const allMedia = await db.select().from(media);
 
-  return {
-    totalFiles: allMedia.length,
-    totalSize,
-  };
+  const seen = new Set<string>();
+  const candidates: string[] = [];
+  for (const item of allMedia) {
+    // A row may store a variant form (-1100); normalize to the base
+    // so the variant set is derived once, the pipeline's way.
+    const base = normalizeMediaPath(item.filePath);
+    const forms = base.endsWith(".webp")
+      ? [base, photoLargePath(base), photoVariantPath(base), photoThumbPath(base)]
+      : [base];
+    for (const rel of forms) {
+      const fullPath = path.join(UPLOADS_DIR, rel);
+      if (!seen.has(fullPath)) {
+        seen.add(fullPath);
+        candidates.push(fullPath);
+      }
+    }
+  }
+
+  const sizes = await Promise.all(
+    candidates.map(async (fullPath) => {
+      try {
+        const stats = await fs.promises.stat(fullPath);
+        return stats.isFile() ? stats.size : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  let totalFiles = 0;
+  let totalSize = 0;
+  for (const size of sizes) {
+    if (size !== null) {
+      totalFiles += 1;
+      totalSize += size;
+    }
+  }
+
+  return { totalFiles, totalSize };
 }
 
 // ============================================
