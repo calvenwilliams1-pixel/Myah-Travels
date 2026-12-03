@@ -10,7 +10,7 @@ import { looksLikeIdDocument } from "./documents";
 import { getPortalById } from "@/lib/portal";
 import { addPortalSpecificItem } from "@/lib/portal-items";
 import { defaultDisplayModeForType, type DisplayMode } from "@/lib/portal-items/display-mode";
-import { saveFile } from "@/lib/media";
+import { SAVE_FILE_FRIENDLY_ERRORS, saveFile } from "@/lib/media";
 
 /**
  * "Add to wall" uploads for /api/m (2026-11-30). Files land as
@@ -94,7 +94,9 @@ export async function uploadWallItemComposite(args: {
         "upload_failed",
         saved.error === "File size exceeds limit" || saved.error === "Image file size exceeds limit"
           ? "That photo is too big. Try a smaller one."
-          : "That file type isn't supported. Photos, PDFs and text files work."
+          : saved.error && SAVE_FILE_FRIENDLY_ERRORS.has(saved.error)
+            ? saved.error
+            : "That file type isn't supported. Photos, PDFs and text files work."
       );
     }
     filePath = saved.filePath;
@@ -107,7 +109,9 @@ export async function uploadWallItemComposite(args: {
         "upload_failed",
         saved.error === "File size exceeds limit" || saved.error === "Document file size exceeds limit"
           ? "That file is too big."
-          : "That file type isn't supported. Photos, PDFs and text files work."
+          : saved.error && SAVE_FILE_FRIENDLY_ERRORS.has(saved.error)
+            ? saved.error
+            : "That file type isn't supported. Photos, PDFs and text files work."
       );
     }
     filePath = saved.filePath;

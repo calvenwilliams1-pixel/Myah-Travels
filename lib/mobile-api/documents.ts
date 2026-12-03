@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { mobileUndoTombstones, portalDocuments } from "@/drizzle/schema";
 import { MobileApiError, TOMBSTONE_TTL_DAYS } from "./index";
 import { addPortalDocument, getPortalById } from "@/lib/portal";
-import { saveFile } from "@/lib/media";
+import { SAVE_FILE_FRIENDLY_ERRORS, saveFile } from "@/lib/media";
 
 /**
  * Documents for /api/m (mobile full pass slice 4). Uploads reuse the
@@ -54,7 +54,9 @@ export async function uploadDocumentComposite(args: {
       "upload_failed",
       saved.error === "File size exceeds limit"
         ? "That file is too big. Try a smaller photo."
-        : "That file type isn't supported. Photos and PDFs work."
+        : saved.error && SAVE_FILE_FRIENDLY_ERRORS.has(saved.error)
+          ? saved.error
+          : "That file type isn't supported. Photos and PDFs work."
     );
   }
 

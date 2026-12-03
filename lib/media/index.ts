@@ -45,6 +45,29 @@ const ALLOWED_DOC_EXTENSIONS = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".txt"
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 const MAX_DOC_SIZE = 20 * 1024 * 1024;
 
+// Friendly, plain-words upload failures (Risky fix #54,
+// pass4-uploads R4). saveFile never returns raw exception text:
+// sharp/libvips internals and absolute server paths stay in the
+// server log (console.error), and only these messages reach the
+// client. Wording mirrors the itinerary-photo pipeline. The
+// /api/m composites pass these through instead of masking them
+// as "isn't supported". The size-limit strings below are matched
+// on by those composites and stay as they are.
+export const SAVE_FILE_IMAGE_UNREADABLE =
+  "That photo could not be read. Please try a different one.";
+export const SAVE_FILE_IMAGE_TOO_LARGE =
+  "That photo is too large. Please try a smaller one.";
+export const SAVE_FILE_UNREADABLE =
+  "That file could not be read. Please try a different one.";
+export const SAVE_FILE_FAILED =
+  "That file could not be saved. Please try again.";
+export const SAVE_FILE_FRIENDLY_ERRORS: ReadonlySet<string> = new Set([
+  SAVE_FILE_IMAGE_UNREADABLE,
+  SAVE_FILE_IMAGE_TOO_LARGE,
+  SAVE_FILE_UNREADABLE,
+  SAVE_FILE_FAILED,
+]);
+
 export function sanitizeFolderName(folder: string): string {
   const sanitized = folder.replace(/[^a-zA-Z0-9_-]/g, "");
   return sanitized || "general";
@@ -72,7 +95,7 @@ export async function saveFile(
     const safeFolder = sanitizeFolderName(folder);
     
     if (!isAllowedExtension(file.name)) {
-      return { success: false, error: "File type not allowed" };
+      return { success: false, error: "That file type isn't supported." };
     }
 
     if (!validateFileSize(file.name, file.size)) {
@@ -86,7 +109,7 @@ export async function saveFile(
     const detectedType = await fileTypeFromBuffer(new Uint8Array(buffer));
 
     if (!detectedType) {
-      return { success: false, error: "Unrecognized file format" };
+      return { success: false, error: SAVE_FILE_UNREADABLE };
     }
 
     // Allow only content whose actual detected type is in the supported list.
@@ -101,7 +124,7 @@ export async function saveFile(
     const isDoc = ALLOWED_DOC_EXTS.includes(detectedType.ext);
 
     if (!isImage && !isDoc) {
-      return { success: false, error: `Unsupported file type: ${detectedType.ext}` };
+      return { success: false, error: "That file type isn't supported." };
     }
 
     // Size limit based on detected type, not claimed extension
@@ -119,18 +142,41 @@ export async function saveFile(
 
     const timestamp = Date.now();
     const safeName = file.name.replace(/[^a-zA-Z0-9.-]/g, "-");
-    const baseName = safeName.replace(/\.[^.]+$/, "");
-    const fileName = `${timestamp}-${baseName}`;
+    const rawBaseName = safeName.replace(/\.[^.]+$/, "");
+    // Cap the stored name at the 255-byte filename-component limit
+    // (Risky fix #54): prefix + base + extension must fit, or the
+    // write fails with ENAMETOOLONG. safeName is ASCII-only after
+    // sanitization, so characters == bytes. The extension is
+    // preserved; existing stored files are untouched.
+    const outExt = detectedType.mime.startsWith("image/")
+      ? ".webp"
+      : path.extname(file.name).toLowerCase();
+    const prefix = `${timestamp}-`;
+    const maxBaseLength = Math.max(1, 255 - prefix.length - outExt.length);
+    const baseName = rawBaseName.slice(0, maxBaseLength) || "file";
+    const fileName = `${prefix}${baseName}`;
 
     if (detectedType.mime.startsWith("image/")) {
       // .rotate() bakes EXIF orientation in (portrait phone photos
       // would otherwise render sideways) and, with no
       // withMetadata(), the re-encode strips EXIF/GPS entirely.
-      const optimized = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
-        .rotate()
-        .resize(1920, 1920, { fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 80 })
-        .toBuffer();
+      let optimized: Buffer;
+      try {
+        optimized = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
+          .rotate()
+          .resize(1920, 1920, { fit: "inside", withoutEnlargement: true })
+          .webp({ quality: 80 })
+          .toBuffer();
+      } catch (error) {
+        // Keep the raw sharp/libvips error server-side only.
+        console.error("Failed to process image:", error);
+        const tooLarge =
+          error instanceof Error && /exceeds pixel limit/i.test(error.message);
+        return {
+          success: false,
+          error: tooLarge ? SAVE_FILE_IMAGE_TOO_LARGE : SAVE_FILE_IMAGE_UNREADABLE,
+        };
+      }
 
       const webpFileName = `${fileName}.webp`;
       const webpPath = path.join(folderPath, webpFileName);
@@ -140,7 +186,7 @@ export async function saveFile(
       return { success: true, filePath: relativePath, fileType: "image/webp" };
     }
 
-    const docFileName = `${fileName}${path.extname(file.name).toLowerCase()}`;
+    const docFileName = `${fileName}${outExt}`;
     const docPath = path.join(folderPath, docFileName);
     await fs.promises.writeFile(docPath, buffer);
 
@@ -148,7 +194,7 @@ export async function saveFile(
     return { success: true, filePath: relativePath, fileType: detectedType.mime };
   } catch (error) {
     console.error("Failed to save file:", error);
-    return { success: false, error: String(error) };
+    return { success: false, error: SAVE_FILE_FAILED };
   }
 }
 

@@ -81,3 +81,22 @@ describe("documents composites", () => {
     expect(await getPortalDocuments(portal.id)).toHaveLength(1);
   });
 });
+
+describe("uploadDocumentComposite friendly saveFile errors (Risky #54)", () => {
+  it("surfaces the plain-words unreadable message for a corrupt photo", async () => {
+    const portal = await makePortal();
+    // PNG magic + padding: file-type sniffs "png", sharp then fails
+    // to decode it. Pre-fix this surfaced as "That file type isn't
+    // supported" (and raw libvips text on the desktop route).
+    const corrupt = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(32),
+    ]);
+    const file = new NodeFile([new Uint8Array(corrupt)], "beach.png", {
+      type: "image/png",
+    }) as unknown as File;
+    await expect(
+      uploadDocumentComposite({ portalId: portal.id, file })
+    ).rejects.toThrow("That photo could not be read. Please try a different one.");
+  });
+});

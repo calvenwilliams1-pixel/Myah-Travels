@@ -147,3 +147,17 @@ describe("uploadWallItemComposite", () => {
     expect(ok.status).toBe(201);
   });
 });
+
+describe("uploadWallItemComposite friendly saveFile errors (Risky #54)", () => {
+  it("surfaces the plain-words unreadable message for a corrupt photo", async () => {
+    const portal = await makePortal();
+    // Truncated real PNG: file-type sniffs "png", sharp then fails
+    // to decode it. Pre-fix this surfaced as "That file type isn't
+    // supported" (and raw libvips text on the desktop route).
+    const corrupt = PNG_BYTES.subarray(0, 40);
+    const file = asFile(corrupt, "beach.png", "image/png");
+    await expect(
+      uploadWallItemComposite({ portalId: portal.id, file, bytes: corrupt })
+    ).rejects.toThrow("That photo could not be read. Please try a different one.");
+  });
+});

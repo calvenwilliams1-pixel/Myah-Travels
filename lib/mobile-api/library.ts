@@ -30,7 +30,7 @@ import {
   isPlainEditable,
   plainTextToHtml,
 } from "@/lib/content-library/text";
-import { saveFile } from "@/lib/media";
+import { SAVE_FILE_FRIENDLY_ERRORS, saveFile } from "@/lib/media";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type LibraryRow = typeof contentLibrary.$inferSelect;
@@ -235,7 +235,9 @@ async function saveLibraryFile(file: File, type: "pdf" | "image"): Promise<strin
         ? type === "image"
           ? "That photo is too big. Try a smaller one."
           : "That file is too big."
-        : "That file type isn't supported. PDFs, Word and Excel files, and photos work."
+        : saved.error && SAVE_FILE_FRIENDLY_ERRORS.has(saved.error)
+          ? saved.error
+          : "That file type isn't supported. PDFs, Word and Excel files, and photos work."
     );
   }
   return saved.filePath;
