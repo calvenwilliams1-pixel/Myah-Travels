@@ -39,6 +39,7 @@ import sharp from "sharp";
 import fs from "fs";
 import path from "path";
 import { fileTypeFromBuffer } from "file-type";
+import { cfbOfficeKinds } from "@/lib/media/cfb";
 
 const UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(process.cwd(), "data", "uploads");
 const ALLOWED_DOC_EXTENSIONS = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".txt"];
@@ -61,11 +62,14 @@ export const SAVE_FILE_UNREADABLE =
   "That file could not be read. Please try a different one.";
 export const SAVE_FILE_FAILED =
   "That file could not be saved. Please try again.";
+export const SAVE_FILE_NOT_OFFICE =
+  "That file doesn't look like a Word or Excel file. Please try a different one.";
 export const SAVE_FILE_FRIENDLY_ERRORS: ReadonlySet<string> = new Set([
   SAVE_FILE_IMAGE_UNREADABLE,
   SAVE_FILE_IMAGE_TOO_LARGE,
   SAVE_FILE_UNREADABLE,
   SAVE_FILE_FAILED,
+  SAVE_FILE_NOT_OFFICE,
 ]);
 
 export function sanitizeFolderName(folder: string): string {
@@ -117,7 +121,10 @@ export async function saveFile(
     // routinely save WebP or PNG files with .jpg names.
     const ALLOWED_IMAGE_EXTS = ["jpg", "jpeg", "png", "webp"];
     // "cfb" = legacy Office container (.doc/.xls) when file-type
-    // can't further classify it (parity pass, 2026-12-01).
+    // can't further classify it (parity pass, 2026-12-01). file-type
+    // reports cfb for ANY Compound File Binary (MSI installers,
+    // Outlook .msg, a bare OLE header), so the container's directory
+    // is checked below before a cfb upload is accepted (fix #55).
     const ALLOWED_DOC_EXTS = ["pdf", "doc", "docx", "xls", "xlsx", "txt", "cfb"];
 
     const isImage = ALLOWED_IMAGE_EXTS.includes(detectedType.ext);
@@ -125,6 +132,22 @@ export async function saveFile(
 
     if (!isImage && !isDoc) {
       return { success: false, error: "That file type isn't supported." };
+    }
+
+    if (detectedType.ext === "cfb") {
+      // Legacy Office only: a WordDocument stream backs .doc, a
+      // Workbook/Book stream backs .xls, and the stream must agree
+      // with the claimed extension. Anything else (installer, .msg,
+      // bare header, mismatched name) is refused in plain words.
+      const claimedExt = path.extname(file.name).toLowerCase();
+      const kinds = cfbOfficeKinds(buffer);
+      const matches =
+        kinds !== null &&
+        ((claimedExt === ".doc" && kinds.word) ||
+          (claimedExt === ".xls" && kinds.excel));
+      if (!matches) {
+        return { success: false, error: SAVE_FILE_NOT_OFFICE };
+      }
     }
 
     // Size limit based on detected type, not claimed extension

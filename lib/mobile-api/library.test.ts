@@ -43,10 +43,42 @@ const uniq = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const MINIMAL_PDF = Buffer.from(
   "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
 );
-const DOC_BYTES = Buffer.concat([
-  Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
-  Buffer.alloc(512),
-]);
+// Structurally valid minimal CFB (header + FAT + directory) holding a
+// WordDocument stream — a bare OLE header + zeros stopped counting as
+// a Word file in fix #55 (pass4-uploads R5).
+function makeWordCfb(): Buffer {
+  const FREESECT = 0xffffffff;
+  const ENDOFCHAIN = 0xfffffffe;
+  const header = Buffer.alloc(512);
+  Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).copy(header, 0);
+  header.writeUInt16LE(0x003e, 24);
+  header.writeUInt16LE(0x0003, 26);
+  header.writeUInt16LE(0xfffe, 28);
+  header.writeUInt16LE(9, 30);
+  header.writeUInt16LE(6, 32);
+  header.writeUInt32LE(1, 44);
+  header.writeUInt32LE(1, 48);
+  header.writeUInt32LE(4096, 56);
+  header.writeUInt32LE(ENDOFCHAIN, 60);
+  header.writeUInt32LE(ENDOFCHAIN, 68);
+  header.writeUInt32LE(0, 76);
+  for (let i = 1; i < 109; i++) header.writeUInt32LE(FREESECT, 76 + i * 4);
+  const fat = Buffer.alloc(512);
+  for (let i = 0; i < 128; i++) fat.writeUInt32LE(FREESECT, i * 4);
+  fat.writeUInt32LE(0xfffffffd, 0);
+  fat.writeUInt32LE(ENDOFCHAIN, 4);
+  const dir = Buffer.alloc(512);
+  const writeEntry = (index: number, name: string, objectType: number) => {
+    const entry = index * 128;
+    Buffer.from(name, "utf16le").copy(dir, entry);
+    dir.writeUInt16LE((name.length + 1) * 2, entry + 64);
+    dir[entry + 66] = objectType;
+  };
+  writeEntry(0, "Root Entry", 5);
+  writeEntry(1, "WordDocument", 2);
+  return Buffer.concat([header, fat, dir]);
+}
+const DOC_BYTES = makeWordCfb();
 const PNG_BYTES = readFileSync(path.join(process.cwd(), "public/icons/icon-192.png"));
 
 function tx<T>(fn: (tx: any) => T): T {
