@@ -28,6 +28,10 @@ function writeFile(rel: string) {
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, "fixture-bytes");
 }
+function backdate(rel: string, ageMs: number) {
+  const when = new Date(Date.now() - ageMs);
+  fs.utimesSync(path.join(tmpRoot, rel), when, when);
+}
 function exists(rel: string) {
   return fs.existsSync(path.join(tmpRoot, rel));
 }
@@ -59,7 +63,7 @@ describe("sweepOrphanUploads (Risky fix #64)", () => {
       .returning();
     libraryIds.push(row.id);
 
-    const report = await sweepOrphanUploads();
+    const report = await sweepOrphanUploads({ minAgeMs: 0 });
     expect(report.execute).toBe(false);
     expect(report.deletedFiles).toBe(0);
     expect(report.orphanGroups.map((g) => g.base)).toContain(orphan);
@@ -74,7 +78,7 @@ describe("sweepOrphanUploads (Risky fix #64)", () => {
     writeFile(`general/${TAG}-grouped-1100.webp`);
     writeFile(`general/${TAG}-grouped-320.webp`);
 
-    const report = await sweepOrphanUploads();
+    const report = await sweepOrphanUploads({ minAgeMs: 0 });
     const group = report.orphanGroups.find((g) => g.base === base);
     expect(group).toBeDefined();
     expect(group!.files).toHaveLength(3);
@@ -89,7 +93,7 @@ describe("sweepOrphanUploads (Risky fix #64)", () => {
       .returning();
     mediaIds.push(row.id);
 
-    const report = await sweepOrphanUploads();
+    const report = await sweepOrphanUploads({ minAgeMs: 0 });
     expect(report.orphanGroups.map((g) => g.base)).not.toContain(rel);
   });
 
@@ -104,14 +108,40 @@ describe("sweepOrphanUploads (Risky fix #64)", () => {
       .returning();
     libraryIds.push(row.id);
 
-    const report = await sweepOrphanUploads({ execute: true });
+    const report = await sweepOrphanUploads({ execute: true, minAgeMs: 0 });
     expect(report.execute).toBe(true);
     expect(report.deletedFiles).toBeGreaterThanOrEqual(1);
     expect(exists(orphan)).toBe(false);
     expect(exists(kept)).toBe(true);
 
     // Second run: the orphan is gone from the report too.
-    const again = await sweepOrphanUploads();
+    const again = await sweepOrphanUploads({ minAgeMs: 0 });
     expect(again.orphanGroups.map((g) => g.base)).not.toContain(orphan);
+  });
+
+  it("minimum-age guard: a fresh orphan is skipped, not deleted (consensus C2)", async () => {
+    const young = `library/${TAG}-young-orphan.pdf`;
+    writeFile(young);
+
+    // Default guard (24h): reported as young, never an orphan.
+    const report = await sweepOrphanUploads({ execute: true });
+    expect(report.minAgeMs).toBeGreaterThan(0);
+    expect(report.youngGroups.map((g) => g.base)).toContain(young);
+    expect(report.orphanGroups.map((g) => g.base)).not.toContain(young);
+    expect(exists(young)).toBe(true);
+
+    // Clean up so later runs in this file see a tidy tree.
+    fs.unlinkSync(path.join(tmpRoot, young));
+  });
+
+  it("minimum-age guard: a backdated orphan is swept under the default guard (consensus C2)", async () => {
+    const old = `library/${TAG}-old-orphan.pdf`;
+    writeFile(old);
+    backdate(old, 48 * 60 * 60 * 1000); // 48h — past the 24h guard
+
+    const report = await sweepOrphanUploads({ execute: true });
+    expect(report.orphanGroups.map((g) => g.base)).toContain(old);
+    expect(report.youngGroups.map((g) => g.base)).not.toContain(old);
+    expect(exists(old)).toBe(false);
   });
 });

@@ -19,6 +19,14 @@ import { isPathReferenced, normalizeRel } from "./portal-purge";
  * code + dry-run counts only; running it against prod deletes
  * files = Cal's call").
  *
+ * MINIMUM-AGE GUARD (consensus C2, 2026-12-03): a group is only
+ * orphan-eligible when its NEWEST file is older than `minAgeMs`
+ * (default 24h). An upload writes the file before its DB row
+ * commits, so a just-written file can look unreferenced for a
+ * few seconds — the guard makes that race unreachable. Younger
+ * unreferenced groups are reported as `youngGroups` (skipped),
+ * never deleted, in both dry-run and execute modes.
+ *
  * A file with a media row is a library asset (Media page /
  * Photos library), never an orphan — replaced segment/stay
  * photos therefore never appear here; whether they should ever
@@ -34,6 +42,9 @@ import { isPathReferenced, normalizeRel } from "./portal-purge";
 const UPLOADS_DIR =
   process.env.UPLOADS_DIR || path.join(process.cwd(), "data", "uploads");
 
+/** Default minimum age before an unreferenced group may be swept. */
+export const DEFAULT_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+
 export interface OrphanGroup {
   /** Normalized base path (variants grouped under it). */
   base: string;
@@ -44,12 +55,17 @@ export interface OrphanGroup {
 
 export interface SweepReport {
   execute: boolean;
+  /** Minimum-age guard applied (ms). Groups younger than this are
+   * reported in youngGroups and never deleted. */
+  minAgeMs: number;
   totalFiles: number;
   totalGroups: number;
   referencedGroups: number;
   orphanGroups: OrphanGroup[];
   orphanFiles: number;
   orphanBytes: number;
+  /** Unreferenced groups skipped by the minimum-age guard. */
+  youngGroups: OrphanGroup[];
   /** Files actually removed; always 0 in a dry run. */
   deletedFiles: number;
 }
@@ -81,38 +97,58 @@ async function walkUploads(root: string): Promise<string[]> {
 
 export async function sweepOrphanUploads(opts?: {
   execute?: boolean;
+  /** Minimum age (ms) of a group's newest file before the group
+   * counts as an orphan. Defaults to DEFAULT_MIN_AGE_MS (24h);
+   * pass 0 to disable the guard (tests). */
+  minAgeMs?: number;
 }): Promise<SweepReport> {
   const execute = opts?.execute === true;
+  const minAgeMs = opts?.minAgeMs ?? DEFAULT_MIN_AGE_MS;
   const root = path.resolve(UPLOADS_DIR);
   const rels = await walkUploads(root);
 
-  const groups = new Map<string, { files: string[]; bytes: number }>();
+  const groups = new Map<
+    string,
+    { files: string[]; bytes: number; newestMtimeMs: number }
+  >();
   for (const rel of rels) {
     const base = normalizeRel(rel);
-    const group = groups.get(base) ?? { files: [], bytes: 0 };
+    const group = groups.get(base) ?? { files: [], bytes: 0, newestMtimeMs: 0 };
     group.files.push(rel);
     try {
-      group.bytes += (await fs.stat(path.join(root, rel))).size;
+      const stat = await fs.stat(path.join(root, rel));
+      group.bytes += stat.size;
+      group.newestMtimeMs = Math.max(group.newestMtimeMs, stat.mtimeMs);
     } catch {
-      // Vanished mid-walk; still reported by name.
+      // Vanished mid-walk; still reported by name. Treat as young
+      // so the guard keeps it out of the delete set.
+      group.newestMtimeMs = Math.max(group.newestMtimeMs, Date.now());
     }
     groups.set(base, group);
   }
 
   const orphanGroups: OrphanGroup[] = [];
+  const youngGroups: OrphanGroup[] = [];
   let referencedGroups = 0;
+  const now = Date.now();
   for (const [base, group] of groups) {
     if (await isPathReferenced(base)) {
       referencedGroups++;
       continue;
     }
-    orphanGroups.push({
+    const entry: OrphanGroup = {
       base,
       files: [...group.files].sort(),
       bytes: group.bytes,
-    });
+    };
+    if (now - group.newestMtimeMs < minAgeMs) {
+      youngGroups.push(entry);
+    } else {
+      orphanGroups.push(entry);
+    }
   }
   orphanGroups.sort((a, b) => a.base.localeCompare(b.base));
+  youngGroups.sort((a, b) => a.base.localeCompare(b.base));
 
   let deletedFiles = 0;
   if (execute) {
@@ -132,12 +168,14 @@ export async function sweepOrphanUploads(opts?: {
 
   return {
     execute,
+    minAgeMs,
     totalFiles: rels.length,
     totalGroups: groups.size,
     referencedGroups,
     orphanGroups,
     orphanFiles: orphanGroups.reduce((n, g) => n + g.files.length, 0),
     orphanBytes: orphanGroups.reduce((n, g) => n + g.bytes, 0),
+    youngGroups,
     deletedFiles,
   };
 }

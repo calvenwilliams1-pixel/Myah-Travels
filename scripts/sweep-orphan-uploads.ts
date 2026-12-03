@@ -26,6 +26,15 @@ async function run() {
     `  Files on disk: ${report.totalFiles} (${report.totalGroups} base paths, ` +
       `${report.referencedGroups} referenced)`
   );
+  if (report.youngGroups.length > 0) {
+    console.log(
+      `  Skipped (newer than ${Math.round(report.minAgeMs / 3600000)}h guard — ` +
+        `may be an upload still in flight): ${report.youngGroups.length} base path(s)`
+    );
+    for (const group of report.youngGroups) {
+      console.log(`    - ${group.base} (${formatBytes(group.bytes)})`);
+    }
+  }
   if (report.orphanGroups.length === 0) {
     console.log("  No orphaned files found.");
   } else {
