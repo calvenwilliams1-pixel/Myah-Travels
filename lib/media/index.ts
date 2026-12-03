@@ -14,6 +14,14 @@ import {
   contentLibrary,
   portalDocuments,
   clientAttachments,
+  assets,
+  itineraryBlocks,
+  pages,
+  templates,
+  postVersions,
+  revisions,
+  mobileUndoTombstones,
+  videos,
 } from "@/drizzle/schema";
 import { eq, isNull, like, desc, and, or, lt, sql, isNotNull, notInArray, inArray } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -579,6 +587,138 @@ export async function hardDeleteMedia(id: number) {
   }
 
   await db.delete(media).where(eq(media.id, id));
+}
+
+const UPLOAD_VARIANT_SUFFIXES = ["-2400", "-1600", "-1100", "-320"];
+
+/**
+ * Every stored form a reference to this file may take: bare
+ * relative path and /api/uploads/-prefixed, base path and each
+ * derived variant. Mirrors storedFormsFor in
+ * lib/jobs/portal-purge (Risky fix #63) — keep the two in sync.
+ */
+function uploadStoredFormsFor(base: string): string[] {
+  const rels = new Set<string>([base]);
+  if (base.endsWith(".webp")) {
+    for (const suffix of UPLOAD_VARIANT_SUFFIXES) {
+      rels.add(base.replace(/\.webp$/, `${suffix}.webp`));
+    }
+  }
+  const forms: string[] = [];
+  for (const r of rels) forms.push(r, `/api/uploads/${r}`);
+  return forms;
+}
+
+/**
+ * Is any row still referencing this uploads path? (Risky fix
+ * #64, pass4-uploads R2.)
+ *
+ * Deliberately MORE exhaustive than findMediaReferences (the
+ * usage display): removing a file from disk is irreversible, so
+ * this mirrors isPathReferenced in lib/jobs/portal-purge (Risky
+ * fix #63) — every column that can hold an uploads path gets an
+ * exact match against every stored form; JSON/text stores get a
+ * substring match on the extension-less stem, so any variant
+ * form matches. Soft-deleted rows count too (they are
+ * restorable), and a media row counts as a reference: a file
+ * with a media row is a library asset (Media page / Photos
+ * library), never an orphan. The substring direction is
+ * conservative — it may keep a file whose stem merely appears
+ * in some text, which is the safe way to be wrong.
+ *
+ * Not consulted, by design (same as #63): itineraries.themeArt
+ * (fixed art-asset ids, never uploads paths), note/email prose,
+ * and external-URL columns. Keep in sync with portal-purge.
+ */
+export async function isUploadPathReferenced(filePath: string): Promise<boolean> {
+  const base = normalizeMediaPath(filePath);
+  if (!base) return true; // unparseable -> keep (safe direction)
+  const forms = uploadStoredFormsFor(base);
+  const stem = base.replace(/\.[^.]+$/, "");
+  const stemPattern = `%${escapeLikePattern(stem)}%`;
+
+  const exactChecks = [
+    db.select({ id: portalDocuments.id }).from(portalDocuments).where(inArray(portalDocuments.filePath, forms)).limit(1),
+    db.select({ id: portalItems.id }).from(portalItems).where(inArray(portalItems.filePath, forms)).limit(1),
+    db.select({ id: contentLibrary.id }).from(contentLibrary).where(inArray(contentLibrary.filePath, forms)).limit(1),
+    db.select({ id: clientAttachments.id }).from(clientAttachments).where(inArray(clientAttachments.filePath, forms)).limit(1),
+    db.select({ id: media.id }).from(media).where(inArray(media.filePath, forms)).limit(1),
+    db.select({ id: assets.id }).from(assets).where(inArray(assets.filePath, forms)).limit(1),
+    db.select({ id: certifications.id }).from(certifications).where(inArray(certifications.imagePath, forms)).limit(1),
+    db.select({ id: itinerarySegments.id }).from(itinerarySegments).where(inArray(itinerarySegments.imagePath, forms)).limit(1),
+    db.select({ id: itineraryStays.id }).from(itineraryStays).where(inArray(itineraryStays.imagePath, forms)).limit(1),
+    db.select({ id: itineraryBlocks.id }).from(itineraryBlocks).where(inArray(itineraryBlocks.imageUrl, forms)).limit(1),
+    db.select({ id: portals.id }).from(portals).where(inArray(portals.heroImage, forms)).limit(1),
+    db.select({ id: posts.id }).from(posts).where(inArray(posts.featuredImage, forms)).limit(1),
+    db.select({ id: guides.id }).from(guides).where(inArray(guides.featuredImage, forms)).limit(1),
+    db.select({ id: guides.id }).from(guides).where(inArray(guides.headerImage, forms)).limit(1),
+    db.select({ id: reviews.id }).from(reviews).where(inArray(reviews.featuredImage, forms)).limit(1),
+  ];
+  for (const check of exactChecks) {
+    if ((await check).length > 0) return true;
+  }
+
+  const textChecks = [
+    db.select({ id: posts.id }).from(posts).where(likeEscaped(posts.content, stemPattern)).limit(1),
+    db.select({ id: guides.id }).from(guides).where(likeEscaped(guides.content, stemPattern)).limit(1),
+    db.select({ id: reviews.id }).from(reviews).where(likeEscaped(reviews.content, stemPattern)).limit(1),
+    db.select({ id: pages.id }).from(pages).where(likeEscaped(pages.content, stemPattern)).limit(1),
+    db.select({ key: settings.key }).from(settings).where(likeEscaped(settings.value, stemPattern)).limit(1),
+    db.select({ id: templates.id }).from(templates).where(likeEscaped(templates.layoutData, stemPattern)).limit(1),
+    db.select({ id: postVersions.id }).from(postVersions).where(likeEscaped(postVersions.content, stemPattern)).limit(1),
+    db.select({ id: revisions.id }).from(revisions).where(likeEscaped(revisions.revisionData, stemPattern)).limit(1),
+    db.select({ id: mobileUndoTombstones.id }).from(mobileUndoTombstones).where(likeEscaped(mobileUndoTombstones.payloadJson, stemPattern)).limit(1),
+    db.select({ id: videos.id }).from(videos).where(likeEscaped(videos.thumbnailUrl, stemPattern)).limit(1),
+  ];
+  for (const check of textChecks) {
+    if ((await check).length > 0) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Remove an uploads file (base + derived .webp variants) from
+ * disk when — and only when — nothing references it any more
+ * (Risky fix #64). Returns true when at least one file was
+ * removed. Best-effort per file: a failed removal leaves the
+ * file for the orphan sweep (scripts/sweep-orphan-uploads.ts)
+ * rather than failing the caller's write.
+ *
+ * Callers: library file replace (phone + desktop). Segment/stay
+ * photos are deliberately NOT removed on replace — they are
+ * Photos-library assets with media rows (see invariant.test.ts),
+ * so the reference check above keeps them regardless; whether
+ * replaced photos should ever leave the library is
+ * HELD-FOR-CONSENSUS (fix log #64).
+ */
+export async function unlinkUploadFileIfUnreferenced(
+  filePath: string | null | undefined
+): Promise<boolean> {
+  if (!filePath) return false;
+  const base = normalizeMediaPath(filePath);
+  if (!base) return false;
+  if (await isUploadPathReferenced(base)) return false;
+
+  const root = path.resolve(UPLOADS_DIR);
+  const rels = [base];
+  if (base.endsWith(".webp")) {
+    for (const suffix of UPLOAD_VARIANT_SUFFIXES) {
+      rels.push(base.replace(/\.webp$/, `${suffix}.webp`));
+    }
+  }
+  let removed = false;
+  for (const rel of rels) {
+    const abs = path.resolve(path.join(root, rel));
+    if (!abs.startsWith(root + path.sep)) continue;
+    try {
+      await fs.promises.unlink(abs);
+      removed = true;
+    } catch {
+      // Missing or locked — the sweep reports what remains.
+    }
+  }
+  return removed;
 }
 
 /**

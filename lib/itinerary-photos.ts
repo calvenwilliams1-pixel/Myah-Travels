@@ -25,7 +25,11 @@ import {
  * EXIF orientation
  * baked in then stripped, random immutable filenames, a media row
  * for library reuse/GC. Files are NEVER deleted here — removal only
- * nulls the row; a sweep script handles orphans.
+ * nulls the row, and the photo stays a Photos-library asset. True
+ * orphans (no media row, no reference) are reported by
+ * scripts/sweep-orphan-uploads.ts (dry-run by default); whether
+ * replaced photos should ever leave the library is
+ * HELD-FOR-CONSENSUS (fix log #64).
  *
  * Library filing (migration 0041): the caller passes the editor
  * context `kind` (+ current `label` text); the media row gets the

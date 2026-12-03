@@ -5,7 +5,7 @@
 // Node environment — file creates run through saveFile/sharp.
 
 import { describe, it, expect, afterAll } from "vitest";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync, unlinkSync } from "fs";
 import path from "path";
 import { eq, inArray } from "drizzle-orm";
 import { File as NodeFile } from "node:buffer";
@@ -366,6 +366,45 @@ describe("file create + replace", () => {
     await expect(
       replaceLibraryFileItem({ id: item.id, file: png, bytes: PNG_BYTES })
     ).rejects.toBeInstanceOf(MobileApiError);
+  });
+
+  it("replace removes the old file when nothing references it (fix #64)", async () => {
+    const uploadsRoot = path.join(process.cwd(), "data", "uploads");
+    const file = asFile(MINIMAL_PDF, "cleanup-v1.pdf", "application/pdf");
+    const created = await createLibraryFileItem({ file, bytes: MINIMAL_PDF, title: "Cleanup V1" });
+    const item = (created.payload as { item: MobileLibraryItemDetail }).item;
+    itemIds.push(item.id);
+    const oldAbs = path.join(uploadsRoot, item.filePath!);
+    expect(existsSync(oldAbs)).toBe(true);
+
+    const v2 = asFile(MINIMAL_PDF, "cleanup-v2.pdf", "application/pdf");
+    const replaced = await replaceLibraryFileItem({ id: item.id, file: v2, bytes: MINIMAL_PDF });
+    const updated = (replaced.payload as { item: MobileLibraryItemDetail }).item;
+    expect(existsSync(oldAbs)).toBe(false);
+    expect(existsSync(path.join(uploadsRoot, updated.filePath!))).toBe(true);
+    unlinkSync(path.join(uploadsRoot, updated.filePath!));
+  });
+
+  it("replace keeps the old file when another row references it (fix #64)", async () => {
+    const uploadsRoot = path.join(process.cwd(), "data", "uploads");
+    const file = asFile(MINIMAL_PDF, "shared-v1.pdf", "application/pdf");
+    const created = await createLibraryFileItem({ file, bytes: MINIMAL_PDF, title: "Shared V1" });
+    const item = (created.payload as { item: MobileLibraryItemDetail }).item;
+    itemIds.push(item.id);
+    // A second library row pointing at the same file (desktop
+    // paste-by-path legacy) — the file must survive the replace.
+    const [twin] = await db
+      .insert(contentLibrary)
+      .values({ title: "Shared twin", type: "pdf", filePath: item.filePath })
+      .returning();
+    itemIds.push(twin.id);
+
+    const v2 = asFile(MINIMAL_PDF, "shared-v2.pdf", "application/pdf");
+    const replaced = await replaceLibraryFileItem({ id: item.id, file: v2, bytes: MINIMAL_PDF });
+    const updated = (replaced.payload as { item: MobileLibraryItemDetail }).item;
+    expect(existsSync(path.join(uploadsRoot, item.filePath!))).toBe(true);
+    unlinkSync(path.join(uploadsRoot, item.filePath!));
+    unlinkSync(path.join(uploadsRoot, updated.filePath!));
   });
 
   it("hash is deterministic and field-sensitive", () => {

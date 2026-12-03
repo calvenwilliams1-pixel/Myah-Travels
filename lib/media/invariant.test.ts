@@ -64,6 +64,7 @@ const UNLINK_ALLOWLIST = new Set([
   "lib/jobs/portal-purge.ts", // portal purge, reference-checked
   "lib/mobile-api/wall-upload.ts", // expired tombstones, reference-checked
   "lib/mobile-api/documents.ts", // expired tombstones
+  "lib/jobs/orphan-sweep.ts", // orphan sweep, reference-checked, dry-run default (fix #64)
 ]);
 
 function* walkTsFiles(dir: string): Generator<string> {

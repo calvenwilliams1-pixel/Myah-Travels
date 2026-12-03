@@ -14,7 +14,7 @@
     "seed": "tsx scripts/seed.ts",
     "backup": "bash scripts/backup.sh",
     "restore": "bash scripts/restore.sh",
-    "cleanup": "bash scripts/cleanup-daily.sh",
+    "sweep-orphans": "tsx scripts/sweep-orphan-uploads.ts",
     "health": "bash scripts/health-check.sh",
     "test": "vitest run",
     "test:watch": "vitest",

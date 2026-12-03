@@ -2,6 +2,10 @@ import { db } from "@/lib/db";
 import { contentLibrary, portalItems, portals } from "@/drizzle/schema";
 import { eq, and, isNull, desc, like, inArray, or } from "drizzle-orm";
 import { validateUploadsFilePath } from "@/lib/media/validate-file-path";
+import {
+  normalizeMediaPath,
+  unlinkUploadFileIfUnreferenced,
+} from "@/lib/media";
 
 export type LibraryItemType = "pdf" | "image" | "text";
 export type LibraryCategory = "guide" | "checklist" | "faq" | "alert" | "document" | "other";
@@ -64,12 +68,37 @@ export async function addLibraryItem(data: LibraryItemData) {
 
 export async function updateLibraryItem(id: number, data: Partial<LibraryItemData>) {
   const updates: Partial<LibraryItemData> = { ...data };
+  // Capture the outgoing file before the write so it can leave
+  // disk when nothing references it any more (Risky fix #64).
+  let oldFilePath: string | null = null;
+  if (data.filePath !== undefined) {
+    const [current] = await db
+      .select({ filePath: contentLibrary.filePath })
+      .from(contentLibrary)
+      .where(eq(contentLibrary.id, id))
+      .limit(1);
+    oldFilePath = current?.filePath ?? null;
+  }
   if (updates.filePath != null) {
     updates.filePath = await validateUploadsFilePath(updates.filePath, {
       kind: "library",
     });
   }
-  return db.update(contentLibrary).set(updates).where(eq(contentLibrary.id, id)).returning();
+  const updated = await db
+    .update(contentLibrary)
+    .set(updates)
+    .where(eq(contentLibrary.id, id))
+    .returning();
+  if (
+    oldFilePath &&
+    normalizeMediaPath(oldFilePath) !==
+      normalizeMediaPath(updates.filePath ?? "")
+  ) {
+    await unlinkUploadFileIfUnreferenced(oldFilePath).catch((err) =>
+      console.error("library update: old file cleanup failed", err)
+    );
+  }
+  return updated;
 }
 
 export async function softDeleteLibraryItem(id: number) {

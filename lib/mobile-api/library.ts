@@ -30,7 +30,11 @@ import {
   isPlainEditable,
   plainTextToHtml,
 } from "@/lib/content-library/text";
-import { SAVE_FILE_FRIENDLY_ERRORS, saveFile } from "@/lib/media";
+import {
+  SAVE_FILE_FRIENDLY_ERRORS,
+  saveFile,
+  unlinkUploadFileIfUnreferenced,
+} from "@/lib/media";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type LibraryRow = typeof contentLibrary.$inferSelect;
@@ -383,7 +387,8 @@ export function restoreLibraryItemComposite(
 }
 
 // ---------------------------------------------------------------------
-// Replace file (multipart; same kind only, old file stays on disk)
+// Replace file (multipart; same kind only; the replaced file
+// leaves disk when nothing references it — Risky fix #64)
 // ---------------------------------------------------------------------
 
 export async function replaceLibraryFileItem(args: {
@@ -412,11 +417,20 @@ export async function replaceLibraryFileItem(args: {
         : "Pick a photo to replace this photo."
     );
   }
+  const oldFilePath = row.filePath;
   const filePath = await saveLibraryFile(args.file, type);
   const [updated] = await db
     .update(contentLibrary)
     .set({ filePath })
     .where(eq(contentLibrary.id, args.id))
     .returning();
+  // The replaced file leaves disk when nothing else references
+  // it (Risky fix #64). Best-effort: a leftover is reported by
+  // the orphan sweep, never a failed replace.
+  if (oldFilePath && oldFilePath !== filePath) {
+    await unlinkUploadFileIfUnreferenced(oldFilePath).catch((err) =>
+      console.error("library replace: old file cleanup failed", err)
+    );
+  }
   return { status: 200, payload: { item: detailPayload(updated, new Map()) } };
 }

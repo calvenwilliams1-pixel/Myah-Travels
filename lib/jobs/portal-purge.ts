@@ -54,14 +54,14 @@ function escapeLikePattern(q: string): string {
 const UPLOADS_DIR =
   process.env.UPLOADS_DIR || path.join(process.cwd(), "data", "uploads");
 
-const VARIANT_SUFFIXES = ["-2400", "-1600", "-1100", "-320"];
+export const VARIANT_SUFFIXES = ["-2400", "-1600", "-1100", "-320"];
 
 /**
  * Normalize any stored form of an uploads path to the relative
  * base path: strips a leading `/api/uploads/` (or `/`) and any
  * derived-variant suffix. Mirrors normalizeMediaPath in lib/media.
  */
-function normalizeRel(input: string): string {
+export function normalizeRel(input: string): string {
   let p = input.trim();
   p = p.replace(/^\/api\/uploads\//, "");
   p = p.replace(/^\//, "");
@@ -75,7 +75,7 @@ function normalizeRel(input: string): string {
  * derived variant. Mirrors storedFormsFor in the uploads route
  * and lib/media/validate-file-path.
  */
-function storedFormsFor(base: string): string[] {
+export function storedFormsFor(base: string): string[] {
   const rels = new Set<string>([base]);
   if (base.endsWith(".webp")) {
     for (const suffix of VARIANT_SUFFIXES) {
@@ -109,7 +109,7 @@ function storedFormsFor(base: string): string[] {
  * and note/email text (prose, not file references), and
  * external-URL columns (instagram/youtube links).
  */
-async function isPathReferenced(base: string): Promise<boolean> {
+export async function isPathReferenced(base: string): Promise<boolean> {
   const forms = storedFormsFor(base);
   const stem = base.replace(/\.[^.]+$/, "");
   const stemPattern = `%${escapeLikePattern(stem)}%`;
