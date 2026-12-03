@@ -210,6 +210,16 @@ export default function PortalInstallCard({
     };
     window.addEventListener("mct-cache-ready", onReady);
 
+    const onItineraryUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ slug?: string; updatedAt?: string | null }>).detail;
+      if (detail?.slug !== slug) return;
+      dispatchSave({
+        type: "itinerary-updated",
+        updatedAt: detail.updatedAt ?? null,
+      });
+    };
+    window.addEventListener("mct-itinerary-updated", onItineraryUpdated);
+
     const onFailed = (event: Event) => {
       const detail = (event as CustomEvent<{ slug?: string; reason?: unknown }>).detail;
       if (detail?.slug !== slug) return;
@@ -226,6 +236,7 @@ export default function PortalInstallCard({
       window.removeEventListener("beforeinstallprompt", onPrompt);
       navigator.serviceWorker?.removeEventListener("message", onSwMessage);
       window.removeEventListener("mct-cache-ready", onReady);
+      window.removeEventListener("mct-itinerary-updated", onItineraryUpdated);
       window.removeEventListener("mct-cache-failed", onFailed);
     };
   }, [slug, askStatus]);

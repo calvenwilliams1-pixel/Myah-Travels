@@ -344,6 +344,156 @@ export function resolveSectionTimezone(
 }
 
 /**
+ * Build one day's medium-detail banner data AS IF that day were
+ * today: segments in start-time order, and the stay resolved
+ * against the day's own date (tonight's stay, departing stay on
+ * checkout day, turnover departingCheckout — see deriveDayByDay).
+ * Shared by deriveDayByDay (server "today") and deriveDayIndex
+ * (per-day detail shipped to the client), so the offline
+ * recomputed banner renders exactly what the server banner would
+ * have rendered that morning (bug-hunt pwa R9).
+ */
+export function buildDayByDayData(
+  section: any,
+  day: any,
+  globalDayNumber: number
+): DayByDayData {
+  const today = day.date;
+
+  // Segments (medium detail: no instructions, no references)
+  const segments: DayByDaySegment[] = (day.segments ?? [])
+    .slice()
+    .sort((a: any, b: any) => {
+      if (a.startTime && b.startTime) return a.startTime.localeCompare(b.startTime);
+      if (a.startTime) return -1;
+      if (b.startTime) return 1;
+      return (a.id ?? 0) - (b.id ?? 0);
+    })
+    .map((seg: any) => {
+      const base: DayByDaySegment = {
+        title: seg.title,
+        type: seg.type,
+        startTime: seg.startTime ?? null,
+        endTime: seg.endTime ?? null,
+        location: seg.location ?? null,
+      };
+      if (seg.type === "travel") {
+        const legs: any[] = seg.legs ?? [];
+        const firstLeg = legs[0];
+        base.transport = {
+          mode: mapTravelMode(firstLeg?.travelMode),
+          operator: firstLeg?.operator ?? seg.airline ?? null,
+          identifier: firstLeg?.identifier ?? seg.flightNumber ?? null,
+          origin: firstLeg?.origin ?? null,
+          destination: firstLeg?.destination ?? null,
+          departureAt: firstLeg?.departureAt ?? null,
+          arrivalAt: firstLeg?.arrivalAt ?? null,
+          legCount: legs.length,
+        };
+      }
+      return base;
+    });
+
+  // Stay for today. Two candidates, same section scope as before:
+  // - tonight's stay: checkIn <= today < checkOut ("sleeping at" —
+  //   the rule glance and the full view's stayTonight use; unchanged).
+  // - departing stay: checkOut === today. The traveller is still
+  //   there this morning and needs the checkout time, so checkout
+  //   day must show a stay too (previously the checkOut > today
+  //   filter made isCheckoutDay unreachable and the card showed no
+  //   stay at all on checkout morning).
+  // Latest checkIn wins ties within each candidate set.
+  const byLatestCheckIn = (a: any, b: any) =>
+    (b.checkInDate ?? "").localeCompare(a.checkInDate ?? "");
+  const startedStays = (section.stays ?? []).filter(
+    (s: any) => s.checkInDate && s.checkOutDate && s.checkInDate <= today
+  );
+  const tonightStay = startedStays
+    .filter((s: any) => s.checkOutDate > today)
+    .sort(byLatestCheckIn)[0];
+  const departingStay = startedStays
+    .filter((s: any) => s.checkOutDate === today)
+    .sort(byLatestCheckIn)[0];
+
+  // Tonight's stay is the card's subject when there is one; on a
+  // turnover day the departing stay rides along as
+  // departingCheckout so its checkout time still shows. With no
+  // tonight stay, the departing stay itself is the subject and
+  // isCheckoutDay drives the checkout-time line.
+  const stayRow = tonightStay ?? departingStay;
+  const stay: DayByDayStay | null = stayRow
+    ? {
+        hotelName: stayRow.hotelName,
+        kind: stayRow.kind ?? "hotel",
+        cruiseLine: stayRow.cruiseLine ?? null,
+        resortBrand: stayRow.resortBrand ?? null,
+        mealPlan: stayRow.mealPlan ?? null,
+        checkInTime: stayRow.checkInTime ?? null,
+        checkOutTime: stayRow.checkOutTime ?? null,
+        isCheckinDay: stayRow.checkInDate === today,
+        isCheckoutDay: stayRow.checkOutDate === today,
+        departingCheckout:
+          tonightStay && departingStay
+            ? {
+                hotelName: departingStay.hotelName,
+                kind: departingStay.kind ?? "hotel",
+                checkOutTime: departingStay.checkOutTime ?? null,
+              }
+            : null,
+      }
+    : null;
+  return {
+    dayNumber: globalDayNumber,
+    date: day.date,
+    title: day.title ?? null,
+    sectionTitle: section.title,
+    segments,
+    stay,
+  };
+}
+
+/** One row of the day index the wall banner uses to recompute
+ * "today" client-side (offline snapshots stay correct). Carries
+ * the day's full banner detail (`day`) so a recomputed banner
+ * shows the same stay/segments as the server render — the index
+ * used to be title-only, and the offline banner lost its detail
+ * (bug-hunt pwa R9). `day` is DayByDayData: the same whitelisted
+ * medium detail the banner already shows members (no
+ * instructions, references, or addresses). */
+export interface DayIndexEntry {
+  date: string;
+  tz: string;
+  dayNumber: number;
+  title: string | null;
+  sectionTitle: string;
+  day: DayByDayData;
+}
+
+/**
+ * Build the client day index for an itinerary: every dated day,
+ * date-sorted across sections with global-by-date numbers (the
+ * M1 rule), each carrying its section timezone and its full
+ * banner detail. The wall ships this with the server-derived
+ * banner; DayByDayView recomputes "today" from it at view time.
+ */
+export function deriveDayIndex(fullItinerary: FullItinerary): DayIndexEntry[] {
+  return (fullItinerary.sections ?? [])
+    .flatMap((section: any) =>
+      (section.days ?? []).map((day: any) => ({ section, day }))
+    )
+    .filter(({ day }: any) => !!day.date)
+    .sort((a: any, b: any) => String(a.day.date).localeCompare(String(b.day.date)))
+    .map(({ section, day }: any, i: number) => ({
+      date: day.date,
+      tz: resolveSectionTimezone(section, fullItinerary) ?? "",
+      dayNumber: i + 1,
+      title: day.title ?? null,
+      sectionTitle: section.title ?? section.baseCity ?? "",
+      day: buildDayByDayData(section, day, i + 1),
+    }));
+}
+
+/**
  * Derive today's plan from a full itinerary.
  *
  * Timezone resolution:
@@ -431,101 +581,9 @@ export function deriveDayByDay(
 
   if (matches.length >= 1) {
     const { section, day, globalDayNumber } = matches[0];
-    const today = day.date;
-
-    // Segments (medium detail: no instructions, no references)
-    const segments: DayByDaySegment[] = (day.segments ?? [])
-      .slice()
-      .sort((a: any, b: any) => {
-        if (a.startTime && b.startTime) return a.startTime.localeCompare(b.startTime);
-        if (a.startTime) return -1;
-        if (b.startTime) return 1;
-        return (a.id ?? 0) - (b.id ?? 0);
-      })
-      .map((seg: any) => {
-        const base: DayByDaySegment = {
-          title: seg.title,
-          type: seg.type,
-          startTime: seg.startTime ?? null,
-          endTime: seg.endTime ?? null,
-          location: seg.location ?? null,
-        };
-        if (seg.type === "travel") {
-          const legs: any[] = seg.legs ?? [];
-          const firstLeg = legs[0];
-          base.transport = {
-            mode: mapTravelMode(firstLeg?.travelMode),
-            operator: firstLeg?.operator ?? seg.airline ?? null,
-            identifier: firstLeg?.identifier ?? seg.flightNumber ?? null,
-            origin: firstLeg?.origin ?? null,
-            destination: firstLeg?.destination ?? null,
-            departureAt: firstLeg?.departureAt ?? null,
-            arrivalAt: firstLeg?.arrivalAt ?? null,
-            legCount: legs.length,
-          };
-        }
-        return base;
-      });
-
-    // Stay for today. Two candidates, same section scope as before:
-    // - tonight's stay: checkIn <= today < checkOut ("sleeping at" —
-    //   the rule glance and the full view's stayTonight use; unchanged).
-    // - departing stay: checkOut === today. The traveller is still
-    //   there this morning and needs the checkout time, so checkout
-    //   day must show a stay too (previously the checkOut > today
-    //   filter made isCheckoutDay unreachable and the card showed no
-    //   stay at all on checkout morning).
-    // Latest checkIn wins ties within each candidate set.
-    const byLatestCheckIn = (a: any, b: any) =>
-      (b.checkInDate ?? "").localeCompare(a.checkInDate ?? "");
-    const startedStays = (section.stays ?? []).filter(
-      (s: any) => s.checkInDate && s.checkOutDate && s.checkInDate <= today
-    );
-    const tonightStay = startedStays
-      .filter((s: any) => s.checkOutDate > today)
-      .sort(byLatestCheckIn)[0];
-    const departingStay = startedStays
-      .filter((s: any) => s.checkOutDate === today)
-      .sort(byLatestCheckIn)[0];
-
-    // Tonight's stay is the card's subject when there is one; on a
-    // turnover day the departing stay rides along as
-    // departingCheckout so its checkout time still shows. With no
-    // tonight stay, the departing stay itself is the subject and
-    // isCheckoutDay drives the checkout-time line.
-    const stayRow = tonightStay ?? departingStay;
-    const stay: DayByDayStay | null = stayRow
-      ? {
-          hotelName: stayRow.hotelName,
-          kind: stayRow.kind ?? "hotel",
-          cruiseLine: stayRow.cruiseLine ?? null,
-          resortBrand: stayRow.resortBrand ?? null,
-          mealPlan: stayRow.mealPlan ?? null,
-          checkInTime: stayRow.checkInTime ?? null,
-          checkOutTime: stayRow.checkOutTime ?? null,
-          isCheckinDay: stayRow.checkInDate === today,
-          isCheckoutDay: stayRow.checkOutDate === today,
-          departingCheckout:
-            tonightStay && departingStay
-              ? {
-                  hotelName: departingStay.hotelName,
-                  kind: departingStay.kind ?? "hotel",
-                  checkOutTime: departingStay.checkOutTime ?? null,
-                }
-              : null,
-        }
-      : null;
-
     return {
       state: "during-trip",
-      day: {
-        dayNumber: globalDayNumber,
-        date: day.date,
-        title: day.title ?? null,
-        sectionTitle: section.title,
-        segments,
-        stay,
-      },
+      day: buildDayByDayData(section, day, globalDayNumber),
     };
   }
 

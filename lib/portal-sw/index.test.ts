@@ -1241,3 +1241,11 @@ describe("precache failure reporting (pwa R8)", () => {
     expect(fns.dominantPrecacheFailure({})).toBe("incomplete");
   });
 });
+
+describe("itinerary-updated notify payload (pwa R9)", () => {
+  it("carries updatedAt + itineraries so the page can refresh freshness", () => {
+    expect(PORTAL_SW_SOURCE).toContain(
+      'type: "mct-itinerary-updated", slug, revision, updatedAt, itineraries'
+    );
+  });
+});

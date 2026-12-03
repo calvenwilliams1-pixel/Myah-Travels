@@ -1,18 +1,16 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import type { DayByDayState, DayByDayTransport } from "@/lib/itineraries/derive";
+import type {
+  DayByDayData,
+  DayByDayState,
+  DayByDayTransport,
+  DayIndexEntry,
+} from "@/lib/itineraries/derive";
 import { computeTodayInTimezone } from "@/lib/itineraries/derive";
 import { stayKindIcon, staySubline } from "@/lib/itineraries/stayDisplay";
 
-/** Compact day index attached server-side for client today recompute. */
-export interface DayIndexEntry {
-  date: string;
-  tz: string;
-  dayNumber: number;
-  title: string | null;
-  sectionTitle: string;
-}
+export type { DayIndexEntry };
 
 interface DayByDayViewProps {
   dayByDay: DayByDayState;
@@ -72,6 +70,21 @@ function recomputeToday(
   return server.state === "no-plan-today" ? null : { kind: "no-plan-today" };
 }
 
+function sameRecomputed(
+  a: RecomputedState | null,
+  b: RecomputedState | null
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === "during-trip" && b.kind === "during-trip") {
+    return a.entry.date === b.entry.date;
+  }
+  if (a.kind === "pre-trip" && b.kind === "pre-trip") {
+    return a.daysUntil === b.daysUntil;
+  }
+  return true;
+}
+
 function transportIcon(mode: DayByDayTransport["mode"]): string {
   switch (mode) {
     case "flight": return "✈️";
@@ -117,130 +130,24 @@ function formatTime(raw: string | null): string {
   return `${display}:${m} ${ampm}`;
 }
 
-export default function DayByDayView({
-  dayByDay,
+/**
+ * The during-trip banner body: header + stay + segments. Shared by
+ * the server-rendered state and the client-recomputed state so an
+ * offline banner recomputed against the device clock shows the
+ * same detail the server would have rendered that morning (the
+ * recomputed form used to be title + link only — pwa R9). The
+ * recomputed form also passes itineraryUrl for the "See today's
+ * plan" link under the detail.
+ */
+function DuringTripBanner({
+  day,
   itineraryTitle,
-  dayIndex,
-  itineraryTz,
   itineraryUrl,
-}: DayByDayViewProps) {
-  const [recomputed, setRecomputed] = useState<RecomputedState | null>(null);
-
-  useEffect(() => {
-    if (!dayIndex || dayIndex.length === 0) return;
-    setRecomputed(recomputeToday(dayIndex, itineraryTz, dayByDay));
-    // Server state is fixed per render; recompute once on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (recomputed?.kind === "post-trip") {
-    return (
-      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6 text-center">
-        <p className="text-2xl mb-2">🌴</p>
-        <p className="text-lg font-semibold text-gray-900">Welcome home</p>
-        <p className="text-sm text-gray-600">Safe travels. See you on the next one.</p>
-      </div>
-    );
-  }
-
-  if (recomputed?.kind === "no-plan-today") {
-    return (
-      <div className="day-by-day-banner bg-gray-50 border border-gray-200 rounded-lg p-4 sm:p-6 text-center">
-        <p className="text-sm text-gray-600">Nothing scheduled today. Enjoy the free time.</p>
-      </div>
-    );
-  }
-
-  if (recomputed?.kind === "pre-trip") {
-    const destination =
-      dayByDay.state === "pre-trip"
-        ? dayByDay.destination
-        : dayIndex?.[0]?.sectionTitle ?? "";
-    return (
-      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6">
-        <p className="text-xs uppercase tracking-wider text-primary font-semibold mb-1">Coming up</p>
-        <p className="text-2xl font-semibold text-gray-900 mb-1">
-          {recomputed.daysUntil === 0
-            ? "Your trip starts today"
-            : recomputed.daysUntil === 1
-              ? "1 day until your trip"
-              : `${recomputed.daysUntil} days until your trip`}
-        </p>
-        <p className="text-sm text-gray-600">{destination}</p>
-      </div>
-    );
-  }
-
-  if (recomputed?.kind === "during-trip") {
-    const entry = recomputed.entry;
-    return (
-      <div className="day-by-day-banner day-card">
-        <div className="bg-primary/5 border-b border-primary/20 px-4 sm:px-6 py-3">
-          <p className="text-xs uppercase tracking-wider text-primary font-semibold">
-            Today's Plan · {itineraryTitle}
-          </p>
-          <p className="text-lg font-semibold text-gray-900">
-            {entry.title === "At Sea"
-              ? "Day at sea"
-              : entry.title
-                ? `Day ${entry.dayNumber}: ${entry.title.replace(/^(Embark|Disembark) — /, "")}`
-                : `Day ${entry.dayNumber} · ${formatDate(entry.date)}`}
-          </p>
-          <p className="text-xs text-gray-600">
-            {entry.title ? `${formatDate(entry.date)} · ${entry.sectionTitle}` : entry.sectionTitle}
-          </p>
-        </div>
-        {itineraryUrl && (
-          <div className="p-4 sm:p-6">
-            <a href={itineraryUrl} className="text-sm font-medium text-primary hover:underline">
-              See today's plan
-            </a>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (dayByDay.state === "post-trip") {
-    return (
-      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6 text-center">
-        <p className="text-2xl mb-2">🌴</p>
-        <p className="text-lg font-semibold text-gray-900">Welcome home</p>
-        <p className="text-sm text-gray-600">Safe travels. See you on the next one.</p>
-      </div>
-    );
-  }
-
-  if (dayByDay.state === "no-window") {
-    return null;
-  }
-
-  if (dayByDay.state === "no-plan-today") {
-    return (
-      <div className="day-by-day-banner bg-gray-50 border border-gray-200 rounded-lg p-4 sm:p-6 text-center">
-        <p className="text-sm text-gray-600">Nothing scheduled today. Enjoy the free time.</p>
-      </div>
-    );
-  }
-
-  if (dayByDay.state === "pre-trip") {
-    return (
-      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6">
-        <p className="text-xs uppercase tracking-wider text-primary font-semibold mb-1">Coming up</p>
-        <p className="text-2xl font-semibold text-gray-900 mb-1">
-          {dayByDay.daysUntil === 0
-            ? "Your trip starts today"
-            : dayByDay.daysUntil === 1
-              ? "1 day until your trip"
-              : `${dayByDay.daysUntil} days until your trip`}
-        </p>
-        <p className="text-sm text-gray-600">{dayByDay.destination}</p>
-      </div>
-    );
-  }
-
-  // during-trip
-  const day = dayByDay.day;
+}: {
+  day: DayByDayData;
+  itineraryTitle: string;
+  itineraryUrl?: string;
+}) {
   return (
     <div className="day-by-day-banner day-card">
       <div className="bg-primary/5 border-b border-primary/20 px-4 sm:px-6 py-3">
@@ -325,6 +232,140 @@ export default function DayByDayView({
           </div>
         )}
       </div>
+
+      {itineraryUrl && (
+        <div className="px-4 sm:px-6 pb-4 sm:pb-6">
+          <a href={itineraryUrl} className="text-sm font-medium text-primary hover:underline">
+            See today's plan
+          </a>
+        </div>
+      )}
     </div>
   );
+}
+
+export default function DayByDayView({
+  dayByDay,
+  itineraryTitle,
+  dayIndex,
+  itineraryTz,
+  itineraryUrl,
+}: DayByDayViewProps) {
+  const [recomputed, setRecomputed] = useState<RecomputedState | null>(null);
+
+  useEffect(() => {
+    if (!dayIndex || dayIndex.length === 0) return;
+    const recompute = () => {
+      const next = recomputeToday(dayIndex, itineraryTz, dayByDay);
+      setRecomputed((prev) => (sameRecomputed(prev, next) ? prev : next));
+    };
+    recompute();
+    // The installed app is often resumed the next morning without
+    // a reload (pwa R9): re-run the recompute when the page
+    // becomes visible again or regains focus, so "today" follows
+    // the device clock instead of freezing at mount.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") recompute();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", recompute);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", recompute);
+    };
+    // Server state is fixed per render; recompute against it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (recomputed?.kind === "post-trip") {
+    return (
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6 text-center">
+        <p className="text-2xl mb-2">🌴</p>
+        <p className="text-lg font-semibold text-gray-900">Welcome home</p>
+        <p className="text-sm text-gray-600">Safe travels. See you on the next one.</p>
+      </div>
+    );
+  }
+
+  if (recomputed?.kind === "no-plan-today") {
+    return (
+      <div className="day-by-day-banner bg-gray-50 border border-gray-200 rounded-lg p-4 sm:p-6 text-center">
+        <p className="text-sm text-gray-600">Nothing scheduled today. Enjoy the free time.</p>
+      </div>
+    );
+  }
+
+  if (recomputed?.kind === "pre-trip") {
+    const destination =
+      dayByDay.state === "pre-trip"
+        ? dayByDay.destination
+        : dayIndex?.[0]?.sectionTitle ?? "";
+    return (
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6">
+        <p className="text-xs uppercase tracking-wider text-primary font-semibold mb-1">Coming up</p>
+        <p className="text-2xl font-semibold text-gray-900 mb-1">
+          {recomputed.daysUntil === 0
+            ? "Your trip starts today"
+            : recomputed.daysUntil === 1
+              ? "1 day until your trip"
+              : `${recomputed.daysUntil} days until your trip`}
+        </p>
+        <p className="text-sm text-gray-600">{destination}</p>
+      </div>
+    );
+  }
+
+  if (recomputed?.kind === "during-trip") {
+    // Full detail from the day index (pwa R9): the same banner
+    // body the server renders, plus the link through to the full
+    // itinerary.
+    return (
+      <DuringTripBanner
+        day={recomputed.entry.day}
+        itineraryTitle={itineraryTitle}
+        itineraryUrl={itineraryUrl}
+      />
+    );
+  }
+
+  if (dayByDay.state === "post-trip") {
+    return (
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6 text-center">
+        <p className="text-2xl mb-2">🌴</p>
+        <p className="text-lg font-semibold text-gray-900">Welcome home</p>
+        <p className="text-sm text-gray-600">Safe travels. See you on the next one.</p>
+      </div>
+    );
+  }
+
+  if (dayByDay.state === "no-window") {
+    return null;
+  }
+
+  if (dayByDay.state === "no-plan-today") {
+    return (
+      <div className="day-by-day-banner bg-gray-50 border border-gray-200 rounded-lg p-4 sm:p-6 text-center">
+        <p className="text-sm text-gray-600">Nothing scheduled today. Enjoy the free time.</p>
+      </div>
+    );
+  }
+
+  if (dayByDay.state === "pre-trip") {
+    return (
+      <div className="day-by-day-banner bg-primary/5 border border-primary/20 rounded-lg p-4 sm:p-6">
+        <p className="text-xs uppercase tracking-wider text-primary font-semibold mb-1">Coming up</p>
+        <p className="text-2xl font-semibold text-gray-900 mb-1">
+          {dayByDay.daysUntil === 0
+            ? "Your trip starts today"
+            : dayByDay.daysUntil === 1
+              ? "1 day until your trip"
+              : `${dayByDay.daysUntil} days until your trip`}
+        </p>
+        <p className="text-sm text-gray-600">{dayByDay.destination}</p>
+      </div>
+    );
+  }
+
+  // during-trip (server state)
+  return <DuringTripBanner day={dayByDay.day} itineraryTitle={itineraryTitle} />;
 }

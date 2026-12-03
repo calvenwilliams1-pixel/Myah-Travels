@@ -2,19 +2,11 @@ import { getFullItinerary } from "./index";
 import {
   deriveGlance,
   deriveDayByDay,
-  resolveSectionTimezone,
+  deriveDayIndex,
 } from "./derive";
-import type { GlanceData, DayByDayState } from "./derive";
+import type { GlanceData, DayByDayState, DayIndexEntry } from "./derive";
 
-/** One row of the compact day index the wall banner uses to
- * recompute "today" client-side (offline snapshots stay correct). */
-export interface DayIndexEntry {
-  date: string;
-  tz: string;
-  dayNumber: number;
-  title: string | null;
-  sectionTitle: string;
-}
+export type { DayIndexEntry };
 
 interface PortalItemLike {
   id: number;
@@ -90,22 +82,10 @@ export async function attachDerivedItems<T extends PortalItemLike>(
           full.title ||
           "your trip";
         const dayByDay = deriveDayByDay(full, new Date(), destination);
-        // Compact day index for client-side today recompute. Day
-        // numbers mirror deriveDayByDay: 1-based over all days
-        // sorted by date across sections.
-        const dayIndex: DayIndexEntry[] = (full.sections ?? [])
-          .flatMap((section: any) =>
-            (section.days ?? []).map((day: any) => ({ section, day }))
-          )
-          .filter(({ day }: any) => !!day.date)
-          .sort((a: any, b: any) => String(a.day.date).localeCompare(String(b.day.date)))
-          .map(({ section, day }: any, i: number) => ({
-            date: day.date,
-            tz: resolveSectionTimezone(section, full) ?? "",
-            dayNumber: i + 1,
-            title: day.title ?? null,
-            sectionTitle: section.title ?? section.baseCity ?? "",
-          }));
+        // Day index for client-side today recompute: every dated
+        // day with its full banner detail, so an offline
+        // recomputed banner matches the server render (pwa R9).
+        const dayIndex = deriveDayIndex(full);
         return {
           ...item,
           dayByDay,

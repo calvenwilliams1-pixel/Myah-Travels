@@ -123,3 +123,42 @@ describe("ItineraryGlanceView today recompute (R5)", () => {
     expect(container.textContent).toContain("Day 3");
   });
 });
+
+describe("ItineraryGlanceView resume recompute (pwa R9)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("drops newly-finished days on visibilitychange without reload", () => {
+    vi.setSystemTime(DEVICE_NOW); // Tokyo Mar 16: Day 1 finished
+    const { container } = render(
+      <ItineraryGlanceView glance={GLANCE} serverNow={SERVER_NOW} />
+    );
+    expect(container.textContent).toContain("Day 2");
+    vi.setSystemTime(new Date("2027-03-17T00:00:00Z")); // Tokyo Mar 17
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(container.textContent).not.toContain("Day 2");
+    expect(container.textContent).toContain("Day 3");
+  });
+
+  it("also recomputes on window focus", () => {
+    vi.setSystemTime(DEVICE_NOW);
+    const { container } = render(
+      <ItineraryGlanceView glance={GLANCE} serverNow={SERVER_NOW} />
+    );
+    vi.setSystemTime(new Date("2027-03-20T00:00:00Z")); // after the trip
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(container.textContent).toContain("No upcoming days to show.");
+  });
+});

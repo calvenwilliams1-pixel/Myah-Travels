@@ -198,6 +198,36 @@ describe("PortalInstallCard save states (pwa R8)", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("itinerary-updated refreshes the chip freshness live (pwa R9)", () => {
+    renderCard();
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600000).toISOString();
+    swSend({
+      type: "mct-status-reply",
+      ready: true,
+      optedOut: false,
+      updatedAt: twoHoursAgo,
+      saveFailed: null,
+    });
+    expect(screen.getByText(/updated 2h ago/)).toBeTruthy();
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("mct-itinerary-updated", {
+          detail: { slug: SLUG, updatedAt: new Date().toISOString() },
+        })
+      );
+    });
+    expect(screen.getByText(/updated just now/)).toBeTruthy();
+    // Other portals' updates don't touch this chip.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("mct-itinerary-updated", {
+          detail: { slug: "other-trip", updatedAt: twoHoursAgo },
+        })
+      );
+    });
+    expect(screen.getByText(/updated just now/)).toBeTruthy();
+  });
+
   it("messages for other portals are ignored", () => {
     renderCard();
     act(() => {

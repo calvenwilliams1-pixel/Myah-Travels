@@ -241,3 +241,33 @@ describe("saveFailureCopy", () => {
     expect(SAVE_TIMEOUT_MS).toBe(60000);
   });
 });
+
+describe("itinerary-updated freshness (pwa R9)", () => {
+  it("refreshes updatedAt on a ready copy", () => {
+    expect(
+      reduceSaveStatus(ready, {
+        type: "itinerary-updated",
+        updatedAt: "2026-12-02T14:00:00Z",
+      })
+    ).toEqual({ phase: "ready", updatedAt: "2026-12-02T14:00:00Z", failReason: null });
+  });
+
+  it("null updatedAt keeps the previous stamp", () => {
+    expect(reduceSaveStatus(ready, { type: "itinerary-updated", updatedAt: null })).toEqual(ready);
+  });
+
+  it("never readies a saving or failed copy", () => {
+    expect(
+      reduceSaveStatus(saving, { type: "itinerary-updated", updatedAt: "2026-12-02T14:00:00Z" })
+    ).toEqual(saving);
+    expect(
+      reduceSaveStatus(failed, { type: "itinerary-updated", updatedAt: "2026-12-02T14:00:00Z" })
+    ).toEqual(failed);
+  });
+
+  it("removed stays removed", () => {
+    expect(
+      reduceSaveStatus(removed, { type: "itinerary-updated", updatedAt: "2026-12-02T14:00:00Z" })
+    ).toEqual(removed);
+  });
+});

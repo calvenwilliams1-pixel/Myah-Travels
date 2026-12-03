@@ -1445,7 +1445,7 @@ function main() {
             revision !== existing.revision
           ) {
             event.waitUntil(
-              notifyClients({ type: "mct-itinerary-updated", slug, revision })
+              notifyClients({ type: "mct-itinerary-updated", slug, revision, updatedAt, itineraries })
             );
           }
           const cache = await caches.open(contentCacheName(portalId));

@@ -88,6 +88,7 @@ export type SaveStatusEvent =
       saveFailed: SaveFailedRecord | null;
     }
   | { type: "cache-ready"; updatedAt: string | null }
+  | { type: "itinerary-updated"; updatedAt: string | null }
   | { type: "cache-failed"; reason: SaveFailureReason }
   | { type: "probe"; ready: boolean }
   | { type: "retry" }
@@ -114,6 +115,14 @@ export function reduceSaveStatus(
         updatedAt: event.updatedAt ?? state.updatedAt,
         failReason: null,
       };
+    case "itinerary-updated":
+      // A background refresh saved a newer itinerary (pwa R9).
+      // Only freshness moves, and only for a copy already verified
+      // ready — the refresh itself doesn't prove the whole cache
+      // complete (mct-cache-ready still owns that), and a removed
+      // portal stays removed.
+      if (state.phase !== "ready") return state;
+      return { ...state, updatedAt: event.updatedAt ?? state.updatedAt };
     case "cache-failed":
       // A good copy already on the device is never un-readied by a
       // failed re-fill, and a removed portal shows no failure UI.

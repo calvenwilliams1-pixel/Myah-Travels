@@ -62,13 +62,29 @@ export default function ItineraryGlanceView({ glance, serverNow }: ItineraryGlan
   );
 
   useEffect(() => {
-    const next = condenseGlanceDays(glance.days, new Date());
-    setDays((prev) =>
-      prev.length === next.length && prev.every((d, i) => d.date === next[i].date)
-        ? prev
-        : next
-    );
-    // Server data is fixed per render; recompute once on mount.
+    const recompute = () => {
+      const next = condenseGlanceDays(glance.days, new Date());
+      setDays((prev) =>
+        prev.length === next.length && prev.every((d, i) => d.date === next[i].date)
+          ? prev
+          : next
+      );
+    };
+    recompute();
+    // The installed app is often resumed the next morning without
+    // a reload (pwa R9): re-condense when the page becomes
+    // visible again or regains focus, so finished days drop
+    // instead of freezing at mount-time "today".
+    const onVisible = () => {
+      if (document.visibilityState === "visible") recompute();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", recompute);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", recompute);
+    };
+    // Server data is fixed per render; recompute against it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

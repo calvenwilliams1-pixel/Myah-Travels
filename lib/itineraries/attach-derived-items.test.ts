@@ -64,6 +64,29 @@ describe("attachDerivedItems", () => {
     expect(Number.isNaN(Date.parse(result[0].glanceServerNow!))).toBe(false);
   });
 
+  it("itinerary_today ships dayIndex with full per-day detail (pwa R9)", async () => {
+    mockGetFull.mockResolvedValue({
+      id: 1, title: "Trip", timezone: "UTC",
+      sections: [{
+        id: 1, itineraryId: 1, title: "Probe City", position: 0, timezone: "UTC",
+        days: [
+          { id: 1, sectionId: 1, date: "2026-01-01", dayNumber: 1, title: "Arrival", orderMode: "time", blocks: [], segments: [
+            { id: 1, type: "activity", title: "Walk", startTime: "09:00", endTime: null, location: "Park", legs: [] },
+          ]},
+          { id: 2, sectionId: 1, date: "2026-01-02", dayNumber: 2, title: "Middle", orderMode: "time", blocks: [], segments: [] },
+        ],
+        stays: [{ id: 1, hotelName: "Probe Hotel", kind: "resort", mealPlan: "All inclusive", checkInDate: "2026-01-01", checkOutDate: "2026-01-02", checkInTime: "15:00", checkOutTime: "11:00" }],
+      }],
+    });
+    const items = [{ id: 9, sourceType: "itinerary_today", itineraryId: 1 }];
+    const result = await attachDerivedItems(items);
+    expect(result[0].derivedError).toBeUndefined();
+    expect(result[0].dayIndex).toHaveLength(2);
+    expect(result[0].dayIndex?.[0].day.segments[0].title).toBe("Walk");
+    expect(result[0].dayIndex?.[0].day.stay?.hotelName).toBe("Probe Hotel");
+    expect(result[0].dayIndex?.[1].day.stay?.isCheckoutDay).toBe(true);
+  });
+
   it("itinerary (full) item passes through unchanged", async () => {
     const items = [{ id: 2, sourceType: "itinerary", itineraryId: 1 }];
     const result = await attachDerivedItems(items);

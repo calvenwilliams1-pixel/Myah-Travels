@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   deriveDayByDay,
+  deriveDayIndex,
   formatDateISOInTimezone,
   computeTodayInTimezone,
 } from "./derive";
@@ -343,5 +344,69 @@ describe("deriveDayByDay", () => {
       expect(r.day.sectionTitle).toBe("Kyoto");
       expect(r.day.dayNumber).toBe(3); // global counter
     }
+  });
+});
+
+describe("deriveDayIndex (pwa R9)", () => {
+  function trip(): any {
+    return fixture({
+      timezone: "UTC",
+      sections: [
+        section({
+          id: 1, title: "Probe City", timezone: "UTC",
+          days: [
+            day({ id: 1, date: "2026-01-01", dayNumber: 1, title: "Arrival", segments: [
+              seg({ id: 1, title: "Walk", startTime: "09:00", location: "Park", instructions: "SECRET", confirmation: "CONF1" }),
+            ]}),
+            day({ id: 2, date: "2026-01-02", dayNumber: 2, title: "Middle", segments: [
+              seg({ id: 2, title: "Tour", startTime: "08:30", location: "Tower" }),
+              seg({ id: 3, type: "travel", title: "Flight", startTime: "13:00", legs: [
+                { id: 1, travelMode: "flight", operator: "ProbeAir", identifier: "PA123", origin: "AAA", destination: "BBB" },
+              ]}),
+            ]}),
+            day({ id: 3, date: "2026-01-03", dayNumber: 3, title: "Departure", segments: [
+              seg({ id: 4, title: "Brunch", startTime: "10:00" }),
+            ]}),
+          ],
+          stays: [stay({ kind: "resort", mealPlan: "All inclusive", resortBrand: "Probe Resorts" })],
+        }),
+      ],
+    });
+  }
+
+  it("each entry's detail equals the server banner for that day", () => {
+    const full = trip();
+    const index = deriveDayIndex(full);
+    expect(index.map((e) => e.date)).toEqual(["2026-01-01", "2026-01-02", "2026-01-03"]);
+    for (const entry of index) {
+      const server = deriveDayByDay(full, now(entry.date), "Probe City");
+      expect(server.state).toBe("during-trip");
+      if (server.state === "during-trip") {
+        expect(entry.day).toEqual(server.day);
+      }
+    }
+  });
+
+  it("checkout day carries the departing stay + checkout time", () => {
+    const index = deriveDayIndex(trip());
+    const last = index[2];
+    expect(last.day.stay?.hotelName).toBe("Hotel");
+    expect(last.day.stay?.isCheckoutDay).toBe(true);
+    expect(last.day.stay?.checkOutTime).toBe("11:00");
+  });
+
+  it("detail stays whitelisted: no instructions/confirmation anywhere", () => {
+    const json = JSON.stringify(deriveDayIndex(trip()));
+    expect(json).not.toContain("SECRET");
+    expect(json).not.toContain("CONF1");
+    expect(json).not.toContain("instructions");
+    expect(json).not.toContain("confirmation");
+  });
+
+  it("carries per-section tz + global day numbers", () => {
+    const index = deriveDayIndex(trip());
+    expect(index.map((e) => e.dayNumber)).toEqual([1, 2, 3]);
+    expect(index[0].tz).toBe("UTC");
+    expect(index[1].day.segments[1].transport?.operator).toBe("ProbeAir");
   });
 });

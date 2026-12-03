@@ -73,6 +73,29 @@ export default function PortalServiceWorker({
       } | null;
       if (!data || data.slug !== slug) return;
 
+      if (data.type === "mct-itinerary-updated") {
+        // Background refresh saved a newer itinerary (pwa R9):
+        // keep the beacon refs current and tell the page so the
+        // "Saved offline · updated …" chip refreshes live instead
+        // of showing the pre-refresh freshness. A removed portal
+        // surfaces nothing.
+        if (readOfflineRemoved(slug)) return;
+        if (typeof data.revision === "number") revisionRef.current = data.revision;
+        if (Array.isArray(data.itineraries)) {
+          itinerariesRef.current = data.itineraries;
+        }
+        window.dispatchEvent(
+          new CustomEvent("mct-itinerary-updated", {
+            detail: {
+              slug,
+              revision: data.revision ?? null,
+              updatedAt: data.updatedAt ?? null,
+            },
+          })
+        );
+        return;
+      }
+
       if (data.type === "mct-cache-failed") {
         // Save failed (pwa R8): broadcast so the install card can
         // leave "Saving your trip…" for the failure state. Never
