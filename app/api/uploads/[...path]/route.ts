@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
 import { isPublicCertificationFile, isPublicSettingsFile } from "@/lib/welcome-server";
 import { validatePortalSession, isPortalSessionCookieName } from "@/lib/portal";
+import { isItineraryHiddenFromWall } from "@/lib/portal-items";
 import { recordView } from "@/lib/tracking";
 import { db } from "@/lib/db";
 import { portalItems, contentLibrary, media, portalMembers, posts, guides, reviews, portals, itineraries, itinerarySections, itineraryDays, itinerarySegments, itineraryStays, itineraryBlocks } from "@/drizzle/schema";
@@ -74,6 +75,44 @@ function storedFormsFor(rel: string): string[] {
   const forms: string[] = [];
   for (const r of rels) forms.push(r, `/api/uploads/${r}`);
   return forms;
+}
+
+/**
+ * Denial response for the portal tiers. A traveller who navigates
+ * straight to a hidden or paused file (Download link, old shared
+ * URL) gets a friendly page instead of a bare "Forbidden"
+ * (consensus A, 2026-12-03). Subresource fetches (img tags, SW
+ * precache) keep the plain 403 — the portal SW only caches 200s,
+ * so a denial is never stored over a cached copy. Static HTML,
+ * nothing interpolated.
+ */
+function deniedResponse(req: NextRequest, status: 401 | 403 = 403): NextResponse {
+  const dest = req.headers.get("sec-fetch-dest");
+  const accept = req.headers.get("accept") ?? "";
+  const isNavigation =
+    dest === "document" ||
+    dest === "iframe" ||
+    (!dest && accept.includes("text/html"));
+  if (!isNavigation) {
+    return new NextResponse(status === 401 ? "Unauthorized" : "Forbidden", { status });
+  }
+  return new NextResponse(
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+      "<title>Not available</title></head>" +
+      "<body style=\"font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:1rem;text-align:center\">" +
+      "<main><h1 style=\"font-size:1.25rem;margin:0 0 .5rem\">This isn't available right now</h1>" +
+      "<p style=\"color:#555;margin:0\">Your travel agent may have moved it. Head back to your trip page, or ask them for a fresh link.</p></main>" +
+      "</body></html>",
+    {
+      status,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    }
+  );
 }
 
 export async function GET(
@@ -195,7 +234,7 @@ export async function GET(
     // Portal members fall through to the attachment check below,
     // which also allows public content (B2).
     if (portalSessions.length === 0 && !isPublicContent) {
-      return new NextResponse("Unauthorized", { status: 401 });
+      return deniedResponse(_req, 401);
     }
   }
 
@@ -207,38 +246,41 @@ export async function GET(
     let attached = false;
 
     for (const session of portalSessions) {
-      // Does any portal_items row for this portal reference this exact
-      // file? Stored file_path is bare relative ("posts/foo.pdf") from
-      // the upload pipelines, or /api/uploads/-prefixed in older/pasted
-      // rows — match those stored forms exactly, like the block tier
-      // below. (Was LIKE '%<rel>' until bug-hunt pass1-r1 R4: suffix +
-      // _/% wildcard widening served unattached files whose names
-      // collided with an attached path.) Deliberately no isVisible
-      // filter — Hide semantics are Cal's pending R1 call; hidden
-      // files keep serving to members exactly as before.
+      // Does any VISIBLE portal_items row for this portal reference
+      // this exact file? Stored file_path is bare relative
+      // ("posts/foo.pdf") from the upload pipelines, or
+      // /api/uploads/-prefixed in older/pasted rows — match those
+      // stored forms exactly, like the block tier below. (Was LIKE
+      // '%<rel>' until bug-hunt pass1-r1 R4: suffix + _/% wildcard
+      // widening served unattached files whose names collided with
+      // an attached path.) Hide = private (consensus A, 2026-12-03):
+      // ALL referencing rows are checked — the same file can be
+      // attached by a hidden row and a visible row, and the visible
+      // one still grants access (never LIMIT 1 + first-row check).
       const candidates = await db
-        .select({ id: portalItems.id })
+        .select({ id: portalItems.id, isVisible: portalItems.isVisible })
         .from(portalItems)
         .where(
           and(
             eq(portalItems.portalId, session.portalId),
             inArray(portalItems.filePath, storedFormsFor(rel))
           )
-        )
-        .limit(1);
-      if (candidates.length > 0) {
+        );
+      const visibleCandidate = candidates.find((c) => c.isVisible);
+      if (visibleCandidate) {
         attached = true;
-        matchedItem = { ...session, itemId: candidates[0].id };
+        matchedItem = { ...session, itemId: visibleCandidate.id };
         break;
       }
 
       // Library documents live on the content_library row, not on
       // portal_items — a file Myah uploaded once and attached to this
       // portal must open for its clients too. Exact stored-form match
-      // as above (R4 — no LIKE suffix/wildcard widening); likewise no
-      // portal_items.isVisible filter (R1 — Cal's call).
+      // as above (R4 — no LIKE suffix/wildcard widening). Hide =
+      // private (consensus A): the attaching portal_items row must
+      // be visible; all referencing rows are checked, as above.
       const libraryCandidates = await db
-        .select({ id: portalItems.id })
+        .select({ id: portalItems.id, isVisible: portalItems.isVisible })
         .from(portalItems)
         .innerJoin(contentLibrary, eq(portalItems.contentLibraryId, contentLibrary.id))
         .where(
@@ -249,11 +291,11 @@ export async function GET(
             // while it is still attached to the portal.
             isNull(contentLibrary.deletedAt)
           )
-        )
-        .limit(1);
-      if (libraryCandidates.length > 0) {
+        );
+      const visibleLibraryCandidate = libraryCandidates.find((c) => c.isVisible);
+      if (visibleLibraryCandidate) {
         attached = true;
-        matchedItem = { ...session, itemId: libraryCandidates[0].id };
+        matchedItem = { ...session, itemId: visibleLibraryCandidate.id };
         break;
       }
 
@@ -264,11 +306,9 @@ export async function GET(
       // 403'd for their own clients). Stored forms vary (bare
       // relative path from desktop/phone, /api/uploads/-prefixed
       // when pasted) — normalize both sides to base path and
-      // compare exactly. Deliberately no isActive/deletedAt
-      // check, matching the tiers around it: session validation
-      // already gates membership live, and archived portals keep
-      // serving files by direct URL (R2 — Cal's call, not this
-      // fix's).
+      // compare exactly. No isActive check needed here: paused
+      // portals never reach this tier — validatePortalSession
+      // rejects their sessions outright (consensus A).
       const requestedBase = rel.replace(/-(2400|1100|320)\.webp$/, ".webp");
       const heroRow = await db
         .select({ heroImage: portals.heroImage })
@@ -293,10 +333,16 @@ export async function GET(
       // so a deleted trip's photos kept serving by direct URL even
       // though the wall already renders the item as missing).
       // Restoring the itinerary (deletedAt cleared) serves again.
+      // Hide = private (consensus A): an itinerary whose wall rows
+      // are ALL hidden stops serving its photos too — the wall
+      // Hide must close every tier, not just portal_items.
       if (rel.startsWith("itinerary-photos/")) {
         const baseRel = rel.replace(/-(2400|1100|320)\.webp$/, ".webp");
-        const segHit = await db
-          .select({ id: itinerarySegments.id })
+        // All hits, no LIMIT 1: the same photo can sit on segments
+        // of two itineraries on this portal, one wall-hidden and
+        // one visible — the visible reference must still grant.
+        const segHits = await db
+          .select({ itineraryId: itineraries.id })
           .from(itinerarySegments)
           .innerJoin(itineraryDays, eq(itinerarySegments.dayId, itineraryDays.id))
           .innerJoin(itinerarySections, eq(itineraryDays.sectionId, itinerarySections.id))
@@ -307,14 +353,16 @@ export async function GET(
               isNull(itineraries.deletedAt),
               eq(itinerarySegments.imagePath, baseRel)
             )
-          )
-          .limit(1);
-        if (segHit.length > 0) {
-          attached = true;
-          break;
+          );
+        for (const hit of segHits) {
+          if (!(await isItineraryHiddenFromWall(session.portalId, hit.itineraryId))) {
+            attached = true;
+            break;
+          }
         }
-        const stayHit = await db
-          .select({ id: itineraryStays.id })
+        if (attached) break;
+        const stayHits = await db
+          .select({ itineraryId: itineraries.id })
           .from(itineraryStays)
           .innerJoin(itinerarySections, eq(itineraryStays.sectionId, itinerarySections.id))
           .innerJoin(itineraries, eq(itinerarySections.itineraryId, itineraries.id))
@@ -324,12 +372,14 @@ export async function GET(
               isNull(itineraries.deletedAt),
               eq(itineraryStays.imagePath, baseRel)
             )
-          )
-          .limit(1);
-        if (stayHit.length > 0) {
-          attached = true;
-          break;
+          );
+        for (const hit of stayHits) {
+          if (!(await isItineraryHiddenFromWall(session.portalId, hit.itineraryId))) {
+            attached = true;
+            break;
+          }
         }
+        if (attached) break;
       }
 
       // Itinerary image-block photos live on itinerary_blocks
@@ -344,9 +394,11 @@ export async function GET(
       // soft-deleted itinerary stops serving its block photos
       // (pass1-r1 R3, same root); restoring it serves again. Only
       // image blocks carry an image_url, so matching on the
-      // reference is the check.
-      const blockHit = await db
-        .select({ id: itineraryBlocks.id })
+      // reference is the check. Hide = private (consensus A): a
+      // wall-hidden itinerary's block photos stop serving too —
+      // all hits checked, as in the segment/stay tier above.
+      const blockHits = await db
+        .select({ itineraryId: itineraries.id })
         .from(itineraryBlocks)
         .innerJoin(itineraries, eq(itineraryBlocks.itineraryId, itineraries.id))
         .where(
@@ -355,12 +407,14 @@ export async function GET(
             isNull(itineraries.deletedAt),
             inArray(itineraryBlocks.imageUrl, storedFormsFor(rel))
           )
-        )
-        .limit(1);
-      if (blockHit.length > 0) {
-        attached = true;
-        break;
+        );
+      for (const hit of blockHits) {
+        if (!(await isItineraryHiddenFromWall(session.portalId, hit.itineraryId))) {
+          attached = true;
+          break;
+        }
       }
+      if (attached) break;
     }
 
     if (!attached && !isPublicContent) {
@@ -368,7 +422,7 @@ export async function GET(
       // and not public content either — denied. Public files
       // (published-post photos, homepage hero) serve to members
       // too (B2); portal-wall privacy is untouched.
-      return new NextResponse("Forbidden", { status: 403 });
+      return deniedResponse(_req);
     }
   }
 

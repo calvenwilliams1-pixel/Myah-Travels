@@ -17,10 +17,14 @@
 // the requested string" — so unattached files whose names were a
 // suffix of (or _/%-wildcard-matched) an attached path served to that
 // portal's members. Both tiers now match the exact stored forms
-// (bare + /api/uploads/-prefixed), like the slice-A block tier. Hide
-// semantics deliberately untouched (R1 is Cal's pending call): a
-// hidden attached file still serves to its portal's members, pinned
-// below.
+// (bare + /api/uploads/-prefixed), like the slice-A block tier.
+//
+// Consensus A (2026-12-03, pass1-r1 R1/R2 + pass1-pwa R1/R3): Hide
+// and Pause are private. Hidden wall/library files 403 for members
+// (all referencing rows checked — a visible row still grants),
+// paused portals' sessions no longer validate (files + beacons
+// stop), hidden itineraries' photos stop serving, and document
+// navigations to denied files get a friendly page. Pinned below.
 //
 // Risky fix #6 (2026-12-02, pass1-r1 R3): the itinerary tiers
 // (segment/stay card photos + image-block photos) joined itineraries
@@ -101,6 +105,9 @@ const R4_LIB_DIR = `library/r4-${TAG}`;
 const R4_LIB_REL = `${R4_LIB_DIR}/sub/libdeep-${TAG}.txt`;
 const R4_LIB_SUFFIX_REL = `libdeep-${TAG}.txt`;
 const R4_LIB_PREFIXED_REL = `${R4_LIB_DIR}/libprefixed.txt`;
+// Consensus A fixture: one file referenced by a hidden wall row AND
+// a visible wall row on the same portal (shared file_path case).
+const A_SHARED_REL = `${R4_DIR}/shared-${TAG}.txt`;
 const ALL_RELS = [
   PUBLIC_REL,
   PRIVATE_REL,
@@ -123,6 +130,7 @@ const ALL_RELS = [
   R4_LIB_REL,
   R4_LIB_SUFFIX_REL,
   R4_LIB_PREFIXED_REL,
+  A_SHARED_REL,
 ];
 
 let portalAId = 0; // the member's portal
@@ -143,6 +151,9 @@ let stayAId = 0;
 let mediaSegId = 0;
 let libraryBareId = 0;
 let libraryPrefixedId = 0;
+let sharedVisibleItemId = 0;
+let sharedHiddenItemId = 0;
+let itinWallItemIds: number[] = [];
 let memberCookie: { name: string; value: string };
 let memberBCookie: { name: string; value: string };
 
@@ -168,6 +179,17 @@ async function getFileCacheControl(
   const res = await GET(req, { params: { path: rel.split("/") } });
   await res.arrayBuffer();
   return { status: res.status, cacheControl: res.headers.get("Cache-Control") };
+}
+
+async function getFileResponse(
+  rel: string,
+  cookies: { name: string; value: string }[],
+  headers: Record<string, string> = {}
+): Promise<Response> {
+  cookieJar.length = 0;
+  cookieJar.push(...cookies);
+  const req = new NextRequest(`http://localhost/api/uploads/${rel}`, { headers });
+  return GET(req, { params: { path: rel.split("/") } });
 }
 
 beforeAll(async () => {
@@ -320,6 +342,32 @@ beforeAll(async () => {
     filePath: R4_HIDDEN_REL,
     isVisible: false,
   });
+  // Consensus A: the same file attached twice on portal A — once
+  // hidden, once visible. The visible row must keep granting.
+  const [sharedVisible] = await db
+    .insert(portalItems)
+    .values({
+      portalId: portalAId,
+      sourceType: "portal_specific",
+      title: `A shared visible ${TAG}`,
+      type: "pdf",
+      filePath: A_SHARED_REL,
+      isVisible: true,
+    })
+    .returning({ id: portalItems.id });
+  sharedVisibleItemId = sharedVisible.id;
+  const [sharedHidden] = await db
+    .insert(portalItems)
+    .values({
+      portalId: portalAId,
+      sourceType: "portal_specific",
+      title: `A shared hidden ${TAG}`,
+      type: "pdf",
+      filePath: A_SHARED_REL,
+      isVisible: false,
+    })
+    .returning({ id: portalItems.id });
+  sharedHiddenItemId = sharedHidden.id;
   const [libBare] = await db
     .insert(contentLibrary)
     .values({ title: `R4 lib bare ${TAG}`, type: "pdf", filePath: R4_LIB_REL })
@@ -364,6 +412,23 @@ beforeAll(async () => {
     .values({ portalId: portalBId, title: `Auditfix trip B ${TAG}` })
     .returning({ id: itineraries.id });
   itineraryBId = itinB.id;
+
+  // Consensus A: wall rows for itinerary A (all three views,
+  // visible) so the Hide tests can flip them. Itinerary B stays
+  // wall-less on purpose — its photos keep the pre-A behaviour.
+  for (const sourceType of ["itinerary", "itinerary_glance", "itinerary_today"]) {
+    const [wallRow] = await db
+      .insert(portalItems)
+      .values({
+        portalId: portalAId,
+        sourceType,
+        itineraryId: itineraryAId,
+        title: `A wall ${sourceType} ${TAG}`,
+        isVisible: true,
+      })
+      .returning({ id: portalItems.id });
+    itinWallItemIds.push(wallRow.id);
+  }
 
   const [secA] = await db
     .insert(itinerarySections)
@@ -595,8 +660,8 @@ describe("uploads route exact-file identity (risky #5, pass1-r1 R4)", () => {
     expect(await getFile(R4_PERCENT_REL, [memberCookie])).toBe(403);
   });
 
-  it("hidden attached file still serves its member (200 — R1 Hide semantics unchanged)", async () => {
-    expect(await getFile(R4_HIDDEN_REL, [memberCookie])).toBe(200);
+  it("hidden attached file is denied to its member (403 — consensus A, Hide = private)", async () => {
+    expect(await getFile(R4_HIDDEN_REL, [memberCookie])).toBe(403);
   });
 
   it("other-portal member denied on exact wall + library files (403)", async () => {
@@ -662,5 +727,91 @@ describe("uploads route soft-deleted itinerary (risky #6, pass1-r1 R3)", () => {
     expect(await getFile(STAY_A_REL, [memberBCookie])).toBe(403);
     expect(await getFile(SEG_A_REL, [])).toBe(401);
     expect(await getFile(STAY_A_REL, [])).toBe(401);
+  });
+});
+
+describe("uploads route Hide/Pause = private (consensus A)", () => {
+  async function setItemVisible(itemId: number, visible: boolean) {
+    await db
+      .update(portalItems)
+      .set({ isVisible: visible })
+      .where(eq(portalItems.id, itemId));
+  }
+
+  async function setPortalActive(active: boolean) {
+    await db
+      .update(portals)
+      .set({ isActive: active })
+      .where(eq(portals.id, portalAId));
+  }
+
+  it("shared file: visible row grants even though a hidden row references it too", async () => {
+    expect(await getFile(A_SHARED_REL, [memberCookie])).toBe(200);
+    await setItemVisible(sharedVisibleItemId, false);
+    try {
+      expect(await getFile(A_SHARED_REL, [memberCookie])).toBe(403);
+    } finally {
+      await setItemVisible(sharedVisibleItemId, true);
+    }
+    expect(await getFile(A_SHARED_REL, [memberCookie])).toBe(200);
+  });
+
+  it("hidden library attachment is denied to its member (403)", async () => {
+    const [item] = await db
+      .select({ id: portalItems.id })
+      .from(portalItems)
+      .where(eq(portalItems.contentLibraryId, libraryBareId))
+      .limit(1);
+    await setItemVisible(item.id, false);
+    try {
+      expect(await getFile(R4_LIB_REL, [memberCookie])).toBe(403);
+    } finally {
+      await setItemVisible(item.id, true);
+    }
+    expect(await getFile(R4_LIB_REL, [memberCookie])).toBe(200);
+  });
+
+  it("paused portal member is blocked on own files and hero (401 — session no longer validates)", async () => {
+    await setPortalActive(false);
+    try {
+      expect(await getFile(OWN_REL, [memberCookie])).toBe(401);
+      expect(await getFile(HERO_A_REL, [memberCookie])).toBe(401);
+      expect(await getFile(SEG_A_REL, [memberCookie])).toBe(401);
+    } finally {
+      await setPortalActive(true);
+    }
+    expect(await getFile(OWN_REL, [memberCookie])).toBe(200);
+  });
+
+  it("wall-hidden itinerary photos are denied; one visible view keeps them serving", async () => {
+    for (const id of itinWallItemIds) await setItemVisible(id, false);
+    try {
+      expect(await getFile(SEG_A_REL, [memberCookie])).toBe(403);
+      expect(await getFile(STAY_A_REL, [memberCookie])).toBe(403);
+      expect(await getFile(BLOCK_A_REL, [memberCookie])).toBe(403);
+
+      // One view back on the wall: the itinerary is reachable again.
+      await setItemVisible(itinWallItemIds[0], true);
+      expect(await getFile(SEG_A_REL, [memberCookie])).toBe(200);
+      expect(await getFile(STAY_A_REL, [memberCookie])).toBe(200);
+      expect(await getFile(BLOCK_A_REL, [memberCookie])).toBe(200);
+    } finally {
+      for (const id of itinWallItemIds) await setItemVisible(id, true);
+    }
+  });
+
+  it("document navigation to a hidden file gets the friendly page; subresource fetch stays plain", async () => {
+    const nav = await getFileResponse(R4_HIDDEN_REL, [memberCookie], {
+      "sec-fetch-dest": "document",
+    });
+    expect(nav.status).toBe(403);
+    expect(nav.headers.get("Content-Type")).toContain("text/html");
+    expect(await nav.text()).toContain("isn't available right now");
+
+    const img = await getFileResponse(R4_HIDDEN_REL, [memberCookie], {
+      "sec-fetch-dest": "image",
+    });
+    expect(img.status).toBe(403);
+    expect(await img.text()).toBe("Forbidden");
   });
 });

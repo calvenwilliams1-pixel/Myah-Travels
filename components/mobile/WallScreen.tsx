@@ -619,6 +619,9 @@ export default function WallScreen({
               Remove
             </button>
           </div>
+          <p className="text-ui-caption text-ui-muted mt-1">
+            Clients can't see or open this while hidden
+          </p>
         </div>
       ))}
 

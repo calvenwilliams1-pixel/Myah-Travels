@@ -142,16 +142,21 @@ export default function PortalItemsList({ portalId, items, onChanged }: PortalIt
             </p>
           </div>
 
-          <label className="flex shrink-0 items-center gap-1 cursor-pointer text-xs text-gray-600">
-            <input
-              type="checkbox"
-              checked={item.isVisible !== false}
-              onChange={(e) => updateVisibility(item.id, e.target.checked)}
-              className="w-3.5 h-3.5"
-              aria-label="Visible to clients"
-            />
-            Visible
-          </label>
+          <div className="flex shrink-0 flex-col gap-0.5">
+            <label className="flex items-center gap-1 cursor-pointer text-xs text-gray-600">
+              <input
+                type="checkbox"
+                checked={item.isVisible !== false}
+                onChange={(e) => updateVisibility(item.id, e.target.checked)}
+                className="w-3.5 h-3.5"
+                aria-label="Visible to clients"
+              />
+              Visible
+            </label>
+            <span className="text-[11px] text-gray-500">
+              Clients can't see or open this while hidden
+            </span>
+          </div>
 
           <div className="flex min-w-0 flex-col gap-0.5">
             <label className="text-xs text-gray-600" htmlFor={`display-mode-${item.id}`}>

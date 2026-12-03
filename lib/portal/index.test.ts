@@ -480,6 +480,18 @@ describe("getPortalSessionState (offline PWA)", () => {
     expect(await validatePortalSession(sessionId)).toBeNull();
   });
 
+  it("paused portal session no longer validates, page state untouched (consensus A)", async () => {
+    const { portal, sessionId } = await setupSession(
+      new Date(Date.now() + 24 * 3600 * 1000)
+    );
+    await db.update(portals).set({ isActive: false }).where(eq(portals.id, portal.id));
+    // File/beacon validation stops serving a paused portal…
+    expect(await validatePortalSession(sessionId)).toBeNull();
+    // …while page-level state derivation is untouched (the portal
+    // page renders its own "paused" ribbon from isActive).
+    expect((await getPortalSessionState(sessionId, portal)).state).toBe("ok");
+  });
+
   it("re-adding a removed member restores ok with the same cookie", async () => {
     const { portal, member, sessionId } = await setupSession(
       new Date(Date.now() + 24 * 3600 * 1000)

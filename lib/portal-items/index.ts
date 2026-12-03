@@ -227,6 +227,33 @@ export async function updatePortalItemVisibility(
   return { ok: true as const };
 }
 
+/**
+ * Is this itinerary hidden from the portal wall (consensus A,
+ * 2026-12-03)? An itinerary can carry several wall rows (full /
+ * glance / day-by-day views). It counts as hidden only when wall
+ * rows exist and EVERY one is hidden — hiding one view while
+ * another stays visible keeps the itinerary (and its photos)
+ * reachable, and an itinerary with no wall rows at all keeps its
+ * pre-A behaviour (served to members via itineraries.portal_id).
+ * Used by the uploads route's itinerary tiers and the client
+ * itinerary page so Hide closes every route consistently.
+ */
+export async function isItineraryHiddenFromWall(
+  portalId: number,
+  itineraryId: number
+): Promise<boolean> {
+  const rows = await db
+    .select({ isVisible: portalItems.isVisible })
+    .from(portalItems)
+    .where(
+      and(
+        eq(portalItems.portalId, portalId),
+        eq(portalItems.itineraryId, itineraryId)
+      )
+    );
+  return rows.length > 0 && rows.every((r) => !r.isVisible);
+}
+
 export async function reorderPortalItems(portalId: number, orderedIds: number[]) {
   for (let i = 0; i < orderedIds.length; i++) {
     await db.update(portalItems)

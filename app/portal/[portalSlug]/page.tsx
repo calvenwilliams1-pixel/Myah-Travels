@@ -1,6 +1,7 @@
 import React from "react";
 import { cookies } from "next/headers";
 import { getPortalSessionState, getPortalBySlug, getPortalNotices, portalSessionCookieName, LEGACY_PORTAL_SESSION_COOKIE } from "@/lib/portal";
+import { buildPortalPrecache } from "@/lib/portal/precache";
 import { getPortalItemsWithContent } from "@/lib/portal-items";
 import { attachDerivedItems } from "@/lib/itineraries/attach-derived-items";
 import { logActivity } from "@/lib/logging";
@@ -137,42 +138,16 @@ export default async function PortalDashboardPage({ params }: { params: { portal
 
   // Precache manifest for the portal service worker: pages + documents
   // (with sizes, for the caps) + itineraries. Photos ride in the page
-  // HTML itself (the worker extracts asset URLs per page).
-  const itineraryItems = itemsWithDerived.filter(
-    (i) => i.itineraryId != null
-  );
-  const precache = {
-    v: 1,
+  // HTML itself (the worker extracts asset URLs per page). Hidden
+  // items are excluded inside buildPortalPrecache (consensus A).
+  const precache = buildPortalPrecache({
     portalId: portal.id,
     slug: portal.slug,
     purgeAfter,
     departureDate: portal.departureDate,
-    pages: [
-      `/portal/${portal.slug}`,
-      ...itineraryItems.map(
-        (i) => `/portal/${portal.slug}/itinerary/${i.itineraryId}`
-      ),
-    ],
-    documents: itemsWithDerived
-      .filter((i) => i.resolvedFilePath)
-      .map((i) => ({
-        url: `/api/uploads/${i.resolvedFilePath}`,
-        size: i.resolvedFileSize ?? null,
-      })),
-    photos: [] as string[],
-    hero: portal.heroImage
-      ? portal.heroImage.startsWith("/")
-        ? portal.heroImage
-        : `/api/uploads/${portal.heroImage}`
-      : null,
-    itineraries: itineraryItems.map((i) => ({
-      id: i.itineraryId,
-      url: `/portal/${portal.slug}/itinerary/${i.itineraryId}`,
-      revision: i.itineraryRevision ?? null,
-      updatedAt: i.itineraryUpdatedAt ?? null,
-    })),
-    caps: { perFile: 5242880, perPortal: 26214400 },
-  };
+    heroImage: portal.heroImage,
+    items: itemsWithDerived,
+  });
 
   return (
     <>

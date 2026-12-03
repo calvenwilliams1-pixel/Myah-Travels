@@ -2,6 +2,7 @@ import React from "react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { getPortalSessionState, getPortalBySlug, portalSessionCookieName, LEGACY_PORTAL_SESSION_COOKIE } from "@/lib/portal";
+import { isItineraryHiddenFromWall } from "@/lib/portal-items";
 import { getFullItinerary } from "@/lib/itineraries";
 import { logActivity } from "@/lib/logging";
 import ItineraryView from "@/components/portal/itinerary/ItineraryView";
@@ -107,6 +108,14 @@ export default async function ClientItineraryPage({
   const itinerary = await getFullItinerary(Number(params.itineraryId));
   if (!itinerary || itinerary.portalId !== portal.id) {
     notFound();
+  }
+
+  // Hide = private (consensus A, 2026-12-03): an itinerary whose
+  // wall rows are all hidden is not readable by direct URL either.
+  // "paused" metas keep the SW from caching this denial over the
+  // saved copy (cache purge is a separate follow-up).
+  if (await isItineraryHiddenFromWall(portal.id, itinerary.id)) {
+    return <AccessDenied state="paused" portal={portal} slug={params.portalSlug} />;
   }
 
   await logActivity({

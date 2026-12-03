@@ -998,6 +998,19 @@ export async function validatePortalSession(sessionId: string) {
   const stillMember = await isMemberOfPortal(session.memberId, session.portalId);
   if (!stillMember) return null;
 
+  // Pause enforcement (consensus A, 2026-12-03): a paused (archived)
+  // or deleted portal serves nothing — files, beacons, view tracking
+  // all gate on this validation. The portal PAGES don't use this
+  // function (they derive "paused" from isActive via
+  // getPortalSessionState), so the paused ribbon still renders.
+  const portalRows = await db.select({ isActive: portals.isActive, deletedAt: portals.deletedAt })
+    .from(portals)
+    .where(eq(portals.id, session.portalId))
+    .limit(1);
+  if (!portalRows[0] || !portalRows[0].isActive || portalRows[0].deletedAt) {
+    return null;
+  }
+
   return session;
 }
 
