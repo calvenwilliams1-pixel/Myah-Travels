@@ -65,6 +65,8 @@ describe("getStorageUsage (bug-hunt pass4-seams R8)", () => {
     const after = await mediaLib.getStorageUsage();
     expect(after.totalSize - before.totalSize).toBe(3600);
     expect(after.totalFiles - before.totalFiles).toBe(4);
+    // E2 signal: every media row counts, one row added here.
+    expect(after.mediaRows - before.mediaRows).toBe(1);
   });
 
   it("counts files of soft-deleted rows (they still occupy disk)", async () => {
@@ -78,6 +80,8 @@ describe("getStorageUsage (bug-hunt pass4-seams R8)", () => {
     const after = await mediaLib.getStorageUsage();
     expect(after.totalSize - before.totalSize).toBe(1150);
     expect(after.totalFiles - before.totalFiles).toBe(3);
+    // Hidden rows still count toward the library-size signal.
+    expect(after.mediaRows - before.mediaRows).toBe(1);
   });
 
   it("does not count rows whose files are missing", async () => {

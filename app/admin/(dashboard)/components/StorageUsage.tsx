@@ -18,7 +18,9 @@ export default async function StorageUsage() {
     <Card>
       <h3 className="font-semibold mb-2">Storage</h3>
       <p className="text-2xl font-bold text-info">{formatSize(usage.totalSize)}</p>
-      <p className="text-sm text-gray-500">{usage.totalFiles} files</p>
+      <p className="text-sm text-gray-500">
+        {usage.totalFiles} files · {usage.mediaRows} in the library
+      </p>
     </Card>
   );
 }

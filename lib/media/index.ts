@@ -729,10 +729,17 @@ export async function unlinkUploadFileIfUnreferenced(
  * the base. Files missing from disk contribute nothing — neither
  * bytes nor file count — so the Storage card approximates the real
  * uploads-dir footprint instead of undercounting by ~1/3.
+ *
+ * `mediaRows` is the library-size signal from consensus E2
+ * (2026-12-03): replaced segment/stay photos stay in the library
+ * by design (no auto-unlink — see the E2-a note in
+ * lib/media/invariant.test.ts), so the row count is how disk
+ * growth gets watched. Revisit trigger lives there too.
  */
 export async function getStorageUsage(): Promise<{
   totalFiles: number;
   totalSize: number;
+  mediaRows: number;
 }> {
   const allMedia = await db.select().from(media);
 
@@ -774,7 +781,7 @@ export async function getStorageUsage(): Promise<{
     }
   }
 
-  return { totalFiles, totalSize };
+  return { totalFiles, totalSize, mediaRows: allMedia.length };
 }
 
 // ============================================

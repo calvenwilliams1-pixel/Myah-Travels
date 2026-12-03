@@ -289,6 +289,50 @@ describe("hide from library (mandatory: live portals keep working)", () => {
   });
 });
 
+describe("replaced photos stay in the library (consensus E2-a)", () => {
+  it("replace then remove: the old photo stays pickable, file on disk", async () => {
+    const { day } = await makeTrip();
+
+    const first = await processItineraryPhoto(await makeJpeg(), "first.jpg", {
+      kind: "segment:activity",
+      label: "First photo",
+    });
+    const firstRow = await mediaLib.findMediaByPath(first.path);
+    cleanup.mediaIds.push(firstRow!.id);
+    const [segment] = await itinerariesLib.createSegment(day.id, {
+      type: "activity",
+      title: "First photo",
+      imagePath: first.path,
+    });
+    cleanup.segmentIds.push(segment.id);
+
+    // Replace the segment's photo with a different one.
+    const second = await processItineraryPhoto(await makeJpeg(), "second.jpg", {
+      kind: "segment:activity",
+      label: "Second photo",
+    });
+    const secondRow = await mediaLib.findMediaByPath(second.path);
+    cleanup.mediaIds.push(secondRow!.id);
+    await itinerariesLib.updateSegment(segment.id, { imagePath: second.path });
+
+    // The replaced photo is untouched: not hidden, still listed by
+    // the picker, file still on disk — a reusable library asset.
+    const afterReplace = await mediaLib.findMediaByPath(first.path);
+    expect(afterReplace!.deletedAt).toBeNull();
+    let list = await mediaLib.listItineraryPhotos({ limit: 48 });
+    expect(list.items.some((i) => i.id === firstRow!.id)).toBe(true);
+    expect(fs.existsSync(path.join(tmpRoot, first.path))).toBe(true);
+
+    // Removing the photo from the segment changes nothing either.
+    await itinerariesLib.updateSegment(segment.id, { imagePath: null });
+    const afterRemove = await mediaLib.findMediaByPath(second.path);
+    expect(afterRemove!.deletedAt).toBeNull();
+    list = await mediaLib.listItineraryPhotos({ limit: 48 });
+    expect(list.items.some((i) => i.id === secondRow!.id)).toBe(true);
+    expect(fs.existsSync(path.join(tmpRoot, second.path))).toBe(true);
+  });
+});
+
 describe("listItineraryPhotos", () => {
   const seededIds: number[] = [];
 

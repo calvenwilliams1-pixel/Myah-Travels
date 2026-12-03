@@ -97,6 +97,27 @@ describe("sweepOrphanUploads (Risky fix #64)", () => {
     expect(report.orphanGroups.map((g) => g.base)).not.toContain(rel);
   });
 
+  it("a hidden media row still counts as a reference (consensus E2)", async () => {
+    const rel = `itinerary-photos/${TAG}hiddenasset.webp`;
+    writeFile(rel);
+    const [row] = await db
+      .insert(schema.media)
+      .values({
+        filePath: rel,
+        fileName: "hidden.jpg",
+        fileType: "image/webp",
+        fileSize: 10,
+        folder: "itinerary-photos",
+        deletedAt: new Date().toISOString(),
+      })
+      .returning();
+    mediaIds.push(row.id);
+
+    const report = await sweepOrphanUploads({ minAgeMs: 0 });
+    expect(report.orphanGroups.map((g) => g.base)).not.toContain(rel);
+    expect(exists(rel)).toBe(true);
+  });
+
   it("execute deletes orphans only", async () => {
     const orphan = `library/${TAG}-exec-orphan.pdf`;
     const kept = `library/${TAG}-exec-kept.pdf`;

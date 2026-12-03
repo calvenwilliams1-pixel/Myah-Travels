@@ -26,7 +26,9 @@ export default async function HomeStorage() {
       <p className="font-sans text-2xl font-bold text-info">
         {formatSize(usage.totalSize)}
       </p>
-      <p className="text-ui-secondary text-ui-muted">{usage.totalFiles} files</p>
+      <p className="text-ui-secondary text-ui-muted">
+        {usage.totalFiles} files · {usage.mediaRows} in the library
+      </p>
     </div>
   );
 }

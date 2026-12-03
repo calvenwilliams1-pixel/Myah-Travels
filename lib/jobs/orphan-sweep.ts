@@ -29,8 +29,17 @@ import { isPathReferenced, normalizeRel } from "./portal-purge";
  *
  * A file with a media row is a library asset (Media page /
  * Photos library), never an orphan — replaced segment/stay
- * photos therefore never appear here; whether they should ever
- * leave the library is HELD-FOR-CONSENSUS (fix log #64).
+ * photos therefore never appear here. That is DECIDED, not
+ * pending (consensus E2-a, 2026-12-03: keep the library model,
+ * no auto-unlink; revisit trigger in lib/media/invariant.test.ts).
+ *
+ * Hidden (soft-deleted) media rows still count as references:
+ * isPathReferenced checks for ANY media row with the path,
+ * regardless of deletedAt. A hidden photo's file is therefore
+ * never swept — hiding is a library-visibility state, and the
+ * photo may be un-hidden or still served to live portals.
+ * Pinned by orphan-sweep.test.ts ("a hidden media row still
+ * counts as a reference").
  *
  * tsx constraint: loaded by scripts/sweep-orphan-uploads.ts via
  * tsx, whose CJS loader cannot resolve ESM-only deps

@@ -57,6 +57,22 @@ async function seedMediaRow(filePath: string, folder: string): Promise<number> {
  * which now refuses itinerary photos. A new unlink site fails
  * this test on purpose: it needs a conscious review against live
  * references before it ships.
+ *
+ * E2-a DECISION (consensus, 2026-12-03): segment/stay photos that
+ * get replaced or removed STAY in the Photos library — no
+ * auto-unlink, no row deletion. They are reusable library assets
+ * Myah picks from on later trips (guardPhotoPath requires the
+ * row), and auto-deleting on replace would silently destroy
+ * assets she may reuse. The orphan sweep only ever removes files
+ * with no row and no reference. Disk growth is watched via the
+ * Storage cards (getStorageUsage: bytes + file count + media row
+ * count, desktop + /m).
+ *
+ * REVISIT TRIGGER: if uploads pass ~5 GB, media rows pass ~2,000,
+ * or Myah reports the library feels cluttered, revisit — the
+ * agreed future shape is a bulk, previewed "Free up space" under
+ * settings/ops (candidates E2-b/E2-d), NOT per-photo delete
+ * buttons and NOT unlink-on-replace.
  */
 const UNLINK_ALLOWLIST = new Set([
   "lib/media/index.ts", // hardDeleteMedia (refuses itinerary-photos)
