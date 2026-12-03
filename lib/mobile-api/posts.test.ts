@@ -861,7 +861,7 @@ describe("patchPostComposite moveBlock", () => {
     const richContent = JSON.stringify({
       blocks: [
         { id: "t", type: "title", data: { text: "T", level: 1 } },
-        { id: "h", type: "hero", data: { imageUrl: "", alt: "" } },
+        { id: "h", type: "hero", data: { imageUrl: "/api/uploads/rich-hero.jpg", alt: "" } },
         { id: "qf", type: "quickFacts", data: { facts: [{ label: "A", value: "B" }] } },
         {
           id: "b1",
@@ -1027,7 +1027,7 @@ describe("patchPostComposite staged removal (R14)", () => {
     const richContent = JSON.stringify({
       blocks: [
         { id: "t", type: "title", data: { text: "T", level: 1 } },
-        { id: "h", type: "hero", data: { imageUrl: "", alt: "" } },
+        { id: "h", type: "hero", data: { imageUrl: "/api/uploads/rich-hero.jpg", alt: "" } },
         { id: "qf", type: "quickFacts", data: { facts: [{ label: "A", value: "B" }] } },
         {
           id: "b1",

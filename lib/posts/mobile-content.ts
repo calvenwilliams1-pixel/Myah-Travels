@@ -1,7 +1,9 @@
 // Mobile post content shape handling (/m/posts, migration 0042;
 // templates dual-version plan, 2026-11-30).
 //
-// posts.content is block JSON — { blocks: BlockData[], templateId } —
+// posts.content is block JSON — { blocks: BlockData[], templateId,
+// requiredSections? } — where requiredSections is the publishability
+// snapshot written at create (pass4-seams R6), preserved by every save.
 // where a "body" block carries TipTap JSON in a versioned envelope
 // (see lib/editor/body-content.ts). The phone editor edits the FIRST
 // body block's TipTap doc inline plus the title and cover; later
@@ -36,6 +38,11 @@ import {
 } from "@/lib/editor/body-content";
 import type { BlockData } from "@/types/blocks";
 import { isEditablePhoneBlockType } from "@/lib/blocks/limits";
+import {
+  parseRequiredSections,
+  withRequiredSections,
+  type RequiredSection,
+} from "@/lib/blocks/validate";
 
 export type TipTapDoc = {
   type: "doc";
@@ -47,6 +54,8 @@ export type MobileContentParse =
   | {
       kind: "blocks";
       templateId: string;
+      /** Publishability snapshot from the envelope; null = none stored. */
+      requiredSections: RequiredSection[] | null;
       blocks: BlockData[];
       bodyIndex: number;
       doc: TipTapDoc;
@@ -156,6 +165,8 @@ export interface PhoneShape {
   lockedBlockIds: string[];
   /** Per-body phone roles (multi-body plan); [] for non-block shapes. */
   bodyRoles: BodyRoleEntry[];
+  /** Publishability snapshot from the envelope; null = none stored. */
+  requiredSections: RequiredSection[] | null;
 }
 
 function lockedIds(blocks: BlockData[], bodyIndex: number): string[] {
@@ -182,6 +193,7 @@ export function classifyForPhone(raw: string): PhoneShape {
     doc: null,
     lockedBlockIds: [],
     bodyRoles: [],
+    requiredSections: null,
   };
 
   if (!raw || !raw.trim()) {
@@ -227,19 +239,22 @@ export function classifyForPhone(raw: string): PhoneShape {
     typeof (parsed as { templateId?: unknown }).templateId === "string"
       ? ((parsed as { templateId: string }).templateId as string)
       : "story";
+  const requiredSections = parseRequiredSections(
+    (parsed as { requiredSections?: unknown }).requiredSections
+  );
 
   const titleCount = blocks.filter((b) => b.type === "title").length;
   const heroCount = blocks.filter((b) => b.type === "hero").length;
   const bodyIndex = blocks.findIndex((b) => b.type === "body");
 
   if (titleCount > 1) {
-    return { ...base, reason: "multiple_title", templateId, blocks };
+    return { ...base, reason: "multiple_title", templateId, blocks, requiredSections };
   }
   if (heroCount > 1) {
-    return { ...base, reason: "multiple_hero", templateId, blocks };
+    return { ...base, reason: "multiple_hero", templateId, blocks, requiredSections };
   }
   if (bodyIndex < 0) {
-    return { ...base, reason: "no_body", templateId, blocks };
+    return { ...base, reason: "no_body", templateId, blocks, requiredSections };
   }
 
   const bodyBlock = blocks[bodyIndex];
@@ -258,6 +273,7 @@ export function classifyForPhone(raw: string): PhoneShape {
     doc,
     lockedBlockIds: lockedIds(blocks, bodyIndex),
     bodyRoles: classifyBodyRoles(blocks),
+    requiredSections,
   };
 }
 
@@ -276,6 +292,7 @@ export function parseMobilePostContent(raw: string): MobileContentParse {
     return {
       kind: "blocks",
       templateId: shape.templateId ?? "story",
+      requiredSections: shape.requiredSections,
       blocks: shape.blocks,
       bodyIndex: shape.bodyIndex,
       doc: shape.doc,
@@ -408,7 +425,13 @@ export function buildMobilePostContent(
     featuredImageUrl: input.featuredImageUrl,
   });
 
-  return JSON.stringify({ blocks, templateId: parsed.templateId });
+  return JSON.stringify({
+    blocks,
+    templateId: parsed.templateId,
+    ...(parsed.requiredSections
+      ? { requiredSections: parsed.requiredSections }
+      : {}),
+  });
 }
 
 /**
@@ -668,6 +691,9 @@ export function applyPhonePatch(
     content: JSON.stringify({
       blocks: result.blocks,
       templateId: shape.templateId ?? "story",
+      ...(shape.requiredSections
+        ? { requiredSections: shape.requiredSections }
+        : {}),
     }),
     before: shape.blocks,
     after: result.blocks,
@@ -1104,34 +1130,59 @@ export function assertPreserved(
 
 /**
  * Envelope guard: a phone patch must never change the post's
- * templateId. applyPhonePatch rebuilds the envelope from the
- * classified shape, so this holds by construction — the check
- * exists so a future regression is a loud 500, not silent drift.
+ * templateId or its required-section snapshot (pass4-seams R6).
+ * applyPhonePatch rebuilds the envelope from the classified shape,
+ * so this holds by construction — the check exists so a future
+ * regression is a loud 500, not silent drift.
  */
 export function assertTemplatePreserved(
   beforeContent: string,
   afterContent: string
 ): void {
-  if (
-    classifyForPhone(beforeContent).templateId !==
-    classifyForPhone(afterContent).templateId
-  ) {
+  const before = classifyForPhone(beforeContent);
+  const after = classifyForPhone(afterContent);
+  if (before.templateId !== after.templateId) {
     throw new Error("preservation: templateId changed");
   }
+  if (
+    JSON.stringify(before.requiredSections) !==
+    JSON.stringify(after.requiredSections)
+  ) {
+    throw new Error("preservation: requiredSections changed");
+  }
 }
+
+/**
+ * Required sections for the default phone create: it seeds exactly
+ * a title + body (not a template's block set), so those two are
+ * its required sections — the same bar the phone has always
+ * applied (title + words), now recorded as the post's snapshot
+ * (pass4-seams R6). Labels match the story starter's.
+ */
+const DEFAULT_REQUIRED_SECTIONS: RequiredSection[] = [
+  { type: "title", label: "Article Title" },
+  { type: "body", label: "Main Content" },
+];
 
 /** Content for a brand-new phone-created post. */
 export function createMobilePostContent(title: string): string {
   const parsed = parseMobilePostContent("");
   if (parsed.kind !== "blocks") {
     // Unreachable: "" always parses as blocks.
-    return JSON.stringify({ blocks: [], templateId: "story" });
+    return JSON.stringify({
+      blocks: [],
+      templateId: "story",
+      requiredSections: DEFAULT_REQUIRED_SECTIONS,
+    });
   }
-  return buildMobilePostContent(parsed, {
-    title,
-    doc: emptyDoc(),
-    featuredImageUrl: null,
-  });
+  return withRequiredSections(
+    buildMobilePostContent(parsed, {
+      title,
+      doc: emptyDoc(),
+      featuredImageUrl: null,
+    }),
+    DEFAULT_REQUIRED_SECTIONS
+  );
 }
 
 // ---------------------------------------------------------------------

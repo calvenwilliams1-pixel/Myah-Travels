@@ -18,7 +18,7 @@
 import { and, desc, eq, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { posts, postTags, postVersions, revisions, tags } from "@/drizzle/schema";
+import { posts, postTags, postVersions, revisions, tags, templates } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import { generateSlug, normaliseTagName } from "@/lib/content";
 import { cleanSocialUrl } from "@/lib/social";
@@ -58,9 +58,16 @@ import {
   type RestoreHistory,
 } from "@/lib/blocks/schemas";
 import type { BlockData, Template } from "@/types/blocks";
-import { getEditorTemplates } from "@/lib/blocks/template-store";
+import {
+  getEditorTemplates,
+  resolveTemplateFromRows,
+} from "@/lib/blocks/template-store";
+import { envelopeFromContent } from "@/lib/blocks/validate";
 import { restoreDeletedPost } from "@/lib/posts/restore";
-import { postContentHasWords } from "@/lib/posts/readiness";
+import {
+  missingPublishSections,
+  postContentHasWords,
+} from "@/lib/posts/readiness";
 import { logTxActivity, type ActivityActor } from "@/lib/logging";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -974,6 +981,17 @@ export function patchPostComposite(
         "This post is scheduled to go live. It needs words before it can publish."
       );
     }
+    const missingSections = missingPublishSections(
+      nextContent,
+      fallbackTemplateFor(tx, nextContent)
+    );
+    if (missingSections.length > 0) {
+      throw new MobileApiError(
+        422,
+        "validation_failed",
+        `This post is scheduled to go live. It still needs: ${missingSections.join(", ")} before it can publish.`
+      );
+    }
   }
 
   const updated = applyUpdate(tx, row, input.expectedRevision, patch);
@@ -1091,6 +1109,44 @@ function contentHasWords(row: PostRow): boolean {
   return postContentHasWords(row.content);
 }
 
+/**
+ * The current template for a post WITHOUT a required-section
+ * snapshot (pass4-seams R6 fallback — today's desktop behaviour).
+ * Returns null when the post carries a snapshot (the snapshot
+ * governs, no template read needed) or the content is not
+ * block-shaped. Resolved synchronously inside the transaction
+ * from the templates table + starters.
+ */
+function fallbackTemplateFor(tx: Tx, content: string): Template | null {
+  const env = envelopeFromContent(content);
+  if (!env || env.requiredSections) return null;
+  const rows = tx
+    .select()
+    .from(templates)
+    .where(eq(templates.contentType, "post"))
+    .all();
+  return resolveTemplateFromRows(rows, env.templateId);
+}
+
+/** Refuse a publish/schedule when required sections are unfilled. */
+function assertSectionsFilled(
+  tx: Tx,
+  row: PostRow,
+  verb: "publish" | "schedule it"
+): void {
+  const missing = missingPublishSections(
+    row.content,
+    fallbackTemplateFor(tx, row.content)
+  );
+  if (missing.length > 0) {
+    throw new MobileApiError(
+      422,
+      "validation_failed",
+      `This post still needs: ${missing.join(", ")}. Fill those in, then ${verb}.`
+    );
+  }
+}
+
 export function publishPostComposite(
   tx: Tx,
   id: number,
@@ -1120,6 +1176,7 @@ export function publishPostComposite(
       "Write something first, then publish."
     );
   }
+  assertSectionsFilled(tx, row, "publish");
 
   const parsed = parseMobilePostContent(row.content);
   const excerpt =
@@ -1293,6 +1350,7 @@ export function schedulePostComposite(
       "Write something first, then schedule it."
     );
   }
+  assertSectionsFilled(tx, row, "schedule it");
 
   const parsed = parseMobilePostContent(row.content);
   const excerpt =

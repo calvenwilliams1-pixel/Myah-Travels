@@ -9,7 +9,13 @@ import { Card } from "@/components/ui/Card";
 import { getPostAction, updatePostAction, getPostTagsAction } from "../actions";
 import TagInput from "@/components/editor/TagInput";
 import type { Template, BlockData } from "@/types/blocks";
-import { validateRequiredBlocks } from "@/lib/blocks/validate";
+import {
+  missingRequiredSections,
+  requiredSectionsOf,
+  snapshotFromContent,
+  validateRequiredBlocks,
+  type RequiredSection,
+} from "@/lib/blocks/validate";
 import { writeDraft, readDraft, clearDraft } from "@/lib/drafts";
 import {
   isoToZonedInputValue,
@@ -32,6 +38,8 @@ interface EditPostFormProps {
 interface BlockContentShape {
   blocks: BlockData[];
   templateId: string;
+  /** Required-section snapshot stored in the content (R6); null = none. */
+  requiredSections: RequiredSection[] | null;
 }
 
 interface PostSnapshot {
@@ -48,7 +56,7 @@ interface PostSnapshot {
 
 function parseContent(raw: string): BlockContentShape {
   if (!raw || !raw.trim()) {
-    return { blocks: [], templateId: "story" };
+    return { blocks: [], templateId: "story", requiredSections: null };
   }
   try {
     const parsed = JSON.parse(raw);
@@ -56,12 +64,13 @@ function parseContent(raw: string): BlockContentShape {
       return {
         blocks: parsed.blocks,
         templateId: parsed.templateId ?? "story",
+        requiredSections: snapshotFromContent(raw),
       };
     }
   } catch {
     // Not JSON — legacy TipTap content or plain text. Start fresh.
   }
-  return { blocks: [], templateId: "story" };
+  return { blocks: [], templateId: "story", requiredSections: null };
 }
 
 export default function EditPostForm({ postId, templates, onSaveAsTemplate }: EditPostFormProps) {
@@ -71,6 +80,11 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
   const [content, setContent] = useState("");
   const [blocks, setBlocks] = useState<BlockData[]>([]);
   const [templateId, setTemplateId] = useState("story");
+  // Publishability snapshot from the loaded post (R6). The server
+  // carries it forward on save; the client only mirrors it for
+  // the publish check so the two never disagree.
+  const [requiredSections, setRequiredSections] =
+    useState<RequiredSection[] | null>(null);
   const [excerpt, setExcerpt] = useState("");
   const [instagramUrl, setInstagramUrl] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
@@ -116,6 +130,7 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
           const shape = parseContent(post.content);
           setBlocks(shape.blocks);
           setTemplateId(shape.templateId);
+          setRequiredSections(shape.requiredSections);
           setContent(post.content);
           setExcerpt(post.excerpt || "");
           setInstagramUrl(post.instagramUrl || "");
@@ -171,10 +186,15 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
       return false;
     }
 
-    // Publish validation: all required blocks must be present and non-empty
+    // Publish validation: all required blocks must be present and
+    // non-empty — against the post's snapshot when it has one
+    // (R6), else the current template (legacy posts). Mirrors the
+    // server check in updatePostAction.
     if (status === "published" || status === "scheduled") {
       const currentTemplate = templates.find((t) => t.id === templateId) ?? null;
-      const missing = validateRequiredBlocks(blocks, currentTemplate);
+      const missing = requiredSections
+        ? missingRequiredSections(blocks, requiredSections)
+        : validateRequiredBlocks(blocks, currentTemplate);
       if (missing.length > 0) {
         if (automatic) {
           setSaveNote(
@@ -301,6 +321,15 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
     if (!pendingDraft) return;
     setTitle(pendingDraft.title);
     const shape = parseContent(pendingDraft.content);
+    // A draft that switched templates re-bases the snapshot like
+    // the server does; a same-template draft keeps the loaded one.
+    if (shape.templateId !== templateId) {
+      setRequiredSections(
+        requiredSectionsOf(
+          templates.find((t) => t.id === shape.templateId) ?? null
+        )
+      );
+    }
     setBlocks(shape.blocks);
     setTemplateId(shape.templateId);
     setContent(pendingDraft.content);
@@ -431,6 +460,20 @@ export default function EditPostForm({ postId, templates, onSaveAsTemplate }: Ed
           initialBlocks={blocks}
           initialTemplateId={templateId}
           onChange={(newBlocks, newTemplateId) => {
+            // Explicit template switch (id changed + blocks reset)
+            // re-bases the snapshot, mirroring the server merge;
+            // save-as-template keeps the blocks, so it keeps the
+            // snapshot too (R6).
+            if (
+              newTemplateId !== templateId &&
+              JSON.stringify(newBlocks) !== JSON.stringify(blocks)
+            ) {
+              setRequiredSections(
+                requiredSectionsOf(
+                  templates.find((t) => t.id === newTemplateId) ?? null
+                )
+              );
+            }
             setBlocks(newBlocks);
             setTemplateId(newTemplateId);
             setContent(JSON.stringify({ blocks: newBlocks, templateId: newTemplateId }));

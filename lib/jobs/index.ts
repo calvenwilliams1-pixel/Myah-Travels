@@ -164,8 +164,11 @@ export async function publishScheduledPosts() {
     // Re-validate readiness before publishing (bug-hunt
     // pass1-booking R4): scheduling checked title + words at
     // schedule time, but a post emptied afterwards must not go
-    // live empty. A due post that fails stays scheduled — fix
-    // the words and the next tick publishes it. Never deleted,
+    // live empty. postReadyToPublish also enforces the post's
+    // required-section snapshot (pass4-seams R6) — no template is
+    // passed, so legacy posts without a snapshot keep the
+    // title + words bar. A due post that fails stays scheduled —
+    // fix the words and the next tick publishes it. Never deleted,
     // never silently published.
     const ready = due.filter((p) => postReadyToPublish(p));
     const skipped = due.length - ready.length;

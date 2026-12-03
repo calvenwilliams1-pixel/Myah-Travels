@@ -7,8 +7,16 @@ import { db } from "@/lib/db";
 import { restoreDeletedPost } from "@/lib/posts/restore";
 import { postTransitionAction } from "@/lib/posts/transition";
 import { validatePost, validatePostUpdate } from "@/lib/security";
-import { validateRequiredBlocks } from "@/lib/blocks/validate";
+import {
+  envelopeFromContent,
+  validateRequiredBlocks,
+} from "@/lib/blocks/validate";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
+import {
+  mergeSnapshotForSave,
+  stampSnapshotForCreate,
+} from "@/lib/posts/snapshot-merge";
+import { missingPublishSections } from "@/lib/posts/readiness";
 import { logActivity } from "@/lib/logging";
 import { cleanSocialUrl } from "@/lib/social";
 
@@ -65,10 +73,25 @@ export async function createPostAction(formData: FormData) {
     scheduledAt = when.toISOString();
   }
 
+  // Snapshot the template's required sections into the new post
+  // (pass4-seams R6) so later template edits can't change this
+  // post's publishability. Creating straight to published/scheduled
+  // applies the same required-block bar as the edit path.
+  const templates = await getEditorTemplates();
+  const stampedContent = stampSnapshotForCreate(data.content, templates);
+  if (data.status === "published" || data.status === "scheduled") {
+    const missing = missingPublishSections(stampedContent);
+    if (missing.length > 0) {
+      return {
+        error: `Cannot publish — required blocks are empty: ${missing.join(", ")}`,
+      };
+    }
+  }
+
   const post = await createPost({
     title: data.title,
     slug: baseSlug,
-    content: data.content,
+    content: stampedContent,
     excerpt: data.excerpt,
     status: data.status,
     mode: (data.mode || "story") as "story" | "design",
@@ -163,26 +186,52 @@ export async function updatePostAction(
     }
   }
 
-  // Publish validation: all required blocks must be present and non-empty
+  const before = await getPostById(id);
+
+  // Required-section snapshot (pass4-seams R6): the editor sends
+  // { blocks, templateId } only, so merge the server-authoritative
+  // snapshot back in — carried forward from the stored post, or
+  // re-snapshotted on an explicit template switch.
+  const templates = await getEditorTemplates();
+  const effectiveContent = before
+    ? mergeSnapshotForSave(data.content, before.content, templates)
+    : data.content;
+
+  // Publish validation: all required blocks must be present and
+  // non-empty — against the post's snapshot when it has one, else
+  // the current template (legacy posts).
   if (data.status === "published" || data.status === "scheduled") {
-    try {
-      const parsed = JSON.parse(data.content);
-      const blocks = Array.isArray(parsed?.blocks) ? parsed.blocks : [];
-      const templateId = parsed?.templateId ?? "story";
-      const templates = await getEditorTemplates();
-      const template = templates.find((t) => t.id === templateId) ?? null;
-      const missing = validateRequiredBlocks(blocks, template);
+    const env = envelopeFromContent(effectiveContent);
+    if (env) {
+      const template =
+        templates.find((t) => t.id === (env.templateId ?? "story")) ?? null;
+      const missing = missingPublishSections(effectiveContent, template);
       if (missing.length > 0) {
         return {
           error: `Cannot publish — required blocks are empty: ${missing.join(", ")}`,
         };
       }
-    } catch {
-      // Content not block-shaped — skip block validation, let base validation handle it
+    } else {
+      // Non-block JSON (e.g. a legacy doc): keep the pre-R6
+      // behaviour — no blocks means every required section is
+      // missing. Unparseable content skips block validation and
+      // lets base validation handle it.
+      try {
+        const parsed = JSON.parse(effectiveContent);
+        const template =
+          templates.find((t) => t.id === (parsed?.templateId ?? "story")) ??
+          null;
+        const missing = validateRequiredBlocks([], template);
+        if (missing.length > 0) {
+          return {
+            error: `Cannot publish — required blocks are empty: ${missing.join(", ")}`,
+          };
+        }
+      } catch {
+        // Content not JSON — skip block validation
+      }
     }
   }
-
-  const before = await getPostById(id);
 
   let post;
   try {
@@ -190,7 +239,7 @@ export async function updatePostAction(
       id,
       {
         title: data.title,
-        content: data.content,
+        content: effectiveContent,
         excerpt: data.excerpt,
         status: data.status,
         instagramUrl,

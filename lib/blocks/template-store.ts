@@ -57,12 +57,12 @@ export async function saveTemplateToDb(template: Template): Promise<number> {
   return Number(result.lastInsertRowid);
 }
 
-export async function loadTemplatesFromDb(): Promise<Template[]> {
-  const result = await db
-    .select()
-    .from(templates)
-    .where(eq(templates.contentType, "post"));
+export type TemplateRow = typeof templates.$inferSelect;
 
+/** Pure merge of stored template rows over the starters — shared by
+ *  the async loader and the synchronous resolver used inside
+ *  publish/schedule transactions (bug-hunt pass4-seams R6). */
+export function templatesFromDbRows(result: TemplateRow[]): Template[] {
   const dbTemplates: Template[] = result
     .map((t): Template | null => {
       try {
@@ -95,6 +95,31 @@ export async function loadTemplatesFromDb(): Promise<Template[]> {
   const customTemplates = dbTemplates.filter((t) => !starterIds.has(t.id));
 
   return [...overriddenStarters, ...customTemplates];
+}
+
+export async function loadTemplatesFromDb(): Promise<Template[]> {
+  const result = await db
+    .select()
+    .from(templates)
+    .where(eq(templates.contentType, "post"));
+
+  return templatesFromDbRows(result);
+}
+
+/**
+ * Resolve one template from rows already loaded (e.g. inside a
+ * transaction), with the same starter fallback as
+ * getEditorTemplates. Unknown ids resolve to null — the desktop
+ * publish check's behaviour (no template = no section rules).
+ */
+export function resolveTemplateFromRows(
+  rows: TemplateRow[],
+  templateId: string | null
+): Template | null {
+  if (!templateId) return null;
+  const merged = templatesFromDbRows(rows);
+  const all = merged.length > 0 ? merged : STARTER_TEMPLATES;
+  return all.find((t) => t.id === templateId) ?? null;
 }
 
 export async function deleteTemplateFromDb(templateId: string): Promise<void> {

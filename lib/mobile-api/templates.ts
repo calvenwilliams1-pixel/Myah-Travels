@@ -31,6 +31,7 @@ import {
   seedBlocksForTemplate,
   templateSeedTypes,
 } from "@/lib/templates/seed";
+import { requiredSectionsOf } from "@/lib/blocks/validate";
 import type { BlockType, Template } from "@/types/blocks";
 
 export { templateSeedTypes };
@@ -428,7 +429,14 @@ export async function prepareTemplatePostContent(
     title,
     bodyDoc: emptyDoc(),
   });
-  return JSON.stringify({ blocks, templateId: template.id });
+  // Snapshot the template's required sections into the post
+  // (pass4-seams R6): publishability is fixed at create, so a
+  // later template edit cannot change this post's bar.
+  return JSON.stringify({
+    blocks,
+    templateId: template.id,
+    requiredSections: requiredSectionsOf(template),
+  });
 }
 
 /**
@@ -451,7 +459,10 @@ export function prepareBlankPostContent(title: string): string {
       },
     },
   ];
-  return JSON.stringify({ blocks, templateId: "blank" });
+  // Blank start: no required sections beyond the title + words
+  // bar — recorded as an empty snapshot so the story fallback
+  // never applies to it (pass4-seams R6).
+  return JSON.stringify({ blocks, templateId: "blank", requiredSections: [] });
 }
 
 // ---------------------------------------------------------------------
