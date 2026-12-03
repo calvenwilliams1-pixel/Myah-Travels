@@ -165,6 +165,8 @@ export default function PhotoField({
           if (f) void handleFile(f);
         }}
       />
+      {/* Action buttons carry min-h-11 (44px touch targets, bug-hunt pass3 R2) —
+          the cover-photo row is Myah's primary /m editing control. */}
       {showThumb ? (
         <div className="flex items-center gap-3">
           <PhotoCard
@@ -178,7 +180,7 @@ export default function PhotoField({
               type="button"
               disabled={busy}
               onClick={() => inputRef.current?.click()}
-              className="text-sm text-primary hover:underline disabled:opacity-50"
+              className="inline-flex min-h-11 items-center px-1 text-sm text-primary hover:underline disabled:opacity-50"
             >
               {busy ? "Uploading…" : "Replace"}
             </button>
@@ -187,7 +189,7 @@ export default function PhotoField({
                 type="button"
                 disabled={busy}
                 onClick={() => setPickerOpen(true)}
-                className="text-sm text-primary hover:underline disabled:opacity-50"
+                className="inline-flex min-h-11 items-center px-1 text-sm text-primary hover:underline disabled:opacity-50"
               >
                 Choose saved
               </button>
@@ -196,7 +198,7 @@ export default function PhotoField({
               type="button"
               disabled={busy}
               onClick={() => onChange(null)}
-              className="text-sm text-danger hover:underline disabled:opacity-50"
+              className="inline-flex min-h-11 items-center px-1 text-sm text-danger hover:underline disabled:opacity-50"
             >
               Remove
             </button>
@@ -208,7 +210,7 @@ export default function PhotoField({
             type="button"
             disabled={busy}
             onClick={() => inputRef.current?.click()}
-            className="flex-1 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            className="flex-1 min-h-11 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50 inline-flex items-center justify-center gap-2"
           >
             {busy ? "Uploading…" : (<><ImagePlus size={16} strokeWidth={1.75} aria-hidden="true" /> Add photo</>)}
           </button>
@@ -217,7 +219,7 @@ export default function PhotoField({
               type="button"
               disabled={busy}
               onClick={() => setPickerOpen(true)}
-              className="flex-1 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50"
+              className="flex-1 min-h-11 py-2 text-sm border border-dashed border-ui-border-strong rounded-ui text-ui-muted hover:border-primary hover:text-primary disabled:opacity-50 inline-flex items-center justify-center"
             >
               Choose saved photo
             </button>
