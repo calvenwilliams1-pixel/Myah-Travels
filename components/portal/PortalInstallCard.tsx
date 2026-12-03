@@ -28,23 +28,65 @@ export function isStandalone(): boolean {
   );
 }
 
-export function isIOS(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /iPhone|iPad|iPod/i.test(navigator.userAgent);
-}
+/** Third-party iOS browsers: WebKit shells that still can't install PWAs. */
+const IOS_THIRD_PARTY_BROWSER = /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i;
 
 /** In-app webviews (Gmail, WhatsApp, Messenger…) can't install PWAs. */
+const IN_APP_BROWSER = /FBAN|FBAV|Instagram|WhatsApp|Line\/|MicroMessenger|; wv\)|GSA\//i;
+
+export type IOSInstallKind = "safari" | "needs-safari" | "none";
+
+/**
+ * Which install guidance an iOS visitor can actually follow (pwa R10).
+ *
+ * Only Safari proper can Add to Home Screen. Safari proper always
+ * carries both `Version/` and `Safari/` and none of the third-party
+ * or in-app tokens. Everything else on an iOS device — Chrome,
+ * Firefox, Edge, Opera, DuckDuckGo, and in-app webviews (which drop
+ * `Safari/` or `Version/`) — cannot install, so it gets plain
+ * open-in-Safari guidance instead of steps that can't work.
+ * Conservative by design: when unsure, generic guidance beats wrong
+ * guidance. Installed (standalone) visitors never reach this — the
+ * standalone branch returns first, which also covers the home-screen
+ * app's webview-shaped UA.
+ */
+export function classifyIOSInstall(
+  ua: string,
+  opts: { platform?: string; maxTouchPoints?: number } = {}
+): IOSInstallKind {
+  const iosDevice =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    // iPadOS in desktop-site mode reports a Macintosh UA; touch
+    // points separate a real iPad from a Mac (Macs report 0).
+    (opts.platform === "MacIntel" && (opts.maxTouchPoints ?? 0) > 1);
+  if (!iosDevice) return "none";
+  const safariProper =
+    /Version\//i.test(ua) &&
+    /Safari\//i.test(ua) &&
+    !IOS_THIRD_PARTY_BROWSER.test(ua) &&
+    !IN_APP_BROWSER.test(ua);
+  return safariProper ? "safari" : "needs-safari";
+}
+
+export function currentIOSInstallKind(): IOSInstallKind {
+  if (typeof navigator === "undefined") return "none";
+  return classifyIOSInstall(navigator.userAgent, {
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+  });
+}
+
+export function isIOS(): boolean {
+  return currentIOSInstallKind() !== "none";
+}
+
 export function isInAppBrowser(): boolean {
   if (typeof navigator === "undefined") return false;
-  return /FBAN|FBAV|Instagram|WhatsApp|Line\/|MicroMessenger|; wv\)|GSA\//i.test(
-    navigator.userAgent
-  );
+  return IN_APP_BROWSER.test(navigator.userAgent);
 }
 
 export function isIOSSafari(): boolean {
-  if (!isIOS() || isInAppBrowser()) return false;
-  // Safari proper: has "Safari" but none of the third-party iOS browser tokens.
-  return /Safari/i.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(navigator.userAgent);
+  return currentIOSInstallKind() === "safari";
 }
 
 /** "just now / Xm ago / Xh ago / <date>" for the saved-offline chip. */
@@ -92,7 +134,8 @@ function writeFlag(key: string): void {
  *   confirms the cache, with a remove-from-device escape hatch.
  * - Android/Chrome: native install prompt behind the label button.
  * - iOS Safari: 3-step Share → Add to Home Screen sheet.
- * - iOS in-app browser: open-in-Safari guidance + copy link.
+ * - iOS non-Safari (third-party browsers + in-app webviews):
+ *   open-in-Safari guidance + copy link (pwa R10).
  * - Departure within 7 days and not yet saved: a nudge banner
  *   above the card (separately dismissible).
  */
@@ -402,13 +445,12 @@ export default function PortalInstallCard({
 
   if (dismissed || installedFlag) return nudge;
 
-  const ios = isIOS();
-  const inApp = isInAppBrowser();
-  const iosSafari = isIOSSafari();
+  const iosKind = currentIOSInstallKind();
 
-  // Nothing actionable on this browser: desktop without a deferred
-  // prompt, or a non-Safari iOS browser. The nudge may still show.
-  if (!deferred && !iosSafari && !(ios && inApp)) return nudge;
+  // Nothing actionable on this browser: not iOS and no deferred
+  // prompt (desktop, or Android before the prompt fires). The
+  // nudge may still show. Dismissal above still wins on iOS.
+  if (!deferred && iosKind === "none") return nudge;
 
   return (
     <div>
@@ -423,10 +465,11 @@ export default function PortalInstallCard({
           ×
         </button>
 
-        {ios && inApp ? (
+        {iosKind === "needs-safari" ? (
           <div>
             <p className="mb-3 pr-8 text-sm text-gray-800">
-              Open this page in Safari to save your trip offline.
+              To save this trip offline, open this page in Safari, then tap
+              Share → Add to Home Screen.
             </p>
             <button
               type="button"
@@ -436,7 +479,7 @@ export default function PortalInstallCard({
               {copied ? "Link copied" : "Copy link"}
             </button>
           </div>
-        ) : iosSafari ? (
+        ) : iosKind === "safari" ? (
           <div>
             <p className="mb-3 pr-8 text-sm text-gray-800">
               Save this trip to your home screen so it works offline, even
