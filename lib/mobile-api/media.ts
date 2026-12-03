@@ -217,9 +217,10 @@ export function mediaDetailPayload(
     path: row.filePath,
     thumbPath: libraryThumbPath(row.filePath),
     previewPath: photoVariantPath(row.filePath),
-    // Same derivation as the picker payload: alt reaches client
-    // views, so fill from label, then file name, when unset.
-    alt: row.altText || row.caption || row.fileName || null,
+    // Same rule as the picker payload (pass4-uploads R6): alt is
+    // explicit-only. The label and file name stay admin-side; no
+    // explicit alt -> null (decorative).
+    alt: row.altText || null,
     label: row.caption,
     category: normalizePhotoCategory(row.category),
     hidden: row.deletedAt != null,

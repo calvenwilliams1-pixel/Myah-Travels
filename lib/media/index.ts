@@ -757,11 +757,12 @@ function toLibraryItem(
     id: row.id,
     path: row.filePath,
     thumbPath: libraryThumbPath(row.filePath),
-    // Alt derivation (media build Slice 0): the picker's alt flows
-    // into segment/stay imageAlt and reaches client views, so fill
-    // it from the label, then the original file name, when no
-    // explicit alt was ever set. Invisible when alt is already set.
-    alt: row.altText || row.caption || row.fileName || null,
+    // Alt is explicit-only (pass4-uploads R6): the picker's alt
+    // flows into segment/stay imageAlt and reaches client views,
+    // so the admin-side label and the original file name must
+    // never stand in for it. No explicit alt -> null, which every
+    // renderer shows as decorative (empty alt).
+    alt: row.altText || null,
     category: normalizePhotoCategory(row.category),
     label: row.caption,
     tags: [...tags].sort(),

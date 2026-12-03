@@ -206,13 +206,30 @@ describe("patchMediaComposite", () => {
     expect(JSON.parse(mine[0].details!).via).toBe("m");
   });
 
-  it("alt in the payload derives altText → caption → fileName", async () => {
+  it("alt in the payload is explicit-only: caption and fileName never leak (R6)", async () => {
     const withAlt = await seedPhoto({ altText: "Real alt", caption: "Label" });
     expect(tx((t) => getMediaDetailTx(t, withAlt)).alt).toBe("Real alt");
     const withCaption = await seedPhoto({ caption: "Label only" });
-    expect(tx((t) => getMediaDetailTx(t, withCaption)).alt).toBe("Label only");
+    const captionDetail = tx((t) => getMediaDetailTx(t, withCaption));
+    expect(captionDetail.alt).toBeNull();
+    // The label itself still reaches the admin detail payload.
+    expect(captionDetail.label).toBe("Label only");
     const bare = await seedPhoto({});
-    expect(tx((t) => getMediaDetailTx(t, bare)).alt).toMatch(/\.jpg$/);
+    expect(tx((t) => getMediaDetailTx(t, bare)).alt).toBeNull();
+    const emptyAlt = await seedPhoto({ altText: "", caption: "Label" });
+    expect(tx((t) => getMediaDetailTx(t, emptyAlt)).alt).toBeNull();
+  });
+
+  it("picker list alt is explicit-only too, so a pick stores no caption as imageAlt (R6)", async () => {
+    const withAlt = await seedPhoto({ altText: "Real alt", caption: "Label" });
+    const withCaption = await seedPhoto({ caption: "Label only" });
+    const bare = await seedPhoto({});
+    const list = await listItineraryPhotos({ limit: 48 });
+    const byId = new Map(list.items.map((i) => [i.id, i]));
+    expect(byId.get(withAlt)?.alt).toBe("Real alt");
+    expect(byId.get(withCaption)?.alt).toBeNull();
+    expect(byId.get(withCaption)?.label).toBe("Label only");
+    expect(byId.get(bare)?.alt).toBeNull();
   });
 });
 
