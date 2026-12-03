@@ -4,14 +4,15 @@ import { getSegmentById, duplicateSegment } from "@/lib/itineraries";
 import { recordOperation, OPERATION_TYPES } from "@/lib/operations/record";
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
   const original = await getSegmentById(id);
   if (!original) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const copy = await duplicateSegment(id);
+  const copy = await duplicateSegment(id, actor);
   if (!copy) return NextResponse.json({ error: "Duplicate failed" }, { status: 500 });
 
   recordOperation(OPERATION_TYPES.DUPLICATE_SEGMENT, [copy.id], { sourceId: id });

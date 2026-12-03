@@ -42,7 +42,7 @@ export async function POST(
       endpoint: `POST /api/m/itineraries/${itineraryId}/segments`,
       userId: user.id,
       body: input,
-      execute: (tx) => createSegmentComposite(tx, itineraryId, input),
+      execute: (tx) => createSegmentComposite(tx, itineraryId, input, { userId: user.id, via: "m" }),
     });
 
     // Suggestion memory: record after the transaction commits,

@@ -41,7 +41,7 @@ export async function POST(
       endpoint: `POST /api/m/posts/${postId}/schedule`,
       userId: user.id,
       body: input,
-      execute: (tx) => schedulePostComposite(tx, postId, input),
+      execute: (tx) => schedulePostComposite(tx, postId, input, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

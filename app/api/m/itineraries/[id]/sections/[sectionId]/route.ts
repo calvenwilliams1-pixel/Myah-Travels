@@ -49,7 +49,7 @@ export async function PATCH(
       endpoint: `PATCH /api/m/itineraries/${itineraryId}/sections/${sectionId}`,
       userId: user.id,
       body: input,
-      execute: () => updateSectionComposite(itineraryId, sectionId, input),
+      execute: () => updateSectionComposite(itineraryId, sectionId, input, { userId: user.id, via: "m" }),
     });
 
     if (!result.replayed && result.status >= 200 && result.status < 300 && oldValues) {
@@ -82,7 +82,7 @@ export async function DELETE(
       endpoint: `DELETE /api/m/itineraries/${itineraryId}/sections/${sectionId}`,
       userId: user.id,
       body: {},
-      execute: () => deleteSectionComposite(itineraryId, sectionId),
+      execute: () => deleteSectionComposite(itineraryId, sectionId, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

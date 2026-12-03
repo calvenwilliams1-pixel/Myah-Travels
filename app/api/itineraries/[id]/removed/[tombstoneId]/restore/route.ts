@@ -9,7 +9,8 @@ import { MobileApiError, undoTombstoneComposite } from "@/lib/mobile-api";
 // desktop editor. Reuses the phone's undo composite verbatim —
 // same restore semantics (original ids, legs included).
 export async function POST(req: NextRequest, { params }: { params: { id: string; tombstoneId: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const itineraryId = Number(params.id);
   const tombstoneId = Number(params.tombstoneId);
   if (!itineraryId || !tombstoneId) {
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
   }
 
   try {
-    const result = db.transaction((tx) => undoTombstoneComposite(tx, tombstoneId));
+    const result = db.transaction((tx) => undoTombstoneComposite(tx, tombstoneId, actor));
     return NextResponse.json(result.payload, { status: result.status });
   } catch (err) {
     if (err instanceof MobileApiError) {

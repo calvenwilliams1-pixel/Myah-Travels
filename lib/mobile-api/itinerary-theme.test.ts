@@ -12,7 +12,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 vi.mock("react", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -32,7 +32,7 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 process.env.SITE_URL = "https://mycaltravels.example.test";
 
 import { db } from "@/lib/db";
-import { idempotencyKeys, itineraries, portals } from "@/drizzle/schema";
+import { activityLog, idempotencyKeys, itineraries, portals } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
 import { createItinerary, getItineraryById, softDeleteItinerary } from "@/lib/itineraries";
 
@@ -218,5 +218,53 @@ describe("PATCH /api/m/itineraries/:id/theme (R8)", () => {
     expect(conflict.status).toBe(409);
     const row = await getItineraryById(itin.id);
     expect(row?.themePreset).toBe("Alpine");
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): the theme composite forwards
+// the actor into updateItinerary.
+// ---------------------------------------------------------------------
+
+describe("theme activity logging (Risky fix #47)", () => {
+  it("updateItineraryThemeComposite with an actor logs the change", async () => {
+    const { updateItineraryThemeComposite } = await import(
+      "./itinerary-theme"
+    );
+    const [portal] = await createPortal({
+      name: `Theme log test ${runId}-${Math.random()}`,
+    });
+    createdPortalIds.push(portal.id);
+    const [itinerary] = await createItinerary(portal.id, "Theme log trip");
+    createdItineraryIds.push(itinerary.id);
+
+    await updateItineraryThemeComposite(
+      itinerary.id,
+      { themePreset: "Coastal" },
+      { userId: 2, via: "m" }
+    );
+
+    const rows = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary"),
+          eq(activityLog.entityId, itinerary.id)
+        )
+      );
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].details ?? "{}")).toMatchObject({
+      via: "m",
+      changes: ["themePreset"],
+    });
+    await db
+      .delete(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary"),
+          eq(activityLog.entityId, itinerary.id)
+        )
+      );
   });
 });

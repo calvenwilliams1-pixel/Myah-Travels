@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { itineraries, portalItems, portalMagicLinks, portalMembers, portals } from "@/drizzle/schema";
+import { activityLog, itineraries, portalItems, portalMagicLinks, portalMembers, portals } from "@/drizzle/schema";
 import { getSectionsForItinerary } from "@/lib/itineraries";
 import { getPortalMembers } from "@/lib/portal";
 import { MobileApiError } from "./index";
@@ -93,5 +93,56 @@ describe("createTripComposite", () => {
     expect(() =>
       parseCreateTrip({ name: "X", departureDate: "2027-05-08", returnDate: "2027-05-01" })
     ).toThrow(MobileApiError);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): a phone-created trip logs the
+// itinerary create (the auto first section stays silent).
+// ---------------------------------------------------------------------
+
+describe("trip activity logging (Risky fix #47)", () => {
+  it("createTripComposite with an actor logs the itinerary create", async () => {
+    const name = `Trip log test ${Date.now()}-${Math.random()}`;
+    const res = await createTripComposite(
+      parseCreateTrip({
+        name,
+        departureDate: "2027-05-01",
+        returnDate: "2027-05-08",
+        travellerName: "Maria",
+        travellerEmail: "trip-log-test@example.com",
+      }),
+      { userId: 2, via: "m" }
+    );
+    const payload = res.payload as {
+      portal: { id: number };
+      itineraryId: number;
+    };
+    createdPortalIds.push(payload.portal.id);
+    createdItineraryIds.push(payload.itineraryId);
+
+    const rows = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary"),
+          eq(activityLog.entityId, payload.itineraryId)
+        )
+      );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actionType).toBe("create");
+    expect(JSON.parse(rows[0].details ?? "{}")).toMatchObject({
+      via: "m",
+      label: name,
+    });
+    await db
+      .delete(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary"),
+          eq(activityLog.entityId, payload.itineraryId)
+        )
+      );
   });
 });

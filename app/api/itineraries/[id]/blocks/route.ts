@@ -18,7 +18,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const itineraryId = Number(params.id);
   if (!itineraryId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -50,6 +51,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
   }
 
-  const block = await createBlock(parsed.data);
+  const block = await createBlock(parsed.data, actor);
   return NextResponse.json({ success: true, block });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

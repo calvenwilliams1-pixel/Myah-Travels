@@ -14,7 +14,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const itineraryId = Number(params.id);
   if (!itineraryId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const parsed = CreateSectionSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
 
-  const result = await createSection(itineraryId, parsed.data);
+  const result = await createSection(itineraryId, parsed.data, actor);
   // Change-only, allowlisted recording (title/base city only).
   await recordSectionSave(null, {
     title: parsed.data.title,

@@ -13,7 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const sectionId = Number(params.id);
   if (!sectionId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!parsed.success) return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
 
   try {
-    const result = await createDay(sectionId, parsed.data);
+    const result = await createDay(sectionId, parsed.data, actor);
     return NextResponse.json({ success: true, day: result[0] });
   } catch (err) { if (err instanceof AuthError) { return NextResponse.json({ error: err.message }, { status: err.status }); } 
     const message = err instanceof Error ? err.message : "Create failed";

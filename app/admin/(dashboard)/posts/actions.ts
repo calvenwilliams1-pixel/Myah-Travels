@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/auth";
 import { createPost, updatePost, getPostById, softDeletePost, updatePostTags, getPostTags, generateSlug } from "@/lib/content";
 import { db } from "@/lib/db";
 import { restoreDeletedPost } from "@/lib/posts/restore";
+import { postTransitionAction } from "@/lib/posts/transition";
 import { validatePost, validatePostUpdate } from "@/lib/security";
 import { validateRequiredBlocks } from "@/lib/blocks/validate";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
@@ -89,7 +90,12 @@ export async function createPostAction(formData: FormData) {
     actionType: "create",
     entityType: "post",
     entityId: post.id,
-    details: `Created post: ${post.title}`,
+    details:
+      post.status === "published"
+        ? `Created and published post: ${post.title}`
+        : post.status === "scheduled"
+          ? `Created and scheduled post: ${post.title}`
+          : `Created post: ${post.title}`,
   });
 
   return { postId: post.id };
@@ -176,6 +182,8 @@ export async function updatePostAction(
     }
   }
 
+  const before = await getPostById(id);
+
   let post;
   try {
     post = await updatePost(
@@ -211,12 +219,22 @@ export async function updatePostAction(
     await updatePostTags(id, data.tagNames);
   }
 
+  // A lifecycle move (publish/schedule/...) gets its own
+  // plain-words row instead of the generic update row
+  // (Risky fix #47); ordinary edits log exactly as before.
+  const transition = postTransitionAction(
+    before?.status,
+    post.status,
+    (before?.scheduledAt ?? null) !== (post.scheduledAt ?? null)
+  );
   await logActivity({
     userId: Number(user.id),
-    actionType: "update",
+    actionType: transition ?? "update",
     entityType: "post",
     entityId: id,
-    details: `Updated post: ${post.title}`,
+    details: transition
+      ? JSON.stringify({ via: "desktop", label: post.title })
+      : `Updated post: ${post.title}`,
   });
 
   return { success: true, revision: post.revision };

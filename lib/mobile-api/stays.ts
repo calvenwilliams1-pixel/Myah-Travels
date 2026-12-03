@@ -13,6 +13,7 @@ import { readItineraryRevision } from "@/lib/itineraries/conflict";
 import { getCruiseLines, getResortBrands } from "@/lib/suggestions/statics";
 import { PhotoAltSchema, PhotoPathSchema } from "@/lib/itinerary-photos-shared";
 import { suggSchema } from "./sugg-schema";
+import type { ActivityActor } from "@/lib/logging";
 
 /**
  * Stays for /api/m (mobile full pass slice 5). Writes go through the
@@ -216,7 +217,8 @@ async function sectionForDate(itineraryId: number, date: string) {
 
 export async function createStayComposite(
   itineraryId: number,
-  input: StayInput
+  input: StayInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   const itin = await db
     .select()
@@ -228,7 +230,7 @@ export async function createStayComposite(
   }
   const section = await sectionForDate(itineraryId, input.checkInDate);
   const data = toStayData(input) as StayData;
-  const [stay] = await createStay(section.id, data);
+  const [stay] = await createStay(section.id, data, actor);
   return {
     status: 201,
     payload: { stay, itineraryRevision: await readItineraryRevision(itineraryId) },
@@ -238,7 +240,8 @@ export async function createStayComposite(
 export async function updateStayComposite(
   itineraryId: number,
   stayId: number,
-  input: PatchStayInput
+  input: PatchStayInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   const rows = await db
     .select()
@@ -282,7 +285,7 @@ export async function updateStayComposite(
   // no-values-to-set error.
   const updated =
     Object.keys(patch).length > 0
-      ? (await updateStay(stayId, patch as Partial<StayData>))[0]
+      ? (await updateStay(stayId, patch as Partial<StayData>, actor))[0]
       : stay;
   return {
     status: 200,
@@ -292,7 +295,8 @@ export async function updateStayComposite(
 
 export async function deleteStayComposite(
   itineraryId: number,
-  stayId: number
+  stayId: number,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   const rows = await db
     .select()
@@ -324,7 +328,7 @@ export async function deleteStayComposite(
       expiresAt,
     })
     .returning();
-  await deleteStay(stayId);
+  await deleteStay(stayId, actor);
   return { status: 200, payload: { deleted: true, tombstoneId: tombstone.id } };
 }
 

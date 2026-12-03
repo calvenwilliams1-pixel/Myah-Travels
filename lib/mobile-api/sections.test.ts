@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { itineraries, portals } from "@/drizzle/schema";
+import { activityLog, itineraries, portals } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
 import { createItinerary, createSection, getSectionsForItinerary } from "@/lib/itineraries";
 import { MobileApiError } from "./index";
@@ -132,5 +132,43 @@ describe("sections composites (slice D)", () => {
     expect(res.status).toBe(200);
     expect((res.payload as { deleted: boolean }).deleted).toBe(true);
     expect(await listSectionsForMobile(itinerary.id)).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): composites forward the actor.
+// ---------------------------------------------------------------------
+
+describe("section activity logging (Risky fix #47)", () => {
+  it("createSectionComposite with an actor writes a via-m row", async () => {
+    const { itinerary } = await makeTrip();
+    const res = await createSectionComposite(
+      itinerary.id,
+      parseCreateSection({ title: "Logged leg" }),
+      { userId: 2, via: "m" }
+    );
+    const section = (res.payload as { section: { id: number } }).section;
+    const rows = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary_section"),
+          eq(activityLog.entityId, section.id)
+        )
+      );
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].details ?? "{}")).toMatchObject({
+      via: "m",
+      label: "Logged leg",
+    });
+    await db
+      .delete(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary_section"),
+          eq(activityLog.entityId, section.id)
+        )
+      );
   });
 });

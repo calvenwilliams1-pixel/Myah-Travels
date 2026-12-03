@@ -5,7 +5,8 @@ import { getSectionsForItinerary, reorderSections } from "@/lib/itineraries";
 // Parity fix slice D: section reorder for the desktop editor
 // (the phone got it in the same slice; one shared writer).
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const itineraryId = Number(params.id);
   if (!itineraryId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "orderedIds required" }, { status: 400 });
   }
 
-  const result = await reorderSections(itineraryId, orderedIds as number[]);
+  const result = await reorderSections(itineraryId, orderedIds as number[], actor);
   if (!result) {
     return NextResponse.json({ error: "Section list is stale — reload and try again." }, { status: 409 });
   }

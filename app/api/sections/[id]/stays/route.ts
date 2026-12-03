@@ -14,7 +14,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const sectionId = Number(params.id);
   if (!sectionId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const parsed = CreateStaySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
 
-  const result = await createStay(sectionId, parsed.data);
+  const result = await createStay(sectionId, parsed.data, actor);
   // Suggestion memory: same change-only, allowlisted recording as
   // /api/m (stay name/address only, never notes). recordStaySave
   // swallows its own failures, so it can never fail the save.

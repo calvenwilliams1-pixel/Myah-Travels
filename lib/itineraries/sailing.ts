@@ -10,6 +10,7 @@ import {
 } from "./index";
 import { addDaysToISODate, daysBetweenISODate } from "./dates";
 import { sailingDayTitle } from "./sailingTitles";
+import { logActorActivity, type ActivityActor } from "@/lib/logging";
 
 /**
  * Phase 8 Batch 2 — "Lay out sailing days."
@@ -29,7 +30,8 @@ export interface SailingLayoutResult {
 export async function layoutSailingDays(
   sectionId: number,
   stayId: number,
-  ports: string[]
+  ports: string[],
+  actor?: ActivityActor
 ): Promise<SailingLayoutResult> {
   const stay = await getStayById(stayId);
   if (!stay) throw new Error("Stay not found");
@@ -100,5 +102,10 @@ export async function layoutSailingDays(
     }
   }
 
+  if (created + retitled > 0) {
+    await logActorActivity(actor, "update", "itinerary_section", sectionId, {
+      label: "sailing days",
+    });
+  }
   return { created, retitled };
 }

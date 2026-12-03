@@ -1,7 +1,8 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  activityLog,
   instructionSnippets,
   itineraries,
   itineraryBlocks,
@@ -422,5 +423,45 @@ describe("itinerary tools (slice D)", () => {
     const listed = await listSnippetsForMobile();
     const found = listed.find((s) => s.id === snippet.id);
     expect(found?.useCount).toBe(snippet.useCount + 1);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): composites forward the actor.
+// ---------------------------------------------------------------------
+
+describe("tools activity logging (Risky fix #47)", () => {
+  it("bulkAddComposite with an actor logs one batch row on the day", async () => {
+    const { itinerary, day } = await makeTrip();
+    const res = await bulkAddComposite(
+      itinerary.id,
+      parseBulkAdd({
+        date: "2027-03-04",
+        segments: [
+          { type: "activity", startTime: "08:00", endTime: "10:00", title: "Logged Museum" },
+        ],
+      }),
+      { userId: 2, via: "m" }
+    );
+    expect(res.status).toBe(201);
+    const rows = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary_day"),
+          eq(activityLog.entityId, day.id)
+        )
+      );
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].details ?? "{}").label).toContain("added 1");
+    await db
+      .delete(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary_day"),
+          eq(activityLog.entityId, day.id)
+        )
+      );
   });
 });

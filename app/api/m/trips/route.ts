@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
       endpoint: "POST /api/m/trips",
       userId: user.id,
       body: input,
-      execute: () => createTripComposite(input),
+      execute: () => createTripComposite(input, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

@@ -19,6 +19,11 @@ import {
 } from "@/lib/itinerary-photos-shared";
 import { resolvePhoto } from "@/lib/itinerary-photos";
 import { backfillMediaCaption, findMediaByPath } from "@/lib/media";
+import {
+  changedFieldKeys,
+  logActorActivity,
+  type ActivityActor,
+} from "@/lib/logging";
 
 /**
  * Guard for photo writes (desktop PATCH routes pass raw bodies):
@@ -89,8 +94,13 @@ export async function getItineraryById(id: number) {
   return result[0] ?? null;
 }
 
-export async function createItinerary(portalId: number, title: string, themePreset?: string) {
-  return db.insert(itineraries).values({
+export async function createItinerary(
+  portalId: number,
+  title: string,
+  themePreset?: string,
+  actor?: ActivityActor
+) {
+  const created = await db.insert(itineraries).values({
     portalId,
     title,
     themePreset: themePreset ?? null,
@@ -100,9 +110,11 @@ export async function createItinerary(portalId: number, title: string, themePres
     // the trip, and the itinerary default stays editable.
     timezone: "America/Toronto",
   }).returning();
+  await logActorActivity(actor, "create", "itinerary", created[0].id, { label: title });
+  return created;
 }
 
-export async function updateItinerary(id: number, data: { title?: string; themePreset?: string | null; fontPairing?: string | null; timezone?: string | null; themePack?: string | null; themeArt?: string | null }) {
+export async function updateItinerary(id: number, data: { title?: string; themePreset?: string | null; fontPairing?: string | null; timezone?: string | null; themePack?: string | null; themeArt?: string | null }, actor?: ActivityActor) {
   // Row-level changes bump the read-tracking revision too (bug-hunt
   // pass2 R3): the child-table triggers (0036) can't see writes to the
   // itineraries row itself, so a theme/font/title/timezone change was
@@ -115,20 +127,30 @@ export async function updateItinerary(id: number, data: { title?: string; themeP
     .where(eq(itineraries.id, id))
     .limit(1);
   if (!current) return [];
-  const changed = (Object.keys(data) as (keyof typeof data)[]).some(
-    (key) => data[key] !== undefined && data[key] !== current[key]
+  const changedKeys = changedFieldKeys(
+    data as Record<string, unknown>,
+    current as unknown as Record<string, unknown>
   );
-  if (!changed) return [current];
-  return db.update(itineraries)
+  if (changedKeys.length === 0) return [current];
+  const updated = await db.update(itineraries)
     .set({ ...data, revision: sql`${itineraries.revision} + 1`, updatedAt: new Date().toISOString() })
     .where(eq(itineraries.id, id))
     .returning();
+  await logActorActivity(actor, "update", "itinerary", id, { changes: changedKeys });
+  return updated;
 }
 
-export async function softDeleteItinerary(id: number) {
-  return db.update(itineraries)
+export async function softDeleteItinerary(id: number, actor?: ActivityActor) {
+  const [current] = await db.select().from(itineraries)
+    .where(eq(itineraries.id, id))
+    .limit(1);
+  const result = await db.update(itineraries)
     .set({ deletedAt: new Date().toISOString() })
     .where(eq(itineraries.id, id));
+  if (current) {
+    await logActorActivity(actor, "delete", "itinerary", id, { label: current.title });
+  }
+  return result;
 }
 
 // ============================================
@@ -154,11 +176,11 @@ export async function createSection(itineraryId: number, data: {
   startDate?: string;
   endDate?: string;
   timezone?: string | null;
-}) {
+}, actor?: ActivityActor) {
   const sections = await getSectionsForItinerary(itineraryId);
   const nextPosition = sections.length > 0 ? Math.max(...sections.map(s => s.position ?? 0)) + 1 : 0;
 
-  return db.insert(itinerarySections).values({
+  const created = await db.insert(itinerarySections).values({
     itineraryId,
     title: data.title,
     baseCity: data.baseCity ?? null,
@@ -167,6 +189,10 @@ export async function createSection(itineraryId: number, data: {
     timezone: data.timezone ?? null,
     position: nextPosition,
   }).returning();
+  await logActorActivity(actor, "create", "itinerary_section", created[0].id, {
+    label: data.title,
+  });
+  return created;
 }
 
 export async function updateSection(id: number, data: {
@@ -176,12 +202,30 @@ export async function updateSection(id: number, data: {
   endDate?: string | null;
   themePresetOverride?: string | null;
   timezone?: string | null;
-}) {
-  return db.update(itinerarySections).set(data).where(eq(itinerarySections.id, id)).returning();
+}, actor?: ActivityActor) {
+  const current = await getSectionById(id);
+  const updated = await db.update(itinerarySections).set(data).where(eq(itinerarySections.id, id)).returning();
+  if (current && updated.length > 0) {
+    const keys = changedFieldKeys(
+      data as Record<string, unknown>,
+      current as unknown as Record<string, unknown>
+    );
+    if (keys.length > 0) {
+      await logActorActivity(actor, "update", "itinerary_section", id, { changes: keys });
+    }
+  }
+  return updated;
 }
 
-export async function deleteSection(id: number) {
-  return db.delete(itinerarySections).where(eq(itinerarySections.id, id));
+export async function deleteSection(id: number, actor?: ActivityActor) {
+  const current = await getSectionById(id);
+  const result = await db.delete(itinerarySections).where(eq(itinerarySections.id, id));
+  if (current) {
+    await logActorActivity(actor, "delete", "itinerary_section", id, {
+      label: current.title,
+    });
+  }
+  return result;
 }
 
 /**
@@ -191,7 +235,11 @@ export async function deleteSection(id: number) {
  * reorderSegments. Returns null when the list doesn't match the
  * itinerary's sections exactly (stale client).
  */
-export async function reorderSections(itineraryId: number, orderedSectionIds: number[]) {
+export async function reorderSections(
+  itineraryId: number,
+  orderedSectionIds: number[],
+  actor?: ActivityActor
+) {
   const existing = await getSectionsForItinerary(itineraryId);
   const existingIds = new Set(existing.map((s) => s.id));
   const orderedSet = new Set(orderedSectionIds);
@@ -210,6 +258,11 @@ export async function reorderSections(itineraryId: number, orderedSectionIds: nu
         .run();
     });
   });
+  if (existing.some((section, idx) => section.id !== orderedSectionIds[idx])) {
+    await logActorActivity(actor, "update", "itinerary", itineraryId, {
+      label: "section order",
+    });
+  }
   return { ok: true };
 }
 
@@ -275,7 +328,7 @@ export async function createDay(sectionId: number, data: {
   dayNumber: number;
   title?: string;
   notes?: string;
-}) {
+}, actor?: ActivityActor) {
   // Resolve the itinerary this section belongs to
   const section = await getSectionById(sectionId);
   if (!section) {
@@ -289,22 +342,26 @@ export async function createDay(sectionId: number, data: {
     );
   }
 
-  return db.insert(itineraryDays).values({
+  const created = await db.insert(itineraryDays).values({
     sectionId,
     date: data.date,
     dayNumber: data.dayNumber,
     title: data.title ?? null,
     notes: data.notes ?? null,
   }).returning();
+  await logActorActivity(actor, "create", "itinerary_day", created[0].id, {
+    label: data.date,
+  });
+  return created;
 }
 
 export async function updateDay(id: number, data: {
   title?: string | null;
   notes?: string | null;
   date?: string;
-}) {
+}, actor?: ActivityActor) {
+  const day = await getDayById(id);
   if (data.date !== undefined) {
-    const day = await getDayById(id);
     if (!day) throw new Error(`Day ${id} not found`);
 
     const section = await getSectionById(day.sectionId);
@@ -318,11 +375,26 @@ export async function updateDay(id: number, data: {
     }
   }
 
-  return db.update(itineraryDays).set(data).where(eq(itineraryDays.id, id)).returning();
+  const updated = await db.update(itineraryDays).set(data).where(eq(itineraryDays.id, id)).returning();
+  if (day && updated.length > 0) {
+    const keys = changedFieldKeys(
+      data as Record<string, unknown>,
+      day as unknown as Record<string, unknown>
+    );
+    if (keys.length > 0) {
+      await logActorActivity(actor, "update", "itinerary_day", id, { changes: keys });
+    }
+  }
+  return updated;
 }
 
-export async function deleteDay(id: number) {
-  return db.delete(itineraryDays).where(eq(itineraryDays.id, id));
+export async function deleteDay(id: number, actor?: ActivityActor) {
+  const current = await getDayById(id);
+  const result = await db.delete(itineraryDays).where(eq(itineraryDays.id, id));
+  if (current) {
+    await logActorActivity(actor, "delete", "itinerary_day", id, { label: current.date });
+  }
+  return result;
 }
 
 // ============================================
@@ -381,7 +453,7 @@ export async function createSegment(dayId: number, data: {
   flightNumber?: string;
   imagePath?: string | null;
   imageAlt?: string | null;
-}) {
+}, actor?: ActivityActor) {
   assertPhotoFields(data);
   await guardPhotoPath(data.imagePath);
   const created = await db.insert(itinerarySegments).values({
@@ -405,6 +477,9 @@ export async function createSegment(dayId: number, data: {
     imageAlt: data.imageAlt ?? null,
   }).returning();
   await backfillSegmentCaption(data.imagePath, data.type, data.title);
+  await logActorActivity(actor, "create", "itinerary_segment", created[0].id, {
+    label: data.title,
+  });
   return created;
 }
 
@@ -427,7 +502,7 @@ export async function updateSegment(id: number, data: Partial<{
   isHighlighted: boolean;
   imagePath: string | null;
   imageAlt: string | null;
-}>) {
+}>, actor?: ActivityActor) {
   assertPhotoFields(data);
   const currentRows = await db
     .select()
@@ -441,11 +516,27 @@ export async function updateSegment(id: number, data: Partial<{
   const effectiveType = data.type ?? current?.type;
   const effectiveTitle = data.title ?? current?.title;
   await backfillSegmentCaption(effectivePath, effectiveType, effectiveTitle);
+  if (current && updated.length > 0) {
+    const keys = changedFieldKeys(
+      data as Record<string, unknown>,
+      current as unknown as Record<string, unknown>
+    );
+    if (keys.length > 0) {
+      await logActorActivity(actor, "update", "itinerary_segment", id, { changes: keys });
+    }
+  }
   return updated;
 }
 
-export async function deleteSegment(id: number) {
-  return db.delete(itinerarySegments).where(eq(itinerarySegments.id, id));
+export async function deleteSegment(id: number, actor?: ActivityActor) {
+  const current = await getSegmentById(id);
+  const result = await db.delete(itinerarySegments).where(eq(itinerarySegments.id, id));
+  if (current) {
+    await logActorActivity(actor, "delete", "itinerary_segment", id, {
+      label: current.title,
+    });
+  }
+  return result;
 }
 
 // ============================================
@@ -488,7 +579,7 @@ export interface StayData {
   imageAlt?: string | null;
 }
 
-export async function createStay(sectionId: number, data: StayData) {
+export async function createStay(sectionId: number, data: StayData, actor?: ActivityActor) {
   assertPhotoFields(data);
   await guardPhotoPath(data.imagePath);
   const created = await db.insert(itineraryStays).values({
@@ -517,10 +608,13 @@ export async function createStay(sectionId: number, data: StayData) {
   if (data.imagePath) {
     await backfillMediaCaption(data.imagePath, cleanPhotoLabel(data.hotelName));
   }
+  await logActorActivity(actor, "create", "itinerary_stay", created[0].id, {
+    label: data.hotelName,
+  });
   return created;
 }
 
-export async function updateStay(id: number, data: Partial<StayData>) {
+export async function updateStay(id: number, data: Partial<StayData>, actor?: ActivityActor) {
   assertPhotoFields(data);
   const current = await getStayById(id);
   await guardPhotoPath(data.imagePath, current?.imagePath);
@@ -530,11 +624,27 @@ export async function updateStay(id: number, data: Partial<StayData>) {
   if (effectivePath) {
     await backfillMediaCaption(effectivePath, cleanPhotoLabel(effectiveName));
   }
+  if (current && updated.length > 0) {
+    const keys = changedFieldKeys(
+      data as Record<string, unknown>,
+      current as unknown as Record<string, unknown>
+    );
+    if (keys.length > 0) {
+      await logActorActivity(actor, "update", "itinerary_stay", id, { changes: keys });
+    }
+  }
   return updated;
 }
 
-export async function deleteStay(id: number) {
-  return db.delete(itineraryStays).where(eq(itineraryStays.id, id));
+export async function deleteStay(id: number, actor?: ActivityActor) {
+  const current = await getStayById(id);
+  const result = await db.delete(itineraryStays).where(eq(itineraryStays.id, id));
+  if (current) {
+    await logActorActivity(actor, "delete", "itinerary_stay", id, {
+      label: current.hotelName,
+    });
+  }
+  return result;
 }
 
 // ============================================
@@ -645,7 +755,7 @@ export function detectOverlappingSegments(
  * manualPosition is reset to null — manual ordering belongs to the
  * destination context, not the source.
  */
-export async function duplicateSegment(segmentId: number) {
+export async function duplicateSegment(segmentId: number, actor?: ActivityActor) {
   const original = await getSegmentById(segmentId);
   if (!original) return null;
 
@@ -665,6 +775,9 @@ export async function duplicateSegment(segmentId: number) {
     });
   }
 
+  await logActorActivity(actor, "create", "itinerary_segment", copy.id, {
+    label: copy.title,
+  });
   return copy;
 }
 
@@ -676,7 +789,8 @@ export async function duplicateSegment(segmentId: number) {
 export async function duplicateDay(
   dayId: number,
   newDate: string,
-  newDayNumber: number
+  newDayNumber: number,
+  actor?: ActivityActor
 ) {
   const original = await getDayById(dayId);
   if (!original) return null;
@@ -725,6 +839,9 @@ export async function duplicateDay(
     });
   }
 
+  await logActorActivity(actor, "create", "itinerary_day", dayCopy.id, {
+    label: newDate,
+  });
   return dayCopy;
 }
 
@@ -732,7 +849,11 @@ export async function duplicateDay(
  * Copy a segment (and its legs) into a different day, potentially in a
  * different itinerary. manualPosition is reset.
  */
-export async function copySegmentToDay(segmentId: number, targetDayId: number) {
+export async function copySegmentToDay(
+  segmentId: number,
+  targetDayId: number,
+  actor?: ActivityActor
+) {
   const original = await getSegmentById(segmentId);
   if (!original) return null;
 
@@ -752,6 +873,9 @@ export async function copySegmentToDay(segmentId: number, targetDayId: number) {
     });
   }
 
+  await logActorActivity(actor, "create", "itinerary_segment", copy.id, {
+    label: copy.title,
+  });
   return copy;
 }
 
@@ -759,7 +883,7 @@ export async function copySegmentToDay(segmentId: number, targetDayId: number) {
  * Extend a section by adding a new empty day at the end, +1 day from the
  * latest existing day.
  */
-export async function extendSectionByOneDay(sectionId: number) {
+export async function extendSectionByOneDay(sectionId: number, actor?: ActivityActor) {
   const existing = await db.select().from(itineraryDays)
     .where(eq(itineraryDays.sectionId, sectionId))
     .orderBy(desc(itineraryDays.date));
@@ -795,6 +919,7 @@ export async function extendSectionByOneDay(sectionId: number) {
     orderMode: "time",
   }).returning();
 
+  await logActorActivity(actor, "create", "itinerary_day", day.id, { label: day.date });
   return day;
 }
 
@@ -808,7 +933,11 @@ export async function extendSectionByOneDay(sectionId: number) {
  * Any segment in the day not present in the array has manualPosition
  * cleared, so partial reorder inputs don't leave stale positions behind.
  */
-export async function reorderSegments(dayId: number, orderedSegmentIds: number[]) {
+export async function reorderSegments(
+  dayId: number,
+  orderedSegmentIds: number[],
+  actor?: ActivityActor
+) {
   const day = await getDayById(dayId);
   if (!day) return null;
 
@@ -836,6 +965,9 @@ export async function reorderSegments(dayId: number, orderedSegmentIds: number[]
       .run();
   });
 
+  await logActorActivity(actor, "update", "itinerary_day", dayId, {
+    label: "plan item order",
+  });
   return { ok: true };
 }
 
@@ -843,7 +975,7 @@ export async function reorderSegments(dayId: number, orderedSegmentIds: number[]
  * Reset a day to time-derived ordering. Clears manualPosition on all
  * segments and flips orderMode back to "time".
  */
-export async function resetSegmentOrder(dayId: number) {
+export async function resetSegmentOrder(dayId: number, actor?: ActivityActor) {
   const day = await getDayById(dayId);
   if (!day) return null;
 
@@ -859,6 +991,9 @@ export async function resetSegmentOrder(dayId: number) {
       .run();
   });
 
+  await logActorActivity(actor, "update", "itinerary_day", dayId, {
+    label: "sorted by time",
+  });
   return { ok: true };
 }
 
@@ -887,10 +1022,11 @@ export async function createSegmentsBulk(
       identifier?: string;
       reference?: string;
     };
-  }>
+  }>,
+  actor?: ActivityActor
 ) {
   // Synchronous transaction callback (see reorderSegments comment).
-  return db.transaction((tx) => {
+  const createdIds = db.transaction((tx) => {
     const created: number[] = [];
     let position = 0;
 
@@ -926,6 +1062,13 @@ export async function createSegmentsBulk(
 
     return created;
   });
+
+  if (createdIds.length > 0) {
+    await logActorActivity(actor, "update", "itinerary_day", dayId, {
+      label: `added ${createdIds.length} plan item${createdIds.length === 1 ? "" : "s"}`,
+    });
+  }
+  return createdIds;
 }
 
 /**
@@ -943,7 +1086,8 @@ export async function createSegmentsBulk(
 export async function duplicateItineraryAsTemplate(
   sourceId: number,
   targetPortalId: number,
-  newTitle: string
+  newTitle: string,
+  actor?: ActivityActor
 ) {
   const source = await getFullItinerary(sourceId);
   if (!source) return null;
@@ -953,7 +1097,7 @@ export async function duplicateItineraryAsTemplate(
   // while section-anchored blocks never appear in its shape.
   const sourceBlocks = await getBlocksForItinerary(sourceId);
 
-  return db.transaction((tx) => {
+  const created = db.transaction((tx) => {
     const createdItinerary = tx
       .insert(itineraries)
       .values({
@@ -1117,4 +1261,7 @@ export async function duplicateItineraryAsTemplate(
 
     return createdItinerary;
   });
+
+  await logActorActivity(actor, "create", "itinerary", created.id, { label: newTitle });
+  return created;
 }

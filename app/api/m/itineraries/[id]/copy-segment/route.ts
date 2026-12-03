@@ -38,7 +38,7 @@ export async function POST(
       endpoint: `POST /api/m/itineraries/${itineraryId}/copy-segment`,
       userId: user.id,
       body: input,
-      execute: () => copySegmentComposite(itineraryId, input),
+      execute: () => copySegmentComposite(itineraryId, input, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

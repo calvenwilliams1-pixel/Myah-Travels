@@ -14,7 +14,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const dayId = Number(params.id);
   if (!dayId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const parsed = CreateSegmentSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
 
-  const result = await createSegment(dayId, parsed.data);
+  const result = await createSegment(dayId, parsed.data, actor);
   // Suggestion memory: same change-only, allowlisted recording as
   // /api/m (segment title/location only). Never fails the save.
   await recordSegmentSave(null, {

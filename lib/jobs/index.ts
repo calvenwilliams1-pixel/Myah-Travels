@@ -3,6 +3,7 @@ import { emailQueue, portalMagicLinks, portalSessions, posts, guides, reviews, c
 import { eq, and, inArray, isNull, isNotNull, lte, or, sql } from "drizzle-orm";
 import { processEmailQueue } from "@/lib/email";
 import { postReadyToPublish } from "@/lib/posts/readiness";
+import { logActivity } from "@/lib/logging";
 
 export async function runEmailProcessor(batchSize = 50) {
   console.log("Processing email queue...");
@@ -146,7 +147,7 @@ export async function publishScheduledPosts() {
   // rejects async transaction callbacks ("Transaction function
   // cannot return a promise"), so the previous async form could
   // never have run — the job was broken as well as uncalled.
-  return db.transaction((tx) => {
+  const result = db.transaction((tx) => {
     // Slugs of the posts about to go live, so the caller can
     // revalidate their public pages (parity slice B).
     const due = tx
@@ -190,6 +191,17 @@ export async function publishScheduledPosts() {
       postChanges = postResult.changes ?? 0;
     }
 
+    const dueGuides = tx
+      .select({ id: guides.id, title: guides.title })
+      .from(guides)
+      .where(and(
+        eq(guides.status, "scheduled"),
+        isNull(guides.deletedAt),
+        isNotNull(guides.scheduledAt),
+        lte(guides.scheduledAt, now)
+      ))
+      .all();
+
     const guideResult = tx.update(guides)
       .set({ status: "published", publishedAt: now, scheduledAt: null })
       .where(and(
@@ -199,6 +211,17 @@ export async function publishScheduledPosts() {
         lte(guides.scheduledAt, now)
       ))
       .run();
+
+    const dueReviews = tx
+      .select({ id: reviews.id, title: reviews.title })
+      .from(reviews)
+      .where(and(
+        eq(reviews.status, "scheduled"),
+        isNull(reviews.deletedAt),
+        isNotNull(reviews.scheduledAt),
+        lte(reviews.scheduledAt, now)
+      ))
+      .all();
 
     const reviewResult = tx.update(reviews)
       .set({ status: "published", publishedAt: now, scheduledAt: null })
@@ -212,6 +235,47 @@ export async function publishScheduledPosts() {
 
     const total = postChanges + (guideResult.changes ?? 0) + (reviewResult.changes ?? 0);
     console.log(`Scheduled posts published: ${total}`);
-    return { total, postSlugs: ready.map((d) => d.slug) };
+    return {
+      total,
+      postSlugs: ready.map((d) => d.slug),
+      publishedPosts: postChanges === ready.length ? ready : [],
+      publishedGuides:
+        (guideResult.changes ?? 0) === dueGuides.length ? dueGuides : [],
+      publishedReviews:
+        (reviewResult.changes ?? 0) === dueReviews.length ? dueReviews : [],
+    };
   });
+
+  // Activity rows for the feed (Risky fix #47): written after
+  // the publish transaction commits, best-effort like every
+  // other logActivity — a logging hiccup can never unpublish.
+  for (const p of result.publishedPosts) {
+    await logActivity({
+      userId: null,
+      actionType: "publish",
+      entityType: "post",
+      entityId: p.id,
+      details: JSON.stringify({ via: "scheduled", label: p.title }),
+    });
+  }
+  for (const g of result.publishedGuides) {
+    await logActivity({
+      userId: null,
+      actionType: "publish",
+      entityType: "guide",
+      entityId: g.id,
+      details: JSON.stringify({ via: "scheduled", label: g.title }),
+    });
+  }
+  for (const r of result.publishedReviews) {
+    await logActivity({
+      userId: null,
+      actionType: "publish",
+      entityType: "review",
+      entityId: r.id,
+      details: JSON.stringify({ via: "scheduled", label: r.title }),
+    });
+  }
+
+  return { total: result.total, postSlugs: result.postSlugs };
 }

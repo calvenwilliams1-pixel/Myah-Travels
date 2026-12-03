@@ -19,6 +19,7 @@ import {
 import { addDaysToISODate } from "@/lib/itineraries/dates";
 import { suggSchema } from "./sugg-schema";
 import { getSegmentsForDay } from "@/lib/itineraries";
+import { logTxActivity, type ActivityActor } from "@/lib/logging";
 import {
   PHOTO_FOLDER,
   PhotoAltSchema,
@@ -421,7 +422,8 @@ function backfillSegmentCaptionTx(
 export function createSegmentComposite(
   tx: Tx,
   itineraryId: number,
-  input: CreateSegmentInput
+  input: CreateSegmentInput,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const itinerary = tx
     .select()
@@ -460,6 +462,9 @@ export function createSegmentComposite(
     .get();
 
   backfillSegmentCaptionTx(tx, segment.imagePath, segment.type, segment.title);
+  logTxActivity(tx, actor, "create", "itinerary_segment", segment.id, {
+    label: segment.title,
+  });
 
   const daySegments = tx
     .select()
@@ -555,7 +560,8 @@ export function snapshotStayTombstoneTx(
 export function deleteSegmentComposite(
   tx: Tx,
   itineraryId: number,
-  segmentId: number
+  segmentId: number,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const itinerary = tx
     .select()
@@ -600,6 +606,9 @@ export function deleteSegmentComposite(
   const tombstoneId = snapshotSegmentTombstoneTx(tx, itineraryId, segment);
 
   tx.delete(itinerarySegments).where(eq(itinerarySegments.id, segmentId)).run();
+  logTxActivity(tx, actor, "delete", "itinerary_segment", segmentId, {
+    label: segment.title,
+  });
   purgeExpiredTombstones(tx);
   return {
     status: 200,
@@ -613,7 +622,8 @@ export function deleteSegmentComposite(
 
 export function undoTombstoneComposite(
   tx: Tx,
-  tombstoneId: number
+  tombstoneId: number,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const tombstone = tx
     .select()
@@ -652,6 +662,9 @@ export function undoTombstoneComposite(
       tx.insert(itineraryTravelLegs).values(leg).run();
     }
     tx.delete(mobileUndoTombstones).where(eq(mobileUndoTombstones.id, tombstoneId)).run();
+    logTxActivity(tx, actor, "restore", "itinerary_segment", segment.id, {
+      label: segment.title,
+    });
     return {
       status: 200,
       payload: {
@@ -707,6 +720,9 @@ export function undoTombstoneComposite(
     }
     tx.insert(itineraryStays).values(stay).run();
     tx.delete(mobileUndoTombstones).where(eq(mobileUndoTombstones.id, tombstoneId)).run();
+    logTxActivity(tx, actor, "restore", "itinerary_stay", stay.id, {
+      label: stay.hotelName,
+    });
     return {
       status: 200,
       payload: { restored: true, kind: "stay", stayId: stay.id },
@@ -1111,7 +1127,8 @@ export function updateSegmentComposite(
   tx: Tx,
   itineraryId: number,
   segmentId: number,
-  input: PatchSegmentInput
+  input: PatchSegmentInput,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const { segment, day } = loadSegmentInItinerary(tx, itineraryId, segmentId);
 
@@ -1159,6 +1176,21 @@ export function updateSegmentComposite(
   if (Object.keys(patch).length > 0) {
     guardPhotoPathTx(tx, patch.imagePath, segment.imagePath);
     tx.update(itinerarySegments).set(patch).where(eq(itinerarySegments.id, segmentId)).run();
+    // Diff-only activity row (Risky fix #47): effective patch
+    // values vs the pre-save row; ordering fields ride along on
+    // a day move but aren't user-visible edits themselves.
+    const changed = Object.keys(patch).filter(
+      (key) =>
+        key !== "position" &&
+        key !== "manualPosition" &&
+        (patch as Record<string, unknown>)[key] !==
+          (segment as unknown as Record<string, unknown>)[key]
+    );
+    if (changed.length > 0) {
+      logTxActivity(tx, actor, "update", "itinerary_segment", segmentId, {
+        changes: changed,
+      });
+    }
   }
 
   const updated = tx

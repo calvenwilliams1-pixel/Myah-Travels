@@ -15,7 +15,8 @@ import { recordOperation, OPERATION_TYPES } from "@/lib/operations/record";
 // which are validated against the target itinerary below.
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const targetItineraryId = Number(params.id);
   if (!targetItineraryId) return NextResponse.json({ error: "Invalid target ID" }, { status: 400 });
 
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const source = await getSegmentById(sourceSegmentId);
   if (!source) return NextResponse.json({ error: "Source segment not found" }, { status: 404 });
 
-  const copy = await copySegmentToDay(sourceSegmentId, targetDayId);
+  const copy = await copySegmentToDay(sourceSegmentId, targetDayId, actor);
   if (!copy) return NextResponse.json({ error: "Copy failed" }, { status: 500 });
 
   recordOperation(OPERATION_TYPES.COPY_ACROSS_ITINERARIES, [copy.id], {

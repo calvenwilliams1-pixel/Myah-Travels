@@ -17,14 +17,14 @@ export async function POST(
 ) {
   try {
     checkOrigin(req);
-    await requireMobileAuth();
+    const user = await requireMobileAuth();
 
     const dayId = Number(params.dayId);
     const day = await getDayById(dayId);
     if (!day) {
       throw new MobileApiError(404, "day_not_found", "That day could not be found.");
     }
-    await resetSegmentOrder(dayId);
+    await resetSegmentOrder(dayId, { userId: user.id, via: "m" });
     const after = await getSegmentsForDay(dayId);
     return mobileJson({
       dayId,

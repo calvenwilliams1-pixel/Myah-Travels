@@ -37,7 +37,7 @@ export async function POST(
       endpoint: `POST /api/m/posts/${postId}/unschedule`,
       userId: user.id,
       body: input,
-      execute: (tx) => unschedulePostComposite(tx, postId, input),
+      execute: (tx) => unschedulePostComposite(tx, postId, input, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

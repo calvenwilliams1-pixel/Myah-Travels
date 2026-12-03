@@ -40,7 +40,7 @@ export async function POST(
       endpoint: `POST /api/m/itineraries/${itineraryId}/stays`,
       userId: user.id,
       body: input,
-      execute: () => createStayComposite(itineraryId, input),
+      execute: () => createStayComposite(itineraryId, input, { userId: user.id, via: "m" }),
     });
 
     // Suggestion memory: record after the write, never on replay.

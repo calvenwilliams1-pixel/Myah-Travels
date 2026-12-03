@@ -28,7 +28,7 @@ export async function POST(
       endpoint: `POST /api/m/itineraries/${itineraryId}/segments/${segmentId}/duplicate`,
       userId: user.id,
       body: {},
-      execute: () => duplicateSegmentComposite(itineraryId, segmentId),
+      execute: () => duplicateSegmentComposite(itineraryId, segmentId, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

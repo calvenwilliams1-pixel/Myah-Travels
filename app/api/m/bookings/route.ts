@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
       endpoint: "POST /api/m/bookings",
       userId: user.id,
       body: input,
-      execute: () => createBookingForMobile(input),
+      execute: () => createBookingForMobile(input, user.id),
     });
 
     return mobileJson(result.payload, result.status, {

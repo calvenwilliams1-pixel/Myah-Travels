@@ -3,9 +3,9 @@
 // suites; fixture cleanup deletes children first (no FK cascades).
 
 import { describe, it, expect, afterAll } from "vitest";
-import { eq, like } from "drizzle-orm";
+import { and, asc, eq, like } from "drizzle-orm";
 import { db, sqlite } from "@/lib/db";
-import { posts, postVersions, postTags, tags } from "@/drizzle/schema";
+import { activityLog, posts, postVersions, postTags, tags } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import {
   createPostComposite,
@@ -64,6 +64,11 @@ function searchCount(postId: number): number {
 
 afterAll(async () => {
   for (const id of createdIds) {
+    await db
+      .delete(activityLog)
+      .where(
+        and(eq(activityLog.entityType, "post"), eq(activityLog.entityId, id))
+      );
     await db.delete(postVersions).where(eq(postVersions.postId, id));
     await db.delete(postTags).where(eq(postTags.postId, id));
     await db.delete(posts).where(eq(posts.id, id));
@@ -1390,5 +1395,117 @@ describe("scheduling (parity slice B)", () => {
       )
     );
     expect((res2.payload as any).scheduledAt).toBe(again);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): lifecycle moves write one
+// plain-words row each; no-op repeats stay silent.
+// ---------------------------------------------------------------------
+
+const postActor = { userId: 2, via: "m" as const };
+
+async function postActivity(postId: number) {
+  return db
+    .select()
+    .from(activityLog)
+    .where(
+      and(eq(activityLog.entityType, "post"), eq(activityLog.entityId, postId))
+    )
+    .orderBy(asc(activityLog.id));
+}
+
+describe("post lifecycle activity logging (Risky fix #47)", () => {
+  it("logs publish/unpublish/schedule/unschedule once each", async () => {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          doc: docWithText("Words for the feed test post."),
+        })
+      )
+    );
+
+    tx((t) =>
+      publishPostComposite(
+        t,
+        post.id,
+        parseRevisionInput({ expectedRevision: 2 }),
+        postActor
+      )
+    );
+    let rows = await postActivity(post.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actionType).toBe("publish");
+    expect(JSON.parse(rows[0].details ?? "{}")).toMatchObject({ via: "m" });
+
+    // Publish again: already live, no second row.
+    tx((t) =>
+      publishPostComposite(
+        t,
+        post.id,
+        parseRevisionInput({ expectedRevision: 3 }),
+        postActor
+      )
+    );
+    rows = await postActivity(post.id);
+    expect(rows).toHaveLength(1);
+
+    tx((t) =>
+      unpublishPostComposite(
+        t,
+        post.id,
+        parseRevisionInput({ expectedRevision: 3 }),
+        postActor
+      )
+    );
+    tx((t) =>
+      schedulePostComposite(
+        t,
+        post.id,
+        parseSchedulePost({
+          expectedRevision: 4,
+          scheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
+        }),
+        postActor
+      )
+    );
+    tx((t) =>
+      unschedulePostComposite(
+        t,
+        post.id,
+        parseRevisionInput({ expectedRevision: 5 }),
+        postActor
+      )
+    );
+
+    rows = await postActivity(post.id);
+    expect(rows.map((r) => r.actionType)).toEqual([
+      "publish",
+      "unpublish",
+      "schedule",
+      "unschedule",
+    ]);
+  });
+
+  it("writes nothing without an actor", async () => {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({
+          expectedRevision: 1,
+          doc: docWithText("Silent publish words."),
+        })
+      )
+    );
+    tx((t) =>
+      publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 2 }))
+    );
+    expect(await postActivity(post.id)).toHaveLength(0);
   });
 });

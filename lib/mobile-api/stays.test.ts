@@ -1,8 +1,8 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { randomUUID } from "crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { itineraries, portals } from "@/drizzle/schema";
+import { activityLog, itineraries, portals } from "@/drizzle/schema";
 import { createPortal } from "@/lib/portal";
 import { createItinerary, createSection, getStaysForSection } from "@/lib/itineraries";
 import { undoTombstoneComposite, withIdempotency } from "./index";
@@ -245,5 +245,48 @@ describe("stay stale-edit guard (pass2 R1 remainder)", () => {
         expectedRevision: 1,
       })
     ).toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): composites forward the actor.
+// ---------------------------------------------------------------------
+
+describe("stay activity logging (Risky fix #47)", () => {
+  it("createStayComposite with an actor writes a via-m row", async () => {
+    const { itinerary } = await makeTrip();
+    const res = await createStayComposite(
+      itinerary.id,
+      parseStay({
+        kind: "hotel",
+        hotelName: "Logged Hotel",
+        checkInDate: "2027-03-05",
+        checkOutDate: "2027-03-08",
+      }),
+      { userId: 2, via: "m" }
+    );
+    const stay = (res.payload as { stay: { id: number } }).stay;
+    const rows = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary_stay"),
+          eq(activityLog.entityId, stay.id)
+        )
+      );
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].details ?? "{}")).toMatchObject({
+      via: "m",
+      label: "Logged Hotel",
+    });
+    await db
+      .delete(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary_stay"),
+          eq(activityLog.entityId, stay.id)
+        )
+      );
   });
 });

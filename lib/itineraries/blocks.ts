@@ -1,6 +1,11 @@
 import { db } from "@/lib/db";
 import { itineraryBlocks } from "@/drizzle/schema";
 import { eq, inArray, asc } from "drizzle-orm";
+import {
+  changedFieldKeys,
+  logActorActivity,
+  type ActivityActor,
+} from "@/lib/logging";
 
 export type BlockType = "image" | "callout" | "notice";
 export type BlockSlot = "before-day" | "after-morning" | "after-afternoon" | "after-evening";
@@ -78,7 +83,10 @@ export async function getBlocksForSection(sectionId: number): Promise<ItineraryB
     .orderBy(asc(itineraryBlocks.position), asc(itineraryBlocks.id));
 }
 
-export async function createBlock(input: CreateBlockInput): Promise<ItineraryBlock> {
+export async function createBlock(
+  input: CreateBlockInput,
+  actor?: ActivityActor
+): Promise<ItineraryBlock> {
   // Enforce section XOR day at the app layer (DB also has CHECK constraints).
   const hasSection = input.sectionId != null;
   const hasDay = input.dayId != null;
@@ -103,6 +111,9 @@ export async function createBlock(input: CreateBlockInput): Promise<ItineraryBlo
       paletteOverride: input.paletteOverride ?? null,
     })
     .returning();
+  await logActorActivity(actor, "create", "itinerary_block", result[0].id, {
+    label: input.blockType,
+  });
   return result[0] as ItineraryBlock;
 }
 
@@ -117,18 +128,35 @@ export async function updateBlock(
     variant: BlockVariant;
     size: BlockSize;
     paletteOverride: string | null;
-  }>
+  }>,
+  actor?: ActivityActor
 ): Promise<ItineraryBlock | null> {
+  const current = await getBlockById(id);
   const result = await db
     .update(itineraryBlocks)
     .set(data)
     .where(eq(itineraryBlocks.id, id))
     .returning();
+  if (current && result.length > 0) {
+    const keys = changedFieldKeys(
+      data as Record<string, unknown>,
+      current as unknown as Record<string, unknown>
+    );
+    if (keys.length > 0) {
+      await logActorActivity(actor, "update", "itinerary_block", id, { changes: keys });
+    }
+  }
   return (result[0] as ItineraryBlock) ?? null;
 }
 
-export async function deleteBlock(id: number): Promise<void> {
+export async function deleteBlock(id: number, actor?: ActivityActor): Promise<void> {
+  const current = await getBlockById(id);
   await db.delete(itineraryBlocks).where(eq(itineraryBlocks.id, id));
+  if (current) {
+    await logActorActivity(actor, "delete", "itinerary_block", id, {
+      label: current.blockType,
+    });
+  }
 }
 
 export async function getBlockById(id: number): Promise<ItineraryBlock | null> {

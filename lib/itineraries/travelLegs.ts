@@ -1,6 +1,11 @@
 import { db } from "@/lib/db";
 import { itineraryTravelLegs } from "@/drizzle/schema";
 import { eq, inArray, asc } from "drizzle-orm";
+import {
+  changedFieldKeys,
+  logActorActivity,
+  type ActivityActor,
+} from "@/lib/logging";
 
 // ============================================
 // CRUD
@@ -60,14 +65,15 @@ export async function createLeg(
     operator?: string;
     identifier?: string;
     reference?: string;
-  }
+  },
+  actor?: ActivityActor
 ) {
   const existing = await getLegsForSegment(segmentId);
   const nextOrder = existing.length > 0
     ? Math.max(...existing.map((l) => l.legOrder)) + 1
     : 1;
 
-  return db
+  const created = await db
     .insert(itineraryTravelLegs)
     .values({
       segmentId,
@@ -84,6 +90,11 @@ export async function createLeg(
       reference: data.reference ?? null,
     })
     .returning();
+  await logActorActivity(actor, "create", "itinerary_leg", created[0].id, {
+    label:
+      data.origin && data.destination ? `${data.origin} to ${data.destination}` : null,
+  });
+  return created;
 }
 
 export async function updateLeg(
@@ -99,13 +110,25 @@ export async function updateLeg(
     operator: string | null;
     identifier: string | null;
     reference: string | null;
-  }>
+  }>,
+  actor?: ActivityActor
 ) {
-  return db
+  const current = await getLegById(id);
+  const updated = await db
     .update(itineraryTravelLegs)
     .set(data)
     .where(eq(itineraryTravelLegs.id, id))
     .returning();
+  if (current && updated.length > 0) {
+    const keys = changedFieldKeys(
+      data as Record<string, unknown>,
+      current as unknown as Record<string, unknown>
+    );
+    if (keys.length > 0) {
+      await logActorActivity(actor, "update", "itinerary_leg", id, { changes: keys });
+    }
+  }
+  return updated;
 }
 
 /**
@@ -114,7 +137,8 @@ export async function updateLeg(
  * { ok: false, error: string }.
  */
 export async function deleteLeg(
-  id: number
+  id: number,
+  actor?: ActivityActor
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const leg = await db
     .select()
@@ -133,6 +157,12 @@ export async function deleteLeg(
   }
 
   await db.delete(itineraryTravelLegs).where(eq(itineraryTravelLegs.id, id));
+  await logActorActivity(actor, "delete", "itinerary_leg", id, {
+    label:
+      leg[0].origin && leg[0].destination
+        ? `${leg[0].origin} to ${leg[0].destination}`
+        : null,
+  });
   return { ok: true };
 }
 

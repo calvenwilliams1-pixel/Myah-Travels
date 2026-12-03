@@ -10,6 +10,7 @@ import {
   portals,
 } from "@/drizzle/schema";
 import { getFullItinerary } from "@/lib/itineraries";
+import { logActivity, type ActivityActor } from "@/lib/logging";
 import {
   buildBookingFromItinerary,
   clean,
@@ -120,8 +121,11 @@ function reservationValues(bookingId: number, r: ReservationDraft, sortOrder: nu
   };
 }
 
-export async function createBooking(draft: BookingDraft): Promise<number> {
-  return db.transaction((tx) => {
+export async function createBooking(
+  draft: BookingDraft,
+  actor?: ActivityActor
+): Promise<number> {
+  const id = db.transaction((tx) => {
     const [booking] = tx
       .insert(bookings)
       .values({
@@ -141,9 +145,25 @@ export async function createBooking(draft: BookingDraft): Promise<number> {
     });
     return booking.id;
   });
+  // Activity feed (Risky fix #47): booking work was invisible.
+  // Best-effort like every logActivity call — never breaks the save.
+  if (actor) {
+    const label = clean(draft.clientName);
+    await logActivity({
+      userId: actor.userId,
+      actionType: "create",
+      entityType: "booking",
+      entityId: id,
+      details: JSON.stringify({ via: actor.via, ...(label ? { label } : {}) }),
+    });
+  }
+  return id;
 }
 
-export async function createBookingFromItinerary(itineraryId: number): Promise<number> {
+export async function createBookingFromItinerary(
+  itineraryId: number,
+  actor?: ActivityActor
+): Promise<number> {
   const full = await getFullItinerary(itineraryId);
   if (!full) throw new BookingError(404, "That itinerary is gone.");
 
@@ -178,7 +198,7 @@ export async function createBookingFromItinerary(itineraryId: number): Promise<n
   }
 
   const draft = buildBookingFromItinerary(full, portal, members);
-  return createBooking(draft);
+  return createBooking(draft, actor);
 }
 
 export interface BookingUpdate {
@@ -196,9 +216,71 @@ export interface BookingUpdate {
  * the reservation id — stay stable across edits and copied marks
  * survive a save.
  */
-export async function updateBooking(id: number, data: BookingUpdate): Promise<void> {
+function reservationComparable(r: ReservationDraft | ReservationRow): string {
+  return JSON.stringify([
+    clean(r.supplierName),
+    clean(r.confirmationNumber),
+    clean(r.productType),
+    clean(r.departDate),
+    clean(r.departTime),
+    clean(r.departCity),
+    clean(r.returnDate),
+    clean(r.returnTime),
+    clean(r.returnCity),
+    clean(r.propertyName),
+    clean(r.roomServiceText),
+    clean(r.flightDetails),
+    clean(r.remarks),
+    r.publishedFare ?? null,
+    r.sellingFare ?? null,
+    r.taxAmount ?? null,
+    r.commission ?? null,
+  ]);
+}
+
+function reservationsChanged(
+  existing: ReservationRow[],
+  incoming: Array<ReservationDraft & { id?: number | null }>
+): boolean {
+  if (existing.length !== incoming.length) return true;
+  return existing.some(
+    (row, i) => reservationComparable(row) !== reservationComparable(incoming[i])
+  );
+}
+
+export async function updateBooking(
+  id: number,
+  data: BookingUpdate,
+  actor?: ActivityActor
+): Promise<void> {
   const existing = await getBooking(id);
   if (!existing) throw new BookingError(404, "That booking sheet is gone.");
+
+  // Field-level diff for the activity feed (Risky fix #47),
+  // computed against the pre-save row loaded above. Keys only —
+  // never values, so pricing can never reach the log.
+  const changed: string[] = [];
+  if (
+    data.bookedBy !== undefined &&
+    (clean(data.bookedBy) ?? "Myah") !== existing.booking.bookedBy
+  ) {
+    changed.push("bookedBy");
+  }
+  if (data.clientName !== undefined && clean(data.clientName) !== existing.booking.clientName) {
+    changed.push("clientName");
+  }
+  if (data.paxNames !== undefined && clean(data.paxNames) !== existing.booking.paxNames) {
+    changed.push("paxNames");
+  }
+  if (data.tripStart !== undefined && clean(data.tripStart) !== existing.booking.tripStart) {
+    changed.push("tripStart");
+  }
+  if (data.tripEnd !== undefined && clean(data.tripEnd) !== existing.booking.tripEnd) {
+    changed.push("tripEnd");
+  }
+  if (data.reservations !== undefined && reservationsChanged(existing.reservations, data.reservations)) {
+    changed.push("reservations");
+  }
 
   db.transaction((tx) => {
     tx.update(bookings)
@@ -238,14 +320,37 @@ export async function updateBooking(id: number, data: BookingUpdate): Promise<vo
       }
     }
   });
+
+  if (actor && changed.length > 0) {
+    await logActivity({
+      userId: actor.userId,
+      actionType: "update",
+      entityType: "booking",
+      entityId: id,
+      details: JSON.stringify({ via: actor.via, changes: changed }),
+    });
+  }
 }
 
-export async function deleteBooking(id: number): Promise<void> {
+export async function deleteBooking(id: number, actor?: ActivityActor): Promise<void> {
+  // Read first only when logging, so the no-actor path is
+  // byte-identical to before (Risky fix #47).
+  const existing = actor ? await getBooking(id) : null;
   db.transaction((tx) => {
     // Children first — real FKs have no cascade guarantee.
     tx.delete(bookingReservations).where(eq(bookingReservations.bookingId, id)).run();
     tx.delete(bookings).where(eq(bookings.id, id)).run();
   });
+  if (actor && existing) {
+    const label = existing.booking.clientName;
+    await logActivity({
+      userId: actor.userId,
+      actionType: "delete",
+      entityType: "booking",
+      entityId: id,
+      details: JSON.stringify({ via: actor.via, ...(label ? { label } : {}) }),
+    });
+  }
 }
 
 export async function setFieldCopied(

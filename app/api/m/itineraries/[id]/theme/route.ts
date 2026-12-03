@@ -95,7 +95,7 @@ export async function PATCH(
       endpoint: `PATCH /api/m/itineraries/${id}/theme`,
       userId: user.id,
       body: parsed.data,
-      execute: () => updateItineraryThemeComposite(id, parsed.data),
+      execute: () => updateItineraryThemeComposite(id, parsed.data, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

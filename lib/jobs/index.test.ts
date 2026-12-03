@@ -3,9 +3,9 @@
 // slice wired it into the per-minute cron endpoint.
 
 import { describe, it, expect, afterAll } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { posts } from "@/drizzle/schema";
+import { activityLog, posts } from "@/drizzle/schema";
 import { publishScheduledPosts } from "./index";
 import { serializeBodyContent } from "@/lib/editor/body-content";
 
@@ -54,6 +54,14 @@ async function makeScheduledPost(scheduledAt: string) {
 
 afterAll(async () => {
   if (createdIds.length > 0) {
+    await db
+      .delete(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "post"),
+          inArray(activityLog.entityId, createdIds)
+        )
+      );
     await db.delete(posts).where(inArray(posts.id, createdIds));
   }
 });
@@ -93,5 +101,71 @@ describe("publishScheduledPosts", () => {
 
     const [after] = await db.select().from(posts).where(eq(posts.id, deleted.id));
     expect(after.status).toBe("scheduled");
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): a job-published post gets a
+// "via scheduled" row; a skipped (not-ready) post gets none.
+// ---------------------------------------------------------------------
+
+describe("publish job activity logging (Risky fix #47)", () => {
+  it("logs each post the job publishes", async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const post = await makeScheduledPost(past);
+    await publishScheduledPosts();
+
+    const rows = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "post"),
+          eq(activityLog.entityId, post.id)
+        )
+      )
+      .orderBy(asc(activityLog.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actionType).toBe("publish");
+    expect(rows[0].userId).toBeNull();
+    expect(JSON.parse(rows[0].details ?? "{}")).toMatchObject({
+      via: "scheduled",
+      label: post.title,
+    });
+  });
+
+  it("logs nothing for a due post skipped as not ready", async () => {
+    const slug = `sliceb-job-empty-${uniq()}`;
+    const [row] = await db
+      .insert(posts)
+      .values({
+        title: `Empty scheduled ${uniq()}`,
+        slug,
+        content: JSON.stringify({ blocks: [], templateId: "story" }),
+        status: "scheduled",
+        scheduledAt: new Date(Date.now() - 60_000).toISOString(),
+        revision: 1,
+      })
+      .returning();
+    createdIds.push(row.id);
+
+    await publishScheduledPosts();
+
+    const after = await db
+      .select()
+      .from(posts)
+      .where(eq(posts.id, row.id))
+      .limit(1);
+    expect(after[0].status).toBe("scheduled");
+    const rows = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "post"),
+          eq(activityLog.entityId, row.id)
+        )
+      );
+    expect(rows).toHaveLength(0);
   });
 });

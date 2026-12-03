@@ -16,6 +16,95 @@ export interface LogActivityInput {
   userAgent?: string | null;
 }
 
+/**
+ * Who did it + from which surface, for writers that log through
+ * the shared lib layer (Risky fix #47). Optional everywhere:
+ * internal helpers and tests that pass no actor write no row, so
+ * composed operations log once at their outer edge.
+ */
+export interface ActivityActor {
+  userId: number;
+  via: "m" | "desktop";
+}
+
+/**
+ * Log one activity row for a lib-layer writer (Risky fix #47).
+ * No actor = no row, so composed operations log once at their
+ * outer edge. Details are the JSON shape format.ts renders:
+ * {via, label} for creates/deletes/transitions, {via, changes}
+ * (field-name keys only, never values) for updates.
+ */
+export async function logActorActivity(
+  actor: ActivityActor | undefined,
+  actionType: string,
+  entityType: string,
+  entityId: number,
+  detail: { label?: string | null; changes?: string[] } = {}
+): Promise<void> {
+  if (!actor) return;
+  await logActivity({
+    userId: actor.userId,
+    actionType,
+    entityType,
+    entityId,
+    details: JSON.stringify({
+      via: actor.via,
+      ...(detail.label ? { label: detail.label } : {}),
+      ...(detail.changes && detail.changes.length > 0
+        ? { changes: detail.changes }
+        : {}),
+    }),
+  });
+}
+
+/**
+ * Field names whose incoming value differs from the stored row
+ * (undefined = not sent, never a change). Drives diff-only
+ * update logging: a no-op save writes no activity row.
+ */
+export function changedFieldKeys(
+  data: Record<string, unknown>,
+  current: Record<string, unknown>
+): string[] {
+  return Object.keys(data).filter(
+    (key) => data[key] !== undefined && data[key] !== current[key]
+  );
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Transactional twin of logActorActivity for /api/m composites
+ * that write inside withIdempotency's transaction (Risky fix
+ * #47): the row lands atomically with the write it describes,
+ * and an idempotent replay never re-logs. Same details shape.
+ */
+export function logTxActivity(
+  tx: Tx,
+  actor: ActivityActor | undefined,
+  actionType: string,
+  entityType: string,
+  entityId: number,
+  detail: { label?: string | null; changes?: string[] } = {}
+): void {
+  if (!actor) return;
+  tx.insert(activityLog)
+    .values({
+      userId: actor.userId,
+      actionType,
+      entityType,
+      entityId,
+      details: JSON.stringify({
+        via: actor.via,
+        ...(detail.label ? { label: detail.label } : {}),
+        ...(detail.changes && detail.changes.length > 0
+          ? { changes: detail.changes }
+          : {}),
+      }),
+    })
+    .run();
+}
+
 export async function logActivity(input: LogActivityInput): Promise<void> {
   try {
     await db.insert(activityLog).values({

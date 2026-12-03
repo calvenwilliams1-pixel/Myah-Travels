@@ -61,6 +61,7 @@ import type { BlockData, Template } from "@/types/blocks";
 import { getEditorTemplates } from "@/lib/blocks/template-store";
 import { restoreDeletedPost } from "@/lib/posts/restore";
 import { postContentHasWords } from "@/lib/posts/readiness";
+import { logTxActivity, type ActivityActor } from "@/lib/logging";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PostRow = typeof posts.$inferSelect;
@@ -1093,7 +1094,8 @@ function contentHasWords(row: PostRow): boolean {
 export function publishPostComposite(
   tx: Tx,
   id: number,
-  input: RevisionInput
+  input: RevisionInput,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const row = loadPost(tx, id);
   checkRevision(row, input.expectedRevision);
@@ -1136,6 +1138,7 @@ export function publishPostComposite(
     excerpt,
     scheduledAt: null,
   });
+  logTxActivity(tx, actor, "publish", "post", id, { label: row.title });
   return {
     status: 200,
     payload: {
@@ -1150,7 +1153,8 @@ export function publishPostComposite(
 export function unpublishPostComposite(
   tx: Tx,
   id: number,
-  input: RevisionInput
+  input: RevisionInput,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const row = loadPost(tx, id);
   checkRevision(row, input.expectedRevision);
@@ -1168,6 +1172,7 @@ export function unpublishPostComposite(
     status: "draft",
     scheduledAt: null,
   });
+  logTxActivity(tx, actor, "unpublish", "post", id, { label: row.title });
   return {
     status: 200,
     payload: {
@@ -1243,7 +1248,8 @@ export function parseSchedulePost(body: unknown): SchedulePostInput {
 export function schedulePostComposite(
   tx: Tx,
   id: number,
-  input: SchedulePostInput
+  input: SchedulePostInput,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const row = loadPost(tx, id);
   checkRevision(row, input.expectedRevision);
@@ -1301,6 +1307,7 @@ export function schedulePostComposite(
     scheduledAt: when.toISOString(),
     excerpt,
   });
+  logTxActivity(tx, actor, "schedule", "post", id, { label: row.title });
   return {
     status: 200,
     payload: {
@@ -1317,7 +1324,8 @@ export function schedulePostComposite(
 export function unschedulePostComposite(
   tx: Tx,
   id: number,
-  input: RevisionInput
+  input: RevisionInput,
+  actor?: ActivityActor
 ): { status: number; payload: unknown } {
   const row = loadPost(tx, id);
   checkRevision(row, input.expectedRevision);
@@ -1336,6 +1344,7 @@ export function unschedulePostComposite(
     status: "draft",
     scheduledAt: null,
   });
+  logTxActivity(tx, actor, "unschedule", "post", id, { label: row.title });
   return {
     status: 200,
     payload: {

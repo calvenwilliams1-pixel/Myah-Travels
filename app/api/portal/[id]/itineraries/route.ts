@@ -13,7 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const portalId = Number(params.id);
   if (!portalId) return NextResponse.json({ error: "Invalid portal ID" }, { status: 400 });
 
@@ -23,6 +24,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
   }
 
-  const result = await createItinerary(portalId, parsed.data.title);
+  const result = await createItinerary(portalId, parsed.data.title, undefined, actor);
   return NextResponse.json({ success: true, itinerary: result[0] });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

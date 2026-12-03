@@ -65,7 +65,7 @@ export async function PATCH(
       endpoint: `PATCH /api/m/bookings/${id}`,
       userId: user.id,
       body: input,
-      execute: () => updateBookingForMobile(id, input),
+      execute: () => updateBookingForMobile(id, input, user.id),
     });
 
     return mobileJson(result.payload, result.status, {
@@ -91,7 +91,7 @@ export async function DELETE(
       endpoint: `DELETE /api/m/bookings/${id}`,
       userId: user.id,
       body: {},
-      execute: () => deleteBookingForMobile(id),
+      execute: () => deleteBookingForMobile(id, user.id),
     });
 
     return mobileJson(result.payload, result.status, {

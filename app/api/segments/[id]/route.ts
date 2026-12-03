@@ -12,9 +12,11 @@ import { db } from "@/lib/db";
 import { itinerarySegments } from "@/drizzle/schema";
 import { eq } from "drizzle-orm";
 import { snapshotSegmentTombstoneTx } from "@/lib/mobile-api";
+import { logActivity } from "@/lib/logging";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -48,7 +50,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (Object.keys(parsed.data).length > 0) {
     try {
-      await updateSegment(id, parsed.data);
+      await updateSegment(id, parsed.data, actor);
     } catch (err) {
       // A well-formed photo path that never came through the upload
       // pipeline is a validation failure, not a server error.
@@ -77,7 +79,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -94,6 +97,13 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       : null;
     tx.delete(itinerarySegments).where(eq(itinerarySegments.id, id)).run();
     return tid;
+  });
+  await logActivity({
+    userId: Number(user.id),
+    actionType: "delete",
+    entityType: "itinerary_segment",
+    entityId: id,
+    details: JSON.stringify({ via: "desktop", label: segment.title }),
   });
   return NextResponse.json({ success: true, tombstoneId });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

@@ -38,7 +38,7 @@ export async function POST(
       endpoint: `POST /api/m/posts/${postId}/publish`,
       userId: user.id,
       body: input,
-      execute: (tx) => publishPostComposite(tx, postId, input),
+      execute: (tx) => publishPostComposite(tx, postId, input, { userId: user.id, via: "m" }),
     });
 
     const payload = result.payload as { slug?: string } | null;

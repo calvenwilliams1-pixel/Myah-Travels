@@ -41,7 +41,7 @@ export async function POST(
       endpoint: `POST /api/m/itineraries/${sourceId}/duplicate-to-portal`,
       userId: user.id,
       body: input,
-      execute: () => duplicateToPortalComposite(sourceId, input),
+      execute: () => duplicateToPortalComposite(sourceId, input, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

@@ -36,7 +36,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -65,7 +66,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const before = await getItineraryById(id);
   if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (Object.keys(parsed.data).length > 0) {
-    await updateItinerary(id, parsed.data);
+    await updateItinerary(id, parsed.data, actor);
   }
   return NextResponse.json({
     success: true,
@@ -76,10 +77,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-  await softDeleteItinerary(id);
+  await softDeleteItinerary(id, actor);
   return NextResponse.json({ success: true });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

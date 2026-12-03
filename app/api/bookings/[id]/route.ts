@@ -23,7 +23,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
+    const actor = { userId: Number(user.id), via: "desktop" as const };
     const id = Number(params.id);
     if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
     const body = await req.json();
@@ -53,7 +54,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         taxAmount: r.taxAmount ?? null,
         commission: r.commission ?? null,
       })),
-    });
+    }, actor);
     return NextResponse.json({ success: true });
   } catch (e) {
     if (e instanceof AuthError) return NextResponse.json({ error: e.message }, { status: e.status });
@@ -64,10 +65,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
+    const actor = { userId: Number(user.id), via: "desktop" as const };
     const id = Number(params.id);
     if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
-    await deleteBooking(id);
+    await deleteBooking(id, actor);
     return NextResponse.json({ success: true });
   } catch (e) {
     if (e instanceof AuthError) return NextResponse.json({ error: e.message }, { status: e.status });

@@ -26,7 +26,7 @@ export async function POST(
       endpoint: `POST /api/m/undo/${tombstoneId}`,
       userId: user.id,
       body: {},
-      execute: (tx) => undoTombstoneComposite(tx, tombstoneId),
+      execute: (tx) => undoTombstoneComposite(tx, tombstoneId, { userId: user.id, via: "m" }),
     });
 
     return mobileJson(result.payload, result.status, {

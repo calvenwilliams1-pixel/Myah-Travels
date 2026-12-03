@@ -20,7 +20,7 @@ export async function POST(
       endpoint: `POST /api/portal/undo/${tombstoneId}`,
       userId: Number(user.id),
       body: {},
-      execute: (tx) => undoTombstoneComposite(tx, tombstoneId),
+      execute: (tx) => undoTombstoneComposite(tx, tombstoneId, { userId: Number(user.id), via: "desktop" }),
     });
 
     return NextResponse.json(result.payload, {

@@ -25,7 +25,7 @@ export async function POST(
   try {
     checkJsonContentType(req);
     checkOrigin(req);
-    await requireMobileAuth();
+    const user = await requireMobileAuth();
 
     let body: { orderedIds?: unknown; expectedIds?: unknown };
     try {
@@ -68,7 +68,7 @@ export async function POST(
       );
     }
 
-    await reorderSegments(dayId, orderedIds as number[]);
+    await reorderSegments(dayId, orderedIds as number[], { userId: user.id, via: "m" });
     const after = await getSegmentsForDay(dayId);
     return mobileJson({
       dayId,

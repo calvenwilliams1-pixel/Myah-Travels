@@ -1,4 +1,5 @@
 import { MobileApiError } from "./index";
+import type { ActivityActor } from "@/lib/logging";
 import {
   BookingError,
   createBooking,
@@ -84,11 +85,14 @@ export async function getBookingForMobile(id: number) {
 }
 
 export async function createBookingForMobile(
-  input: CreateBookingInput
+  input: CreateBookingInput,
+  userId?: number
 ): Promise<{ status: number; payload: unknown }> {
+  const actor: ActivityActor | undefined =
+    userId !== undefined ? { userId, via: "m" } : undefined;
   try {
     const id = input.fromItineraryId
-      ? await createBookingFromItinerary(input.fromItineraryId)
+      ? await createBookingFromItinerary(input.fromItineraryId, actor)
       : await createBooking({
           bookedBy: "Myah",
           clientName: null,
@@ -97,7 +101,7 @@ export async function createBookingForMobile(
           tripEnd: null,
           itineraryId: null,
           reservations: [],
-        });
+        }, actor);
     return { status: 201, payload: { id } };
   } catch (err) {
     throw toMobileError(err);
@@ -106,8 +110,11 @@ export async function createBookingForMobile(
 
 export async function updateBookingForMobile(
   id: number,
-  input: BookingUpdateInput
+  input: BookingUpdateInput,
+  userId?: number
 ): Promise<{ status: number; payload: unknown }> {
+  const actor: ActivityActor | undefined =
+    userId !== undefined ? { userId, via: "m" } : undefined;
   try {
     await updateBooking(id, {
       ...input,
@@ -131,7 +138,7 @@ export async function updateBookingForMobile(
         taxAmount: r.taxAmount ?? null,
         commission: r.commission ?? null,
       })),
-    });
+    }, actor);
     return { status: 200, payload: { success: true } };
   } catch (err) {
     throw toMobileError(err);
@@ -139,10 +146,13 @@ export async function updateBookingForMobile(
 }
 
 export async function deleteBookingForMobile(
-  id: number
+  id: number,
+  userId?: number
 ): Promise<{ status: number; payload: unknown }> {
+  const actor: ActivityActor | undefined =
+    userId !== undefined ? { userId, via: "m" } : undefined;
   try {
-    await deleteBooking(id);
+    await deleteBooking(id, actor);
     return { status: 200, payload: { success: true } };
   } catch (err) {
     throw toMobileError(err);

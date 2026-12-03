@@ -6,7 +6,8 @@ import { recordSegmentSave, recordLegFields } from "@/lib/suggestions/record";
 import { recordOperation, OPERATION_TYPES } from "@/lib/operations/record";
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const dayId = Number(params.id);
   if (!dayId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   try {
-    const ids = await createSegmentsBulk(dayId, parsed.data.segments);
+    const ids = await createSegmentsBulk(dayId, parsed.data.segments, actor);
 
     // Fire-and-forget recording — never blocks the response
     for (let i = 0; i < parsed.data.segments.length; i++) {

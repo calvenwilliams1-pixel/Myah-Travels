@@ -5,7 +5,8 @@ import { getBlockById, updateBlock, deleteBlock } from "@/lib/itineraries/blocks
 import { desktopPatchErrorBody, UpdateItineraryBlockSchema } from "@/lib/validation/itinerary";
 
 export async function PATCH(req: NextRequest, { params }: { params: { blockId: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const blockId = Number(params.blockId);
   if (!blockId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -34,13 +35,14 @@ export async function PATCH(req: NextRequest, { params }: { params: { blockId: s
   }
 
   const block = Object.keys(parsed.data).length > 0
-    ? await updateBlock(blockId, parsed.data)
+    ? await updateBlock(blockId, parsed.data, actor)
     : existing;
   return NextResponse.json({ success: true, block });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function DELETE(req: NextRequest, { params }: { params: { blockId: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const blockId = Number(params.blockId);
   if (!blockId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -50,6 +52,6 @@ export async function DELETE(req: NextRequest, { params }: { params: { blockId: 
   const itinerary = await getItineraryById(existing.itineraryId);
   if (!itinerary) return NextResponse.json({ error: "Itinerary not found" }, { status: 403 });
 
-  await deleteBlock(blockId);
+  await deleteBlock(blockId, actor);
   return NextResponse.json({ success: true });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

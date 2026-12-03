@@ -33,6 +33,85 @@ const KEY_LABELS: Record<string, string> = {
   altText: "description",
   category: "group",
   tags: "tags",
+  folderId: "folder",
+  hidden: "visibility",
+  // Booking sheets (Risky fix #47)
+  bookedBy: "booked by",
+  clientName: "client name",
+  paxNames: "travellers",
+  tripStart: "trip start",
+  tripEnd: "trip end",
+  reservations: "reservations",
+  // Itinerary rows / sections / days (Risky fix #47)
+  title: "title",
+  themePreset: "cover style",
+  themePack: "theme",
+  themeArt: "artwork",
+  timezone: "time zone",
+  baseCity: "main city",
+  startDate: "start date",
+  endDate: "end date",
+  themePresetOverride: "colours",
+  notes: "notes",
+  date: "date",
+  // Segments (plan items)
+  type: "kind",
+  startTime: "start time",
+  endTime: "end time",
+  location: "place",
+  instructions: "details",
+  confirmation: "confirmation",
+  referenceType: "reference type",
+  referenceLabel: "reference",
+  departureAirport: "from airport",
+  arrivalAirport: "to airport",
+  departureDatetime: "departure",
+  arrivalDatetime: "arrival",
+  airline: "airline",
+  flightNumber: "flight number",
+  isHighlighted: "highlight",
+  imagePath: "photo",
+  imageAlt: "photo description",
+  dayId: "day",
+  // Stays
+  hotelName: "hotel",
+  address: "address",
+  checkInDate: "check-in date",
+  checkOutDate: "check-out date",
+  checkInTime: "check-in time",
+  checkOutTime: "check-out time",
+  kind: "kind",
+  cruiseLine: "cruise line",
+  cabin: "cabin",
+  deck: "deck",
+  embarkPort: "embark port",
+  disembarkPort: "disembark port",
+  resortBrand: "resort",
+  mealPlan: "meal plan",
+  transfersIncluded: "transfers",
+  transfersNote: "transfer notes",
+  portsList: "ports",
+  sectionId: "trip part",
+  // Travel legs
+  travelMode: "travel type",
+  origin: "from",
+  destination: "to",
+  departureAt: "departure",
+  arrivalAt: "arrival",
+  originTimezone: "departure time zone",
+  destinationTimezone: "arrival time zone",
+  operator: "carrier",
+  identifier: "flight number",
+  reference: "reference",
+  // Itinerary blocks
+  blockType: "kind",
+  slot: "placement",
+  position: "position",
+  imageUrl: "photo",
+  textContent: "words",
+  variant: "style",
+  size: "size",
+  paletteOverride: "colours",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -43,6 +122,17 @@ const ENTITY_LABELS: Record<string, string> = {
   post: "Post",
   certification: "Certification",
   itinerary: "Trip",
+  // Legacy wording rows used the singular (Risky fix #47).
+  setting: "Site settings",
+  booking: "Booking sheet",
+  itinerary_section: "Trip part",
+  itinerary_day: "Trip day",
+  itinerary_segment: "Plan item",
+  itinerary_stay: "Stay",
+  itinerary_leg: "Travel leg",
+  itinerary_block: "Trip block",
+  guide: "Guide",
+  review: "Review",
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -50,15 +140,27 @@ const ACTION_LABELS: Record<string, string> = {
   update: "updated",
   delete: "deleted",
   export: "exported",
+  hide: "hidden",
+  restore: "restored",
+  publish: "published",
+  unpublish: "unpublished",
+  schedule: "scheduled",
+  unschedule: "unscheduled",
 };
 
 function changeKeys(changes: unknown): string[] {
   if (!Array.isArray(changes)) return [];
   const keys: string[] = [];
   for (const c of changes) {
-    if (typeof c === "string") keys.push(c);
-    else if (c && typeof c === "object" && typeof (c as { key?: unknown }).key === "string") {
-      keys.push((c as { key: string }).key);
+    if (typeof c === "string") {
+      keys.push(c);
+    } else if (c && typeof c === "object") {
+      // Settings writers emit {key, from, to}; the media writer
+      // emits {field, from, to} (bug-hunt pass4-seams R3). Read
+      // both so historical rows render their detail too.
+      const obj = c as { key?: unknown; field?: unknown };
+      if (typeof obj.key === "string") keys.push(obj.key);
+      else if (typeof obj.field === "string") keys.push(obj.field);
     }
   }
   return keys;
@@ -88,7 +190,13 @@ export function formatActivityDetails(
   if (!parsed || typeof parsed !== "object") return fallback();
 
   const via =
-    parsed.via === "m" ? " via phone" : parsed.via === "desktop" ? " on the computer" : "";
+    parsed.via === "m"
+      ? " via phone"
+      : parsed.via === "desktop"
+        ? " on the computer"
+        : parsed.via === "scheduled"
+          ? " on schedule"
+          : "";
   const keys = changeKeys(parsed.changes).map((k) => KEY_LABELS[k] ?? k);
 
   if (typeof parsed.group === "string") {
@@ -107,6 +215,23 @@ export function formatActivityDetails(
     const entity = entityType ? ENTITY_LABELS[entityType] ?? entityType : "Item";
     const action = ACTION_LABELS[actionType] ?? actionType;
     return `${entity} ${action}${via}: ${keys.join(", ")}`;
+  }
+
+  // Create/delete/transition rows carry a human label instead of
+  // field changes (booking sheets, trip parts, post publish…
+  // Risky fix #47): "Booking sheet created via phone: Smith Family".
+  if (typeof parsed.label === "string" && parsed.label.trim()) {
+    const entity = entityType ? ENTITY_LABELS[entityType] ?? entityType : "Item";
+    const action = ACTION_LABELS[actionType] ?? actionType;
+    return `${entity} ${action}${via}: ${parsed.label}`;
+  }
+
+  // A JSON row that only says where it came from still renders
+  // with its surface instead of dropping it (R3).
+  if (via) {
+    const entity = entityType ? ENTITY_LABELS[entityType] ?? entityType : "Item";
+    const action = ACTION_LABELS[actionType] ?? actionType;
+    return `${entity} ${action}${via}`;
   }
 
   return fallback();

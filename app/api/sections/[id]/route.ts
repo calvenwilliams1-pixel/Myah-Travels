@@ -10,7 +10,8 @@ import { desktopPatchErrorBody, UpdateSectionSchema } from "@/lib/validation/iti
 import { recordSectionSave } from "@/lib/suggestions/record";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -39,7 +40,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const before = await getSectionById(id);
   if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (Object.keys(parsed.data).length > 0) {
-    await updateSection(id, parsed.data);
+    await updateSection(id, parsed.data, actor);
     await recordSectionSave(
       { title: before.title, baseCity: before.baseCity },
       {
@@ -57,10 +58,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-  await deleteSection(id);
+  await deleteSection(id, actor);
   return NextResponse.json({ success: true });
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }

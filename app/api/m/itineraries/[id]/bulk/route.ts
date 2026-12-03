@@ -39,7 +39,7 @@ export async function POST(
       endpoint: `POST /api/m/itineraries/${itineraryId}/bulk`,
       userId: user.id,
       body: input,
-      execute: () => bulkAddComposite(itineraryId, input),
+      execute: () => bulkAddComposite(itineraryId, input, { userId: user.id, via: "m" }),
     });
 
     // Suggestion memory: same recording as the desktop bulk route

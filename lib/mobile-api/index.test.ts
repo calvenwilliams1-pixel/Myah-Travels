@@ -1,8 +1,9 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { randomUUID } from "crypto";
-import { eq, like } from "drizzle-orm";
+import { and, asc, eq, like } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  activityLog,
   idempotencyKeys,
   itineraries,
   itineraryDays,
@@ -434,5 +435,120 @@ describe("tombstone undo", () => {
     expect(() => undoViaApi(tombstoneId)).toThrow(MobileApiError);
     const removed = await listRemovedForItinerary(itinerary.id);
     expect(removed.map((r) => r.tombstoneId)).not.toContain(tombstoneId);
+  });
+});
+
+// ---------------------------------------------------------------------
+// Activity logging (Risky fix #47): phone segment writes log
+// through the same transaction; replays and no-ops stay silent.
+// ---------------------------------------------------------------------
+
+const segActor = { userId: 2, via: "m" as const };
+const loggedSegmentIds: number[] = [];
+
+async function segmentActivity(segmentId: number) {
+  return db
+    .select()
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.entityType, "itinerary_segment"),
+        eq(activityLog.entityId, segmentId)
+      )
+    )
+    .orderBy(asc(activityLog.id));
+}
+
+afterAll(async () => {
+  for (const id of loggedSegmentIds) {
+    await db
+      .delete(activityLog)
+      .where(
+        and(
+          eq(activityLog.entityType, "itinerary_segment"),
+          eq(activityLog.entityId, id)
+        )
+      );
+  }
+});
+
+describe("segment activity logging (Risky fix #47)", () => {
+  it("logs create, edit, delete and undo; no-op edits stay silent", async () => {
+    const { itinerary } = await makeTrip();
+    const created = withIdempotency({
+      key: randomUUID(),
+      endpoint: `POST /api/m/itineraries/${itinerary.id}/segments`,
+      userId: 2,
+      body: { date: "2027-03-05", type: "activity", title: "Museum" },
+      execute: (tx) =>
+        createSegmentComposite(
+          tx,
+          itinerary.id,
+          parseCreateSegment({
+            date: "2027-03-05",
+            type: "activity",
+            title: "Museum",
+          }),
+          segActor
+        ),
+    });
+    const segId = (created.payload as any).segment.id;
+    loggedSegmentIds.push(segId);
+
+    let rows = await segmentActivity(segId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actionType).toBe("create");
+    expect(JSON.parse(rows[0].details ?? "{}")).toMatchObject({
+      via: "m",
+      label: "Museum",
+    });
+
+    const patch = (title: string) =>
+      withIdempotency({
+        key: randomUUID(),
+        endpoint: `PATCH /api/m/itineraries/${itinerary.id}/segments/${segId}`,
+        userId: 2,
+        body: { title },
+        execute: (tx) =>
+          updateSegmentComposite(
+            tx,
+            itinerary.id,
+            segId,
+            parsePatchSegment({ title }),
+            segActor
+          ),
+      });
+    patch("Museum (updated)");
+    rows = await segmentActivity(segId);
+    expect(rows).toHaveLength(2);
+    expect(JSON.parse(rows[1].details ?? "{}").changes).toEqual(["title"]);
+
+    patch("Museum (updated)");
+    rows = await segmentActivity(segId);
+    expect(rows).toHaveLength(2);
+
+    const del = withIdempotency({
+      key: randomUUID(),
+      endpoint: `DELETE /api/m/itineraries/${itinerary.id}/segments/${segId}`,
+      userId: 2,
+      body: {},
+      execute: (tx) =>
+        deleteSegmentComposite(tx, itinerary.id, segId, segActor),
+    });
+    const tombstoneId = (del.payload as { tombstoneId: number }).tombstoneId;
+    rows = await segmentActivity(segId);
+    expect(rows).toHaveLength(3);
+    expect(rows[2].actionType).toBe("delete");
+
+    withIdempotency({
+      key: randomUUID(),
+      endpoint: `POST /api/m/undo/${tombstoneId}`,
+      userId: 2,
+      body: {},
+      execute: (tx) => undoTombstoneComposite(tx, tombstoneId, segActor),
+    });
+    rows = await segmentActivity(segId);
+    expect(rows).toHaveLength(4);
+    expect(rows[3].actionType).toBe("restore");
   });
 });

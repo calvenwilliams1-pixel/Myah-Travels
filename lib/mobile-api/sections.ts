@@ -18,6 +18,7 @@ import {
 } from "@/lib/itineraries";
 import { PALETTES } from "@/lib/theme/palettes";
 import { suggSchema } from "./sugg-schema";
+import type { ActivityActor } from "@/lib/logging";
 
 /**
  * Itinerary sections for /api/m (parity fix slice D, 2026-12-01).
@@ -219,7 +220,8 @@ export async function listSectionsForMobile(
 
 export async function createSectionComposite(
   itineraryId: number,
-  input: CreateSectionInput
+  input: CreateSectionInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   await assertItinerary(itineraryId);
   const [created] = await createSection(itineraryId, {
@@ -228,7 +230,7 @@ export async function createSectionComposite(
     startDate: input.startDate ?? undefined,
     endDate: input.endDate ?? undefined,
     timezone: input.timezone ?? null,
-  });
+  }, actor);
   // createSection doesn't take the theme override (desktop sets it
   // in a second PATCH); fold it in here so the phone does one call.
   let section = created;
@@ -260,7 +262,8 @@ export async function createSectionComposite(
 export async function updateSectionComposite(
   itineraryId: number,
   sectionId: number,
-  input: PatchSectionInput
+  input: PatchSectionInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   const section = await loadSectionInItinerary(itineraryId, sectionId);
   // Merged-range check: a single-sided date edit must not invert
@@ -284,7 +287,7 @@ export async function updateSectionComposite(
   if (input.themePresetOverride !== undefined) {
     patch.themePresetOverride = input.themePresetOverride ?? null;
   }
-  const [updated] = await updateSection(sectionId, patch as Parameters<typeof updateSection>[1]);
+  const [updated] = await updateSection(sectionId, patch as Parameters<typeof updateSection>[1], actor);
   const counts = await listSectionsForMobile(itineraryId);
   const withCounts = counts.find((s) => s.id === sectionId);
   return {
@@ -308,7 +311,8 @@ export async function updateSectionComposite(
 
 export async function deleteSectionComposite(
   itineraryId: number,
-  sectionId: number
+  sectionId: number,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   await loadSectionInItinerary(itineraryId, sectionId);
   const [days, stays] = await Promise.all([
@@ -318,7 +322,7 @@ export async function deleteSectionComposite(
   // Same semantics as the desktop Delete Section button: the
   // section and everything in it goes (FK cascade). The phone UI
   // confirms with the counts first.
-  await deleteSection(sectionId);
+  await deleteSection(sectionId, actor);
   return {
     status: 200,
     payload: { deleted: true, daysRemoved: days.length, staysRemoved: stays.length },
@@ -328,7 +332,8 @@ export async function deleteSectionComposite(
 export async function reorderSectionsComposite(
   itineraryId: number,
   orderedIds: number[],
-  expectedIds: number[]
+  expectedIds: number[],
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   await assertItinerary(itineraryId);
   const current = await getSectionsForItinerary(itineraryId);
@@ -344,7 +349,7 @@ export async function reorderSectionsComposite(
       "This trip changed elsewhere. Reopen it to see the latest."
     );
   }
-  const result = await reorderSections(itineraryId, orderedIds);
+  const result = await reorderSections(itineraryId, orderedIds, actor);
   if (!result) {
     throw new MobileApiError(
       409,

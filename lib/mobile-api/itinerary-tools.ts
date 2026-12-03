@@ -23,6 +23,7 @@ import { getLegsForSegments } from "@/lib/itineraries/travelLegs";
 import { attachItineraryWallRowsIfAbsent } from "@/lib/portal-items/itinerary-views";
 import { checkTrip, type TripChecks } from "@/lib/itineraries/checks";
 import { BulkAddRequestSchema } from "@/lib/validation/itinerary";
+import type { ActivityActor } from "@/lib/logging";
 import {
   bumpSnippetUse,
   createSnippet,
@@ -181,13 +182,14 @@ export function parseBulkAdd(body: unknown): BulkAddInput {
 
 export async function bulkAddComposite(
   itineraryId: number,
-  input: BulkAddInput
+  input: BulkAddInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   await assertItinerary(itineraryId);
   const { day } = await findOrCreateDayForMobile(itineraryId, input.date);
   // Same transactional writer as the desktop bulk endpoint:
   // all-or-nothing, legs included.
-  const ids = await createSegmentsBulk(day.id, input.segments);
+  const ids = await createSegmentsBulk(day.id, input.segments, actor);
   return {
     status: 201,
     payload: { segmentIds: ids, day: { id: day.id, date: day.date }, count: ids.length },
@@ -200,12 +202,13 @@ export async function bulkAddComposite(
 
 export async function duplicateSegmentComposite(
   itineraryId: number,
-  segmentId: number
+  segmentId: number,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   const { day } = await loadSegmentInItinerary(itineraryId, segmentId);
   // Same writer as the desktop Duplicate button (legs copied,
   // manualPosition reset).
-  const copy = await duplicateSegment(segmentId);
+  const copy = await duplicateSegment(segmentId, actor);
   if (!copy) {
     throw new MobileApiError(404, "segment_not_found", "That item could not be found.");
   }
@@ -236,7 +239,8 @@ export function parseCopySegment(body: unknown): CopySegmentInput {
 
 export async function copySegmentComposite(
   itineraryId: number,
-  input: CopySegmentInput
+  input: CopySegmentInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   await assertItinerary(itineraryId);
   // Source may live in any itinerary — cross-copy is the point
@@ -246,7 +250,7 @@ export async function copySegmentComposite(
     throw new MobileApiError(404, "segment_not_found", "That item could not be found.");
   }
   const { day } = await findOrCreateDayForMobile(itineraryId, input.date);
-  const copy = await copySegmentToDay(input.sourceSegmentId, day.id);
+  const copy = await copySegmentToDay(input.sourceSegmentId, day.id, actor);
   if (!copy) {
     throw new MobileApiError(404, "segment_not_found", "That item could not be found.");
   }
@@ -370,7 +374,8 @@ export function parseDuplicateToPortal(body: unknown): DuplicateToPortalInput {
 
 export async function duplicateToPortalComposite(
   sourceId: number,
-  input: DuplicateToPortalInput
+  input: DuplicateToPortalInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   await assertItinerary(sourceId);
   const portalRows = await db
@@ -383,7 +388,7 @@ export async function duplicateToPortalComposite(
   }
   // Same deep-copy as the desktop Itinerary Library: structure,
   // segments and stays carry; dates and booking references don't.
-  const created = await duplicateItineraryAsTemplate(sourceId, input.portalId, input.title);
+  const created = await duplicateItineraryAsTemplate(sourceId, input.portalId, input.title, actor);
   if (!created) {
     throw new MobileApiError(404, "itinerary_not_found", "This trip could not be found.");
   }

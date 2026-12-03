@@ -6,9 +6,9 @@
 // surface show on the other.
 
 import { describe, it, expect, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { bookings, bookingReservations } from "@/drizzle/schema";
+import { activityLog, bookings, bookingReservations } from "@/drizzle/schema";
 import { MobileApiError } from "./index";
 import {
   createBookingForMobile,
@@ -31,6 +31,9 @@ afterAll(async () => {
   for (const id of createdIds) {
     db.delete(bookingReservations).where(eq(bookingReservations.bookingId, id)).run();
     db.delete(bookings).where(eq(bookings.id, id)).run();
+    db.delete(activityLog)
+      .where(and(eq(activityLog.entityType, "booking"), eq(activityLog.entityId, id)))
+      .run();
   }
 });
 
@@ -272,5 +275,51 @@ describe("booking composites (phone) against the real DB", () => {
       .where(eq(bookingReservations.bookingId, id))
       .all();
     expect(leftovers).toEqual([]);
+  });
+});
+
+describe("booking activity logging (phone, Risky fix #47)", () => {
+  async function bookingRows(id: number) {
+    return db
+      .select()
+      .from(activityLog)
+      .where(and(eq(activityLog.entityType, "booking"), eq(activityLog.entityId, id)))
+      .orderBy(asc(activityLog.id));
+  }
+
+  it("logs create/update/delete via phone when a user id is passed", async () => {
+    const created = await createBookingForMobile({}, 2);
+    const id = (created.payload as { id: number }).id;
+    createdIds.push(id);
+
+    let rows = await bookingRows(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actionType).toBe("create");
+    expect(JSON.parse(rows[0].details!).via).toBe("m");
+
+    await updateBookingForMobile(id, { clientName: "Phone Logged Client" }, 2);
+    rows = await bookingRows(id);
+    expect(rows).toHaveLength(2);
+    expect(JSON.parse(rows[1].details!).changes).toEqual(["clientName"]);
+
+    await deleteBookingForMobile(id, 2);
+    createdIds.splice(createdIds.indexOf(id), 1);
+    rows = await bookingRows(id);
+    expect(rows).toHaveLength(3);
+    expect(rows[2].actionType).toBe("delete");
+    expect(JSON.parse(rows[2].details!).label).toBe("Phone Logged Client");
+    db.delete(activityLog)
+      .where(and(eq(activityLog.entityType, "booking"), eq(activityLog.entityId, id)))
+      .run();
+  });
+
+  it("writes no rows without a user id", async () => {
+    const created = await createBookingForMobile({});
+    const id = (created.payload as { id: number }).id;
+    createdIds.push(id);
+    await updateBookingForMobile(id, { clientName: "Quiet Phone Client" });
+    await deleteBookingForMobile(id);
+    createdIds.splice(createdIds.indexOf(id), 1);
+    expect(await bookingRows(id)).toHaveLength(0);
   });
 });

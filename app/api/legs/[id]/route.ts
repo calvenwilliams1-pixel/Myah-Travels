@@ -10,7 +10,8 @@ import { desktopPatchErrorBody, UpdateLegSchema } from "@/lib/validation/itinera
 import { recordLegFields } from "@/lib/suggestions/record";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
@@ -42,7 +43,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
   let leg = before;
   if (Object.keys(parsed.data).length > 0) {
-    const result = await updateLeg(id, parsed.data);
+    const result = await updateLeg(id, parsed.data, actor);
     if (result.length === 0) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
@@ -64,11 +65,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
  } catch (e) { if (e instanceof AuthError) { return NextResponse.json({ error: e.message }, { status: e.status }); } throw e; } }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) { try {
-  await requireAuth();
+  const user = await requireAuth();
+  const actor = { userId: Number(user.id), via: "desktop" as const };
   const id = Number(params.id);
   if (!id) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
-  const result = await deleteLeg(id);
+  const result = await deleteLeg(id, actor);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }

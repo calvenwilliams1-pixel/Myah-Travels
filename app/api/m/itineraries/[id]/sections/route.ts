@@ -58,7 +58,7 @@ export async function POST(
       endpoint: `POST /api/m/itineraries/${itineraryId}/sections`,
       userId: user.id,
       body: input,
-      execute: () => createSectionComposite(itineraryId, input),
+      execute: () => createSectionComposite(itineraryId, input, { userId: user.id, via: "m" }),
     });
 
     // Suggestion memory: change-only, allowlisted (title/base city

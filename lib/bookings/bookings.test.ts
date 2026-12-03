@@ -4,9 +4,10 @@
 // hard-deleted after (children first — real FKs have no cascade).
 
 import { describe, it, expect, afterAll } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  activityLog,
   bookings,
   bookingReservations,
   itineraries,
@@ -46,6 +47,9 @@ afterAll(async () => {
   for (const id of createdIds) {
     db.delete(bookingReservations).where(eq(bookingReservations.bookingId, id)).run();
     db.delete(bookings).where(eq(bookings.id, id)).run();
+    db.delete(activityLog)
+      .where(and(eq(activityLog.entityType, "booking"), eq(activityLog.entityId, id)))
+      .run();
   }
   // Booking rows first (they reference the itineraries), then the
   // trip fixtures children-first.
@@ -564,5 +568,127 @@ describe("createBookingFromItinerary", () => {
     expect(found!.booking.paxNames).toBe("Solo Sam");
     expect(found!.booking.tripStart).toBe("2027-02-02");
     expect(found!.booking.tripEnd).toBe("2027-02-12");
+  });
+});
+
+describe("booking activity logging (Risky fix #47)", () => {
+  const actor = { userId: 2, via: "desktop" as const };
+
+  async function bookingRows(id: number) {
+    return db
+      .select()
+      .from(activityLog)
+      .where(and(eq(activityLog.entityType, "booking"), eq(activityLog.entityId, id)))
+      .orderBy(asc(activityLog.id));
+  }
+
+  function reservationInput(r: {
+    id: number;
+    supplierName: string | null;
+    confirmationNumber: string | null;
+    productType: string | null;
+    departDate: string | null;
+    departTime: string | null;
+    departCity: string | null;
+    returnDate: string | null;
+    returnTime: string | null;
+    returnCity: string | null;
+    propertyName: string | null;
+    roomServiceText: string | null;
+    flightDetails: string | null;
+    remarks: string | null;
+    publishedFare: number | null;
+    sellingFare: number | null;
+    taxAmount: number | null;
+    commission: number | null;
+  }) {
+    return {
+      id: r.id,
+      supplierName: r.supplierName,
+      confirmationNumber: r.confirmationNumber,
+      productType: r.productType,
+      departDate: r.departDate,
+      departTime: r.departTime,
+      departCity: r.departCity,
+      returnDate: r.returnDate,
+      returnTime: r.returnTime,
+      returnCity: r.returnCity,
+      propertyName: r.propertyName,
+      roomServiceText: r.roomServiceText,
+      flightDetails: r.flightDetails,
+      remarks: r.remarks,
+      publishedFare: r.publishedFare,
+      sellingFare: r.sellingFare,
+      taxAmount: r.taxAmount,
+      commission: r.commission,
+    };
+  }
+
+  it("logs create/update/delete with an actor; update is diff-only with keys, never values", async () => {
+    const draft = buildBookingFromItinerary(fakeItinerary, null, [{ name: `Tester ${uniq()}` }]);
+    draft.itineraryId = null;
+    const id = await createBooking(draft, actor);
+    createdIds.push(id);
+
+    let rows = await bookingRows(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].actionType).toBe("create");
+    expect(rows[0].userId).toBe(2);
+    const createdDetails = JSON.parse(rows[0].details!);
+    expect(createdDetails.via).toBe("desktop");
+    expect(createdDetails.label).toBe(draft.clientName);
+
+    // No-op update (same values sent back) writes no row.
+    const found = await getBooking(id);
+    await updateBooking(
+      id,
+      {
+        clientName: found!.booking.clientName,
+        reservations: found!.reservations.map(reservationInput),
+      },
+      actor
+    );
+    rows = await bookingRows(id);
+    expect(rows).toHaveLength(1);
+
+    // Real change: rename + a fare change. Keys only — the fare
+    // value itself must never reach the log.
+    await updateBooking(
+      id,
+      {
+        clientName: "Logged Client",
+        reservations: found!.reservations.map((r, i) => ({
+          ...reservationInput(r),
+          publishedFare: i === 0 ? 123.45 : r.publishedFare,
+        })),
+      },
+      actor
+    );
+    rows = await bookingRows(id);
+    expect(rows).toHaveLength(2);
+    expect(rows[1].actionType).toBe("update");
+    expect(JSON.parse(rows[1].details!).changes).toEqual(["clientName", "reservations"]);
+    expect(rows[1].details).not.toContain("123");
+
+    await deleteBooking(id, actor);
+    createdIds.splice(createdIds.indexOf(id), 1);
+    rows = await bookingRows(id);
+    expect(rows).toHaveLength(3);
+    expect(rows[2].actionType).toBe("delete");
+    expect(JSON.parse(rows[2].details!).label).toBe("Logged Client");
+    db.delete(activityLog)
+      .where(and(eq(activityLog.entityType, "booking"), eq(activityLog.entityId, id)))
+      .run();
+  });
+
+  it("writes no rows without an actor", async () => {
+    const draft = buildBookingFromItinerary(fakeItinerary, null, [{ name: `Tester ${uniq()}` }]);
+    draft.itineraryId = null;
+    const id = await createBooking(draft);
+    createdIds.push(id);
+    await updateBooking(id, { clientName: "Quiet Client" });
+    await deleteBooking(id);
+    createdIds.splice(createdIds.indexOf(id), 1);
+    expect(await bookingRows(id)).toHaveLength(0);
   });
 });

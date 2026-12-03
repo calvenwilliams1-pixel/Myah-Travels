@@ -132,7 +132,7 @@ export async function saveWordingForMobile(
     await logActivity({
       userId,
       actionType: "update",
-      entityType: "setting",
+      entityType: "settings",
       entityId: 0,
       details: `Wording reset to standard: ${entry.key}`,
     });
@@ -149,7 +149,7 @@ export async function saveWordingForMobile(
   await logActivity({
     userId,
     actionType: "update",
-    entityType: "setting",
+    entityType: "settings",
     entityId: 0,
     details: `Wording edited: ${entry.key}`,
   });

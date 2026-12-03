@@ -23,7 +23,7 @@ export async function POST(
   try {
     checkJsonContentType(req);
     checkOrigin(req);
-    await requireMobileAuth();
+    const user = await requireMobileAuth();
 
     let body: { orderedIds?: unknown; expectedIds?: unknown };
     try {
@@ -45,7 +45,8 @@ export async function POST(
     const result = await reorderSectionsComposite(
       Number(params.id),
       orderedIds as number[],
-      expectedIds as number[]
+      expectedIds as number[],
+      { userId: user.id, via: "m" }
     );
     return mobileJson(result.payload, result.status);
   } catch (err) {

@@ -27,14 +27,15 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAuth();
+    const user = await requireAuth();
+    const actor = { userId: Number(user.id), via: "desktop" as const };
     const body = await req.json().catch(() => ({}));
     const parsed = CreateBookingSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.errors }, { status: 400 });
     }
     const id = parsed.data.fromItineraryId
-      ? await createBookingFromItinerary(parsed.data.fromItineraryId)
+      ? await createBookingFromItinerary(parsed.data.fromItineraryId, actor)
       : await createBooking({
           bookedBy: "Myah",
           clientName: null,
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
           tripEnd: null,
           itineraryId: null,
           reservations: [],
-        });
+        }, actor);
     return NextResponse.json({ id }, { status: 201 });
   } catch (e) {
     if (e instanceof AuthError) return NextResponse.json({ error: e.message }, { status: e.status });

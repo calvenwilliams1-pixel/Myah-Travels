@@ -7,6 +7,7 @@ import { addPortalMember, createPortal, softDeletePortal } from "@/lib/portal";
 import { createItinerary, createSection, softDeleteItinerary } from "@/lib/itineraries";
 import { attachItineraryWallRowsIfAbsent } from "@/lib/portal-items/itinerary-views";
 import { sendToMember } from "./people";
+import type { ActivityActor } from "@/lib/logging";
 
 /**
  * New trip from the phone (mobile full pass slice 3): portal +
@@ -90,7 +91,8 @@ export function parseCreateTrip(body: unknown): CreateTripInput {
 }
 
 export async function createTripComposite(
-  input: CreateTripInput
+  input: CreateTripInput,
+  actor?: ActivityActor
 ): Promise<{ status: number; payload: unknown }> {
   if (!input.confirmDuplicate) {
     const sameName = await db
@@ -114,7 +116,7 @@ export async function createTripComposite(
   });
   let itineraryId: number | null = null;
   try {
-    const [itinerary] = await createItinerary(portal.id, input.name);
+    const [itinerary] = await createItinerary(portal.id, input.name, undefined, actor);
     itineraryId = itinerary.id;
     await createSection(itinerary.id, {
       title: input.name,
