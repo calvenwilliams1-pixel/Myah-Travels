@@ -9,6 +9,7 @@ import { IconBadge, type IconBadgeTone } from "@/components/ui/IconBadge";
 import GuideCard from "@/components/mobile/GuideCard";
 import HomeActivity from "@/components/mobile/HomeActivity";
 import HomeStorage from "@/components/mobile/HomeStorage";
+import HomePromoSync from "@/components/mobile/HomePromoSync";
 
 export const dynamic = "force-dynamic";
 
@@ -154,6 +155,7 @@ export default async function MobileHomePage() {
       <div className="mt-3 space-y-3">
         <HomeActivity />
         <HomeStorage />
+        <HomePromoSync />
       </div>
     </div>
   );

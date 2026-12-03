@@ -7,6 +7,7 @@ import ClientInquiries from "./components/ClientInquiries";
 import ActivePortals from "./components/ActivePortals";
 import RecentActivity from "./components/RecentActivity";
 import StorageUsage from "./components/StorageUsage";
+import PromoSyncStatus from "@/components/admin/PromoSyncStatus";
 import { getCurrentUser } from "@/lib/auth";
 import { pickGreeting } from "@/lib/greetings";
 
@@ -50,6 +51,8 @@ export default async function DashboardPage() {
       </div>
 
       <StorageUsage />
+
+      <PromoSyncStatus />
     </div>
   );
 }
