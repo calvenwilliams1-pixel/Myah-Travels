@@ -98,7 +98,10 @@ export default function PersonDetailScreen({
   const [error, setError] = useState<string | null>(null);
   const flushingRef = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingDeleteRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One commit timer per pending delete, keyed by note id — deleting
+  // a second note inside the undo window must not cancel the first
+  // note's commit (pass4-jobs R4).
+  const pendingDeletesRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
 
   const tripNoteCount = byTrip.reduce((n, g) => n + g.notes.length, 0);
   const sheetTrips = trips
@@ -173,6 +176,17 @@ export default function PersonDetailScreen({
       flushingRef.current = false;
     }
   }, [person.id]);
+
+  // Leaving the screen cancels pending commits — the notes survive
+  // (same safe direction as closing the app inside the window).
+  useEffect(() => {
+    const pending = pendingDeletesRef.current;
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      for (const t of pending.values()) clearTimeout(t);
+      pending.clear();
+    };
+  }, []);
 
   // Show queued notes from this phone, then try to flush.
   useEffect(() => {
@@ -284,13 +298,16 @@ export default function PersonDetailScreen({
 
   function deleteNote(note: DisplayNote, group: "global" | number) {
     removeFromView(note, group);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    if (pendingDeleteRef.current) clearTimeout(pendingDeleteRef.current);
-    setToast({ note, group });
-    toastTimer.current = setTimeout(() => setToast(null), 6000);
+    // A re-delete of the same note (restored, then deleted again)
+    // replaces its own timer only.
+    const existing = pendingDeletesRef.current.get(note.id);
+    if (existing) clearTimeout(existing);
     // Commit after the undo window. If the app closes first, the
     // note survives — the safe direction.
-    pendingDeleteRef.current = setTimeout(async () => {
+    const timer = setTimeout(async () => {
+      pendingDeletesRef.current.delete(note.id);
+      // If the toast still targets this note, its undo window is over.
+      setToast((t) => (t && t.note.id === note.id ? null : t));
       try {
         const res = await fetch(`/api/m/people/${person.id}/notes/${note.id}`, {
           method: "DELETE",
@@ -305,12 +322,22 @@ export default function PersonDetailScreen({
         setError("Couldn't delete that note. It's back in the list.");
       }
     }, 6000);
+    pendingDeletesRef.current.set(note.id, timer);
+    // The toast always targets the most recent delete; earlier
+    // pending deletes keep their own timers and still commit.
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ note, group });
+    toastTimer.current = setTimeout(() => setToast(null), 6000);
   }
 
   function undoDelete() {
     if (!toast) return;
+    const timer = pendingDeletesRef.current.get(toast.note.id);
+    if (timer) {
+      clearTimeout(timer);
+      pendingDeletesRef.current.delete(toast.note.id);
+    }
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    if (pendingDeleteRef.current) clearTimeout(pendingDeleteRef.current);
     restoreToView(toast.note, toast.group);
     setToast(null);
   }
