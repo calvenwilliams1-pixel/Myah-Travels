@@ -553,7 +553,9 @@ describe("patchPostComposite restoreBlocks — injection is closed", () => {
   it("over-cap undo without any saved version → 400 (documented edge)", async () => {
     // A >12-body post only exists from the desktop, which writes
     // revisions on save — history normally proves the undo (test
-    // above). With no saved version at all, the cap wins.
+    // above). Since fix #50 (pass4-seams R7) the phone removal
+    // itself snapshots, so the undo is proven by that snapshot;
+    // with no saved version at all, the cap still wins.
     const bodies = Array.from({ length: 13 }, (_, i) =>
       bodyBlock(`b${i + 1}`, `Body ${i + 1} words.`)
     );
@@ -562,10 +564,24 @@ describe("patchPostComposite restoreBlocks — injection is closed", () => {
       expectedRevision: post.revision,
       removeBlockIds: ["b13"],
     });
+    // The removal snapshotted the 13-body state (R7): undo works.
+    patch(post.id, {
+      expectedRevision: post.revision + 1,
+      restoreBlocks: [{ block: bodies[12], index: 13 }],
+    });
+    // Remove again, then clear every saved version: cap wins.
+    patch(post.id, {
+      expectedRevision: post.revision + 2,
+      removeBlockIds: ["b13"],
+    });
+    await db.delete(postVersions).where(eq(postVersions.postId, post.id));
+    await db
+      .delete(revisions)
+      .where(eq(revisions.contentId, post.id));
     expectApiError(
       () =>
         patch(post.id, {
-          expectedRevision: post.revision + 1,
+          expectedRevision: post.revision + 3,
           restoreBlocks: [{ block: bodies[12], index: 13 }],
         }),
       400,

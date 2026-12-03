@@ -89,6 +89,12 @@ export async function POST(
                 { currentRevision: String(err.currentRevision ?? "") }
               );
             }
+            if (err.code === "not_ready") {
+              // Scheduled post + not-ready version (pass4-seams R7):
+              // same 422 plain-words refusal as the scheduled-edit
+              // guard; nothing was written.
+              throw new MobileApiError(422, "validation_failed", err.message);
+            }
             throw new MobileApiError(404, "not_found", err.message);
           }
           throw err;

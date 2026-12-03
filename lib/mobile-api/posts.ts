@@ -11,9 +11,11 @@
 //    extension set) before storage; unknown nodes/marks are rejected.
 //  - Every write is revision-checked (expectedRevision) with an
 //    atomic UPDATE ... WHERE id=? AND revision=?.
-//  - Before a content write to a PUBLISHED post, the previous
-//    title+content are snapshotted to post_versions (≤1 per 10 min,
-//    last 10 kept).
+//  - Before a content write, the previous title+content are
+//    snapshotted to post_versions (≤1 per 10 min, last 10 kept) —
+//    for drafts and scheduled posts too, not just published ones
+//    (bug-hunt pass4-seams R7: phone-only posts had no version
+//    history at all; desktop snapshots every save into revisions).
 
 import { and, desc, eq, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -136,8 +138,16 @@ function applyUpdate(
   return tx.select().from(posts).where(eq(posts.id, row.id)).get()!;
 }
 
-function snapshotIfPublished(tx: Tx, row: PostRow, newContent: string): void {
-  if (row.status !== "published") return;
+/**
+ * Snapshot the pre-write title+content into post_versions so the
+ * edit can be undone from the version list. Every status snapshots
+ * (pass4-seams R7 — drafts and scheduled posts included, matching
+ * desktop's every-save history); the phone's established guards
+ * stay: identical content writes nothing, at most one snapshot per
+ * 10 minutes (phone autosave would otherwise flood the list), last
+ * 10 kept.
+ */
+function snapshotPostVersion(tx: Tx, row: PostRow, newContent: string): void {
   if (newContent === row.content) return;
   const latest = tx
     .select({ createdAt: postVersions.createdAt })
@@ -924,7 +934,7 @@ export function patchPostComposite(
         moveBlock: input.moveBlock,
       })
     );
-    snapshotIfPublished(tx, row, newContent);
+    snapshotPostVersion(tx, row, newContent);
     patch.content = newContent;
   } else if (
     (input.title !== undefined ||
@@ -954,9 +964,9 @@ export function patchPostComposite(
       })
     );
     // Adds never snapshot (empty sections lose nothing); removals,
-    // content patches, and moves on published posts do.
+    // content patches, and moves do.
     if (wantsRemoval || wantsBlockPatches || wantsMove) {
-      snapshotIfPublished(tx, row, patch.content);
+      snapshotPostVersion(tx, row, patch.content);
     }
   }
 

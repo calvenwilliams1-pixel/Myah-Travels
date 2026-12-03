@@ -416,7 +416,27 @@ describe("search index (0042 triggers)", () => {
 });
 
 describe("post_versions snapshots", () => {
-  it("snapshots before content writes to published posts, throttled", async () => {
+  // Risky fix #50 (pass4-seams R7, phone half): snapshots used to be
+  // taken only for PUBLISHED posts, so a post created and edited
+  // entirely on the phone while draft/scheduled had an empty
+  // version list. Every status now snapshots under the phone's
+  // established guards (changed content only, ≤1 per 10 min, last
+  // 10 kept) — desktop snapshots every save into revisions.
+  async function versionsOf(postId: number) {
+    return db
+      .select()
+      .from(postVersions)
+      .where(eq(postVersions.postId, postId));
+  }
+
+  async function backdateSnapshots(postId: number) {
+    await db
+      .update(postVersions)
+      .set({ createdAt: "2020-01-01T00:00:00.000Z" })
+      .where(eq(postVersions.postId, postId));
+  }
+
+  it("snapshots before content writes on drafts too, throttled", async () => {
     const post = makePost();
     tx((t) =>
       patchPostComposite(
@@ -425,16 +445,85 @@ describe("post_versions snapshots", () => {
         parsePatchPost({ expectedRevision: 1, doc: docWithText("first version") })
       )
     );
-    // Draft write: no snapshot.
-    let versions = await db
-      .select()
-      .from(postVersions)
-      .where(eq(postVersions.postId, post.id));
-    expect(versions).toHaveLength(0);
+    // Draft write: the pre-edit (create-time) state is snapshotted.
+    let versions = await versionsOf(post.id);
+    expect(versions).toHaveLength(1);
+    expect(versions[0].content).not.toContain("first version");
 
+    // Immediate second write: throttled, no new snapshot.
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 2, doc: docWithText("second version") })
+      )
+    );
+    versions = await versionsOf(post.id);
+    expect(versions).toHaveLength(1);
+
+    // Past the throttle window, the next write snapshots again.
+    await backdateSnapshots(post.id);
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 3, doc: docWithText("third version") })
+      )
+    );
+    versions = await versionsOf(post.id);
+    expect(versions).toHaveLength(2);
+    expect(
+      versions.some((v) => v.content.includes("second version"))
+    ).toBe(true);
+  });
+
+  it("snapshots before content writes on scheduled posts", async () => {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 1, doc: docWithText("scheduled words") })
+      )
+    );
+    tx((t) =>
+      schedulePostComposite(
+        t,
+        post.id,
+        parseSchedulePost({
+          expectedRevision: 2,
+          scheduledAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        })
+      )
+    );
+    await backdateSnapshots(post.id);
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 3, doc: docWithText("edited scheduled words") })
+      )
+    );
+    const versions = await versionsOf(post.id);
+    expect(versions).toHaveLength(2);
+    expect(
+      versions.some((v) => v.content.includes("scheduled words"))
+    ).toBe(true);
+  });
+
+  it("still snapshots published posts, and never on a no-op save", async () => {
+    const post = makePost();
+    tx((t) =>
+      patchPostComposite(
+        t,
+        post.id,
+        parsePatchPost({ expectedRevision: 1, doc: docWithText("first version") })
+      )
+    );
     tx((t) =>
       publishPostComposite(t, post.id, parseRevisionInput({ expectedRevision: 2 }))
     );
+    await backdateSnapshots(post.id);
     tx((t) =>
       patchPostComposite(
         t,
@@ -442,26 +531,23 @@ describe("post_versions snapshots", () => {
         parsePatchPost({ expectedRevision: 3, doc: docWithText("second version") })
       )
     );
-    versions = await db
-      .select()
-      .from(postVersions)
-      .where(eq(postVersions.postId, post.id));
-    expect(versions).toHaveLength(1);
-    expect(versions[0].content).toContain("first version");
+    let versions = await versionsOf(post.id);
+    expect(versions).toHaveLength(2);
+    expect(
+      versions.some((v) => v.content.includes("first version"))
+    ).toBe(true);
 
-    // Immediate second write: throttled, no new snapshot.
+    // Re-saving identical words writes nothing (no snapshot spam).
+    await backdateSnapshots(post.id);
     tx((t) =>
       patchPostComposite(
         t,
         post.id,
-        parsePatchPost({ expectedRevision: 4, doc: docWithText("third version") })
+        parsePatchPost({ expectedRevision: 4, doc: docWithText("second version") })
       )
     );
-    versions = await db
-      .select()
-      .from(postVersions)
-      .where(eq(postVersions.postId, post.id));
-    expect(versions).toHaveLength(1);
+    versions = await versionsOf(post.id);
+    expect(versions).toHaveLength(2);
   });
 });
 

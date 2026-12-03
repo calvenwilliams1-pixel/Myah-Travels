@@ -18,10 +18,26 @@
 // Only title + content are restored. Status, slug, excerpt, tags and
 // links stay as they are — putting back old words must never silently
 // unpublish a post or move its address.
+//
+// A restore onto a SCHEDULED post is held to the same readiness bar
+// as scheduling itself (bug-hunt pass4-seams R7): the version being
+// put back must carry a title, words, and every required section
+// (its own requiredSections snapshot governs — the snapshot rides
+// along with the restored content). A not-ready version is refused
+// before anything is written, mirroring the /m scheduled-edit guard
+// (pass1-booking R4). Restores onto drafts and published posts keep
+// the old behaviour — only a live schedule needs the guard.
 
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { posts, postVersions, revisions } from "@/drizzle/schema";
+import { posts, postVersions, revisions, templates } from "@/drizzle/schema";
+import { envelopeFromContent } from "@/lib/blocks/validate";
+import { resolveTemplateFromRows } from "@/lib/blocks/template-store";
+import {
+  missingPublishSections,
+  postContentHasWords,
+} from "@/lib/posts/readiness";
+import type { Template } from "@/types/blocks";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -53,7 +69,7 @@ export interface PostVersionDetail {
 
 export class VersionRestoreError extends Error {
   constructor(
-    public code: "not_found" | "stale" | "bad_version",
+    public code: "not_found" | "stale" | "bad_version" | "not_ready",
     message: string,
     public currentRevision?: number
   ) {
@@ -339,6 +355,55 @@ function loadVersionTx(
 }
 
 /**
+ * The current template for restored content WITHOUT a
+ * required-section snapshot (pass4-seams R6 fallback — today's
+ * desktop behaviour, same rule as the phone composites). Returns
+ * null when the content carries a snapshot (the snapshot governs)
+ * or is not block-shaped. Resolved synchronously inside the
+ * transaction from the templates table + starters.
+ */
+function fallbackTemplateFor(tx: Tx, content: string): Template | null {
+  const env = envelopeFromContent(content);
+  if (!env || env.requiredSections) return null;
+  const rows = tx
+    .select()
+    .from(templates)
+    .where(eq(templates.contentType, "post"))
+    .all();
+  return resolveTemplateFromRows(rows, env.templateId);
+}
+
+/**
+ * Refuse a restore that would leave a scheduled post
+ * unpublishable (pass4-seams R7). Same bar and same plain words as
+ * the /m scheduled-edit guard: title + words + required sections,
+ * validated against the RESTORED content (its snapshot rides
+ * along). Runs before any snapshot write, so a refusal writes
+ * nothing.
+ */
+function assertScheduledRestoreReady(
+  tx: Tx,
+  version: { title: string; content: string }
+): void {
+  if (!version.title.trim() || !postContentHasWords(version.content)) {
+    throw new VersionRestoreError(
+      "not_ready",
+      "This post is scheduled to go live. It needs words before it can publish."
+    );
+  }
+  const missing = missingPublishSections(
+    version.content,
+    fallbackTemplateFor(tx, version.content)
+  );
+  if (missing.length > 0) {
+    throw new VersionRestoreError(
+      "not_ready",
+      `This post is scheduled to go live. It still needs: ${missing.join(", ")} before it can publish.`
+    );
+  }
+}
+
+/**
  * Restore one version inside a caller-owned transaction (the /api/m
  * idempotency wrapper owns one; restorePostVersion below opens its
  * own for the desktop action). Snapshots the current title + content
@@ -365,6 +430,12 @@ export function restorePostVersionTx(
   }
 
   const version = loadVersionTx(tx, postId, source, versionId);
+
+  // A live schedule keeps its readiness (pass4-seams R7): refuse a
+  // version that could not publish, before anything is written.
+  if (row.status === "scheduled") {
+    assertScheduledRestoreReady(tx, version);
+  }
 
   // Snapshot current state first (both tables, forced).
   tx.insert(postVersions)

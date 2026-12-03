@@ -6,7 +6,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { posts } from "@/drizzle/schema";
+import { posts, postVersions } from "@/drizzle/schema";
 import {
   applyPhonePatch,
   assertPreserved,
@@ -218,6 +218,9 @@ async function makeRichPost() {
 
 afterAll(async () => {
   if (postIds.length > 0) {
+    await db
+      .delete(postVersions)
+      .where(inArray(postVersions.postId, postIds));
     await db.delete(posts).where(inArray(posts.id, postIds));
   }
 });
