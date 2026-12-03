@@ -5,7 +5,15 @@ import { tagAliases } from "@/drizzle/schema/tag-aliases";
 import { posts } from "@/drizzle/schema/posts";
 import { postTags } from "@/drizzle/schema/post-tags";
 import { eq, inArray, sql } from "drizzle-orm";
-import { getFeedItems, getFeedTemplateFilters, templateIdFromContent } from "./index";
+import {
+  getFeedItems,
+  getFeedTemplateFilters,
+  templateIdFromContent,
+  normalizeFeedLimit,
+  normalizeFeedOffset,
+  FEED_DEFAULT_LIMIT,
+  FEED_MAX_LIMIT,
+} from "./index";
 
 const runId = Date.now().toString(36);
 
@@ -167,5 +175,105 @@ describe("type overhaul — the template is the type", () => {
     // fixtures only if they published under it, which none do).
     const review = filters.find((f) => f.id === "review");
     expect(review).toBeUndefined();
+  });
+});
+
+
+describe("feed pagination clamp (pass4-uploads R7)", () => {
+  it("normalizeFeedLimit passes well-formed values through", () => {
+    expect(normalizeFeedLimit(1)).toBe(1);
+    expect(normalizeFeedLimit(5)).toBe(5);
+    expect(normalizeFeedLimit(50)).toBe(50);
+    expect(normalizeFeedLimit(FEED_MAX_LIMIT)).toBe(FEED_MAX_LIMIT);
+  });
+
+  it("normalizeFeedLimit caps anything above the ceiling", () => {
+    expect(normalizeFeedLimit(FEED_MAX_LIMIT + 1)).toBe(FEED_MAX_LIMIT);
+    expect(normalizeFeedLimit(999999)).toBe(FEED_MAX_LIMIT);
+  });
+
+  it("normalizeFeedLimit falls back on NaN, non-finite and non-positive", () => {
+    expect(normalizeFeedLimit(NaN)).toBe(FEED_DEFAULT_LIMIT);
+    expect(normalizeFeedLimit(Infinity)).toBe(FEED_DEFAULT_LIMIT);
+    expect(normalizeFeedLimit(-Infinity)).toBe(FEED_DEFAULT_LIMIT);
+    expect(normalizeFeedLimit(-1)).toBe(FEED_DEFAULT_LIMIT);
+    expect(normalizeFeedLimit(0)).toBe(FEED_DEFAULT_LIMIT);
+  });
+
+  it("normalizeFeedLimit honours a caller fallback, itself clamped", () => {
+    expect(normalizeFeedLimit(NaN, 50)).toBe(50);
+    expect(normalizeFeedLimit(-3, 50)).toBe(50);
+    expect(normalizeFeedLimit(NaN, 500)).toBe(FEED_MAX_LIMIT);
+    expect(normalizeFeedLimit(NaN, NaN)).toBe(FEED_DEFAULT_LIMIT);
+  });
+
+  it("normalizeFeedLimit floors fractions with a minimum of 1", () => {
+    expect(normalizeFeedLimit(2.9)).toBe(2);
+    expect(normalizeFeedLimit(0.5)).toBe(1);
+  });
+
+  it("normalizeFeedOffset zeroes NaN, non-finite and negatives", () => {
+    expect(normalizeFeedOffset(0)).toBe(0);
+    expect(normalizeFeedOffset(7)).toBe(7);
+    expect(normalizeFeedOffset(-5)).toBe(0);
+    expect(normalizeFeedOffset(NaN)).toBe(0);
+    expect(normalizeFeedOffset(Infinity)).toBe(0);
+    expect(normalizeFeedOffset(3.7)).toBe(3);
+  });
+});
+
+describe("getFeedItems — pagination clamp against 105 published posts", () => {
+  // Unique template slug isolates these fixtures from every other test.
+  const clampTemplate = `clamp${runId}`;
+
+  async function seedClampPosts(count: number): Promise<void> {
+    const values = Array.from({ length: count }, (_, i) => ({
+      title: `Clamp ${i}-${runId}`,
+      slug: testSlug(`clamp${i}`),
+      content: JSON.stringify({ blocks: [], templateId: clampTemplate }),
+      status: "published",
+      publishedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+    }));
+    await db.insert(posts).values(values);
+  }
+
+  it("caps an oversized limit at the ceiling", async () => {
+    await seedClampPosts(105);
+    expect((await getFeedItems(clampTemplate, "newest", 999999, 0, [])).length).toBe(FEED_MAX_LIMIT);
+    expect((await getFeedItems(clampTemplate, "newest", FEED_MAX_LIMIT, 0, [])).length).toBe(FEED_MAX_LIMIT);
+  });
+
+  it("falls back to the default page size for invalid limits", async () => {
+    await seedClampPosts(105);
+    expect((await getFeedItems(clampTemplate, "newest", -1, 0, [])).length).toBe(FEED_DEFAULT_LIMIT);
+    expect((await getFeedItems(clampTemplate, "newest", NaN, 0, [])).length).toBe(FEED_DEFAULT_LIMIT);
+    expect((await getFeedItems(clampTemplate, "newest", 0, 0, [])).length).toBe(FEED_DEFAULT_LIMIT);
+  });
+
+  it("leaves well-formed limits and the default call unchanged", async () => {
+    await seedClampPosts(105);
+    expect((await getFeedItems(clampTemplate, "newest", 5, 0, [])).length).toBe(5);
+    expect((await getFeedItems(clampTemplate)).length).toBe(FEED_DEFAULT_LIMIT);
+  });
+
+  it("normalizes offsets: negative/NaN page like 0, real offsets page", async () => {
+    await seedClampPosts(105);
+    const first = await getFeedItems(clampTemplate, "newest", 5, 0, []);
+    const neg = await getFeedItems(clampTemplate, "newest", 5, -5, []);
+    const nan = await getFeedItems(clampTemplate, "newest", 5, NaN, []);
+    expect(neg.map((i) => i.id)).toEqual(first.map((i) => i.id));
+    expect(nan.map((i) => i.id)).toEqual(first.map((i) => i.id));
+    const second = await getFeedItems(clampTemplate, "newest", 5, 5, []);
+    expect(second.length).toBe(5);
+    expect(second.map((i) => i.id)).not.toEqual(first.map((i) => i.id));
+    expect((await getFeedItems(clampTemplate, "newest", 5, 1000, [])).length).toBe(0);
+  });
+
+  it("keeps the DTO free of the content column", async () => {
+    await seedClampPosts(3);
+    const items = await getFeedItems(clampTemplate, "newest", 5, 0, []);
+    expect(items.length).toBe(3);
+    expect(items[0]).not.toHaveProperty("content");
+    expect(items[0].templateId).toBe(clampTemplate);
   });
 });

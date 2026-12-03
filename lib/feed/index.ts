@@ -36,6 +36,39 @@ export interface FeedTemplateFilter {
 
 const TEMPLATE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** Default page size when a caller passes no usable limit. */
+export const FEED_DEFAULT_LIMIT = 20;
+/**
+ * Hard ceiling on feed page size (pass4-uploads R7): /api/feed is
+ * unauthenticated, so no caller may force a full-table read per
+ * request. The site's own callers ask for 50 (homepage first paint)
+ * and 10 (infinite scroll) — both well under the cap.
+ */
+export const FEED_MAX_LIMIT = 100;
+
+/**
+ * Normalize a requested feed limit: NaN / non-finite / non-positive
+ * falls back to the caller's default page size; anything larger is
+ * capped at FEED_MAX_LIMIT. Fractional values floor (minimum 1).
+ */
+export function normalizeFeedLimit(
+  limit: number,
+  fallback: number = FEED_DEFAULT_LIMIT
+): number {
+  const fb =
+    Number.isFinite(fallback) && fallback > 0
+      ? Math.min(Math.floor(fallback), FEED_MAX_LIMIT)
+      : FEED_DEFAULT_LIMIT;
+  if (!Number.isFinite(limit) || limit <= 0) return fb;
+  return Math.min(Math.max(1, Math.floor(limit)), FEED_MAX_LIMIT);
+}
+
+/** Normalize a requested feed offset: NaN / non-finite / negative -> 0. */
+export function normalizeFeedOffset(offset: number): number {
+  if (!Number.isFinite(offset) || offset < 0) return 0;
+  return Math.floor(offset);
+}
+
 /** Extract the templateId stored inside a post's content JSON. */
 export function templateIdFromContent(content: string | null): string | null {
   if (!content) return null;
@@ -81,6 +114,12 @@ export async function getFeedItems(
   if (contentType !== "all" && !TEMPLATE_SLUG.test(contentType)) {
     return [];
   }
+
+  // Clamp pagination (pass4-uploads R7): never let a raw caller value
+  // reach .limit()/.offset() — SQLite treats LIMIT -1 as unlimited and
+  // a NaN limit as no limit at all.
+  const pageLimit = normalizeFeedLimit(limit);
+  const pageOffset = normalizeFeedOffset(offset);
 
   const orderByClause =
     sort === "pinned"
@@ -138,8 +177,8 @@ export async function getFeedItems(
     .from(posts)
     .where(and(...conditions))
     .orderBy(orderByClause)
-    .limit(limit)
-    .offset(offset);
+    .limit(pageLimit)
+    .offset(pageOffset);
 
   // Template names for the badge on each card.
   const templates = await loadTemplatesFromDb();
