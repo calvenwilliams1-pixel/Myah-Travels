@@ -159,7 +159,8 @@ export async function archivePortal(id: number) {
   // the rows here made archived portals read as "expired" to
   // installed apps instead. Access is still cut off live: the
   // portal page refuses inactive portals, and un-archiving lets the
-  // existing cookie work again (same philosophy as banMember).
+  // existing cookie work again (unlike ban/unban, which expire
+  // sessions outright — consensus B1).
 
   await db.update(portalMagicLinks)
     .set({ revokedAt: new Date().toISOString() })
@@ -260,9 +261,9 @@ export async function removePortalMember(memberId: number) {
     // validatePortalSession checks membership live via
     // isMemberOfPortal, which requires deletedAt IS NULL, so a
     // lingering cookie stops working the moment the member is
-    // removed (same philosophy as banMember). Keeping the row also
-    // means re-adding the member lets the existing cookie work
-    // again, like unban.
+    // removed. Keeping the row also means re-adding the member lets
+    // the existing cookie work again. (Ban/unban no longer works
+    // that way — consensus B1 expires sessions at ban and unban.)
     await db.update(portalMagicLinks)
       .set({ revokedAt: new Date().toISOString() })
       .where(and(eq(portalMagicLinks.memberId, memberId), isNull(portalMagicLinks.usedAt), isNull(portalMagicLinks.revokedAt)));
@@ -306,32 +307,54 @@ export async function banMember(memberId: number, reason?: string): Promise<void
     })
     .where(eq(portalMembers.id, memberId));
 
-  // Session rows are deliberately KEPT (per-portal offline PWA,
-  // 2026-12-01): getPortalSessionState needs the row to tell a banned
-  // member apart from a merely expired session, so the client app
-  // knows to purge its offline cache. Access is still cut off
-  // immediately — validatePortalSession checks membership live via
-  // isMemberOfPortal, so a lingering cookie stops working the moment
-  // the status flips. Keeping the row also means pause/resume
-  // (ban/unban) works with the client's existing cookie instead of
-  // forcing a fresh magic link.
+  // Revoke the member's sessions outright (consensus B1, 2026-12-03):
+  // expire every session row so the cookie is dead on its own, not
+  // merely blocked by validatePortalSession's live status check —
+  // otherwise unban would silently revive a cookie that may have
+  // been shared or leaked (possibly the reason for the ban). The
+  // rows themselves are KEPT (per-portal offline PWA, 2026-12-01):
+  // getPortalSessionState checks banned/removed BEFORE expiry, so
+  // the client app still learns "banned" (purge offline cache)
+  // rather than "expired" (keep it).
+  await db.update(portalSessions)
+    .set({ expiresAt: now })
+    .where(eq(portalSessions.memberId, memberId));
 
-  // Revoke all unused magic links for this member.
+  // Revoke ALL of the member's live magic links, used ones included:
+  // links are reusable (usedAt only records first use), so revoking
+  // only unused ones would leave a clicked link able to mint a fresh
+  // session after an unban.
   await db.update(portalMagicLinks)
     .set({ revokedAt: now })
     .where(and(
       eq(portalMagicLinks.memberId, memberId),
-      isNull(portalMagicLinks.usedAt),
       isNull(portalMagicLinks.revokedAt)
     ));
 }
 
 /**
- * Unban a member: restore active status.
- * Deliberately does NOT resurrect old links or sessions — Myah should
- * re-send a fresh magic link after unbanning.
+ * Unban a member: restore active status and send a fresh magic link.
+ *
+ * Old cookies and links stay dead (consensus B1, 2026-12-03): ban
+ * already expired the sessions and revoked the links, and unban
+ * repeats both — the repeat matters for members banned before B1
+ * shipped, whose session rows are still live. The fresh link is
+ * queued automatically so the friction sits with the system, not
+ * with Myah remembering to resend. Returns the send result (null
+ * when there was nothing to unban) so callers can surface a
+ * suppressed/failed send honestly.
  */
-export async function unbanMember(memberId: number): Promise<void> {
+export async function unbanMember(
+  memberId: number
+): Promise<SendMagicLinkResult | null> {
+  const rows = await db.select().from(portalMembers)
+    .where(eq(portalMembers.id, memberId))
+    .limit(1);
+  const member = rows[0];
+  if (!member || member.status !== "banned") return null;
+
+  const now = new Date().toISOString();
+
   await db.update(portalMembers)
     .set({
       status: "active",
@@ -340,6 +363,27 @@ export async function unbanMember(memberId: number): Promise<void> {
       linkRevokedAt: null,
     })
     .where(eq(portalMembers.id, memberId));
+
+  // Belt-and-braces alongside banMember: no pre-ban cookie or link
+  // may work again after this point, whatever state the rows were
+  // left in.
+  await db.update(portalSessions)
+    .set({ expiresAt: now })
+    .where(eq(portalSessions.memberId, memberId));
+
+  await db.update(portalMagicLinks)
+    .set({ revokedAt: now })
+    .where(and(
+      eq(portalMagicLinks.memberId, memberId),
+      isNull(portalMagicLinks.revokedAt)
+    ));
+
+  try {
+    return await sendMagicLinkToMember(member.portalId, memberId);
+  } catch (err) {
+    console.error("Failed to queue magic link for unbanned member:", err);
+    return { status: "failed" };
+  }
 }
 
 // ============================================

@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { portalMagicLinks, portalMembers, portalSessions, portals } from "@/drizzle/schema";
-import { createPortal } from "@/lib/portal";
+import { createPortal, hashToken, validatePortalSession } from "@/lib/portal";
 import { MobileApiError } from "./index";
 import {
   addMemberComposite,
@@ -15,6 +15,8 @@ import {
 const createdPortalIds: number[] = [];
 
 afterAll(async () => {
+  const { emailQueue } = await import("@/drizzle/schema/email-queue");
+  await db.delete(emailQueue).where(eq(emailQueue.toEmail, "pause@example.com"));
   for (const id of createdPortalIds) {
     await db.delete(portalSessions).where(eq(portalSessions.portalId, id));
     await db.delete(portalMagicLinks).where(eq(portalMagicLinks.portalId, id));
@@ -55,14 +57,31 @@ describe("people composites", () => {
     );
     const memberId = (res.payload as { member: { id: number } }).member.id;
 
+    // A live session, as if the traveller had already signed in.
+    const sessionId = `pause-session-${memberId}`;
+    await db.insert(portalSessions).values({
+      id: hashToken(sessionId),
+      portalId: portal.id,
+      memberId,
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    });
+    expect(await validatePortalSession(sessionId)).not.toBeNull();
+
     const paused = await setMemberPausedComposite(portal.id, memberId, true);
     expect((paused.payload as { member: { status: string } }).member.status).toBe("banned");
+    expect(await validatePortalSession(sessionId)).toBeNull();
 
     // Sending to a paused traveller is refused before any email work.
     await expect(sendMemberComposite(portal.id, memberId)).rejects.toThrow(MobileApiError);
 
     const resumed = await setMemberPausedComposite(portal.id, memberId, false);
     expect((resumed.payload as { member: { status: string } }).member.status).toBe("active");
+    // Resume behaves exactly like desktop unban (B1): the old cookie
+    // stays dead and a fresh link is queued automatically.
+    expect(await validatePortalSession(sessionId)).toBeNull();
+    expect(
+      (resumed.payload as { invite?: { status: string } }).invite?.status
+    ).toBe("sent");
   });
 
   it("sends a link once, then reports cooldown with retryAfterSeconds", async () => {

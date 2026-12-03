@@ -118,7 +118,17 @@ export default function MemberCard({
         `/api/m/portals/${portalId}/members/${member.id}/${next ? "pause" : "resume"}`
       );
       if (ok) {
-        setNotice(next ? "Access paused." : "Access resumed. Send them a fresh link.");
+        if (next) {
+          setNotice("Access paused.");
+        } else if (data?.invite?.status === "sent") {
+          setNotice("Access resumed. A new sign-in link is on its way.");
+        } else if (data?.invite?.status === "cooldown") {
+          setNotice("Access resumed. A link just went out.");
+        } else if (data?.invite?.status === "suppressed") {
+          setError("Access resumed, but that email address can't receive mail. Check the spelling.");
+        } else {
+          setNotice("Access resumed. The link didn't go out — use Resend link.");
+        }
         onChanged();
       } else {
         setError(data?.error?.message ?? "Couldn't do that. Try again.");
@@ -272,6 +282,7 @@ export default function MemberCard({
           </div>
         </div>
       ) : (
+        <>
         <div className="flex gap-2 mt-3">
           {paused ? (
             <>
@@ -327,6 +338,12 @@ export default function MemberCard({
             </>
           )}
         </div>
+        {paused && (
+          <p className="text-ui-caption text-ui-muted mt-1">
+            They'll get a new sign-in link
+          </p>
+        )}
+        </>
       )}
 
       {member.personId != null && (

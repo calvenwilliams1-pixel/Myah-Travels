@@ -185,11 +185,14 @@ function MemberActions({
   return (
     <div className="flex gap-2">
       {banned ? (
-        <form action={unbanAction}>
-          <input type="hidden" name="portalId" value={portalId} />
-          <input type="hidden" name="memberId" value={member.id} />
-          <Button variant="secondary" size="sm" type="submit">Unban</Button>
-        </form>
+        <div className="flex flex-col gap-1">
+          <form action={unbanAction}>
+            <input type="hidden" name="portalId" value={portalId} />
+            <input type="hidden" name="memberId" value={member.id} />
+            <Button variant="secondary" size="sm" type="submit">Unban</Button>
+          </form>
+          <span className="text-xs text-gray-500">They'll get a new sign-in link</span>
+        </div>
       ) : (
         <BanMemberButton portalId={portalId} memberId={member.id} />
       )}

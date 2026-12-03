@@ -240,14 +240,9 @@ export async function unbanMemberAction(formData: FormData) {
 
   if (!portalId || !memberId) throw new Error("Portal and member ID required");
 
+  // unbanMember expires the old sessions/links and queues a fresh
+  // magic link itself (consensus B1), so no separate send here.
   await unbanMember(memberId);
-
-  // Their old link was revoked when they were banned — send a fresh one.
-  try {
-    await sendMagicLinkToMember(portalId, memberId);
-  } catch (err) {
-    console.error("Failed to queue magic link for unbanned member:", err);
-  }
 
   await logActivity({
     userId: Number(user.id),

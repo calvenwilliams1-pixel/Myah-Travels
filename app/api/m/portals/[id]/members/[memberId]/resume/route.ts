@@ -10,8 +10,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-/** Resume a paused traveller's access. Old links stay dead — send a
- * fresh one after resuming. */
+/** Resume a paused traveller's access. Old cookies and links stay
+ * dead; unbanMember queues a fresh sign-in link automatically
+ * (consensus B1) and the result rides back in the payload. */
 export async function POST(
   req: NextRequest,
   { params }: { params: { id: string; memberId: string } }

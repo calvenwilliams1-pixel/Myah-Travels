@@ -339,17 +339,20 @@ describe("guarded sends: timestamps and ban cycle", () => {
     expect(second.status).toBe("cooldown");
   });
 
-  it("ban then unban then send works inside 60 seconds", async () => {
+  it("unban auto-sends a fresh link; an immediate manual resend cools down (B1)", async () => {
     const { portal, member } = await setupMember();
     await sendMagicLinkToMember(portal.id, member.id);
 
     await banMember(member.id);
-    await unbanMember(member.id);
+    // Ban revoked every link, so unban's automatic fresh link has no
+    // live link for the cooldown to protect: it goes out.
+    const unbanned = await unbanMember(member.id);
+    expect(unbanned?.status).toBe("sent");
 
-    // Ban revoked the unused link, so there is no live link for the
-    // cooldown to protect: the send goes through.
+    // The auto-sent link is live and unopened, so a manual resend
+    // inside 60 seconds is refused by the cooldown.
     const result = await sendMagicLinkToMember(portal.id, member.id);
-    expect(result.status).toBe("sent");
+    expect(result.status).toBe("cooldown");
   });
 });
 
@@ -405,14 +408,19 @@ describe("getPortalSessionState (offline PWA)", () => {
     expect(result.state).toBe("banned");
   });
 
-  it("unban restores ok with the same cookie (pause/resume)", async () => {
+  it("unban does NOT revive the old cookie (B1)", async () => {
     const { portal, member, sessionId } = await setupSession(
       new Date(Date.now() + 24 * 3600 * 1000)
     );
     await banMember(member.id);
     expect((await getPortalSessionState(sessionId, portal)).state).toBe("banned");
     await unbanMember(member.id);
-    expect((await getPortalSessionState(sessionId, portal)).state).toBe("ok");
+    // The member is active again, but the pre-ban session was
+    // expired at ban/unban: the old cookie reads "expired", never
+    // "ok", and validatePortalSession rejects it outright — the
+    // revocation does not depend on the live status check.
+    expect((await getPortalSessionState(sessionId, portal)).state).toBe("expired");
+    expect(await validatePortalSession(sessionId)).toBeNull();
   });
 
   it("expired session for an active member is expired", async () => {
@@ -480,5 +488,104 @@ describe("getPortalSessionState (offline PWA)", () => {
     expect((await getPortalSessionState(sessionId, portal)).state).toBe("removed");
     await addPortalMember(portal.id, member.email);
     expect((await getPortalSessionState(sessionId, portal)).state).toBe("ok");
+  });
+});
+
+describe("ban/unban session revocation (consensus B1)", () => {
+  const portalIds: number[] = [];
+  const emails: string[] = [];
+
+  afterAll(async () => {
+    const { emailQueue } = await import("@/drizzle/schema/email-queue");
+    for (const email of emails) {
+      await db.delete(emailQueue).where(eq(emailQueue.toEmail, email));
+    }
+    for (const portalId of portalIds) {
+      await db.delete(portalSessions).where(eq(portalSessions.portalId, portalId));
+      await db.delete(portalMagicLinks).where(eq(portalMagicLinks.portalId, portalId));
+      await db.delete(portalMembers).where(eq(portalMembers.portalId, portalId));
+      await db.delete(portals).where(eq(portals.id, portalId));
+    }
+  });
+
+  async function setupMemberWithSession() {
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const [portal] = await createPortal({ name: `B1 Test ${stamp}` });
+    portalIds.push(portal.id);
+    const email = `b1-${stamp}@example.com`;
+    emails.push(email);
+    const [member] = await addPortalMember(portal.id, email);
+    const sessionId = `b1-session-${stamp}`;
+    await db.insert(portalSessions).values({
+      id: hashToken(sessionId),
+      portalId: portal.id,
+      memberId: member.id,
+      expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+    });
+    return { portal, member, sessionId, email };
+  }
+
+  it("old cookie is dead after unban, even though the member is active again", async () => {
+    const { member, sessionId } = await setupMemberWithSession();
+    expect(await validatePortalSession(sessionId)).not.toBeNull();
+    await banMember(member.id);
+    expect(await validatePortalSession(sessionId)).toBeNull();
+    await unbanMember(member.id);
+    // The member is active again — the rejection must come from the
+    // revoked (expired) session itself, not the live status check.
+    expect(await validatePortalSession(sessionId)).toBeNull();
+  });
+
+  it("pre-ban magic links stay dead after unban, used ones included", async () => {
+    const { portal, member } = await setupMemberWithSession();
+    const usedToken = await generateMagicLink(portal.id, member.id);
+    expect(usedToken).not.toBeNull();
+    // Use it once — links are reusable, so this is the dangerous one.
+    const consumed = await consumeMagicLink(usedToken!);
+    expect(consumed).not.toBeNull();
+
+    await banMember(member.id);
+    await unbanMember(member.id);
+
+    expect(await validateMagicLink(usedToken!)).toBeNull();
+    expect(await consumeMagicLink(usedToken!)).toBeNull();
+  });
+
+  it("unban auto-queues a fresh magic link email", async () => {
+    const { member, email } = await setupMemberWithSession();
+    await banMember(member.id);
+    const result = await unbanMember(member.id);
+    expect(result?.status).toBe("sent");
+
+    const { emailQueue } = await import("@/drizzle/schema/email-queue");
+    const queued = await db.select().from(emailQueue)
+      .where(eq(emailQueue.toEmail, email));
+    expect(
+      queued.some((q) => q.emailType === "magic_link" && q.status === "pending")
+    ).toBe(true);
+
+    const links = await db.select().from(portalMagicLinks)
+      .where(eq(portalMagicLinks.memberId, member.id));
+    expect(links.filter((l) => !l.revokedAt)).toHaveLength(1);
+  });
+
+  it("other members' sessions are unaffected by a ban/unban cycle", async () => {
+    const { portal, member } = await setupMemberWithSession();
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const otherEmail = `b1-other-${stamp}@example.com`;
+    emails.push(otherEmail);
+    const [other] = await addPortalMember(portal.id, otherEmail);
+    const otherSessionId = `b1-other-session-${stamp}`;
+    await db.insert(portalSessions).values({
+      id: hashToken(otherSessionId),
+      portalId: portal.id,
+      memberId: other.id,
+      expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+    });
+
+    await banMember(member.id);
+    await unbanMember(member.id);
+
+    expect(await validatePortalSession(otherSessionId)).not.toBeNull();
   });
 });

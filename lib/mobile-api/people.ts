@@ -202,8 +202,15 @@ export async function setMemberPausedComposite(
   if (!member) {
     throw new MobileApiError(404, "member_not_found", "That traveller could not be found.");
   }
+  let invite: { status: string } | undefined;
   if (paused) await banMember(memberId);
-  else await unbanMember(memberId);
+  else {
+    // unbanMember queues a fresh magic link itself (consensus B1);
+    // surface its result so the phone UI can say whether the link
+    // actually went out.
+    const result = await unbanMember(memberId);
+    invite = { status: result?.status ?? "failed" };
+  }
   const after = await db
     .select()
     .from(portalMembers)
@@ -218,6 +225,7 @@ export async function setMemberPausedComposite(
         email: after[0]?.email ?? member.email,
         status: after[0]?.status ?? (paused ? "banned" : "active"),
       },
+      ...(invite ? { invite } : {}),
     },
   };
 }
